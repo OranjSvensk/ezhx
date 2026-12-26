@@ -27,6 +27,7 @@ BAD_NAME = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?|.*[. 
 LINK_FROM_LINUX = 0xA000001D  # how a link made in a box looks to Windows, which can't follow it
 HUNK = re.compile(rb"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 SAFE = ["-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", "-c", "core.longpaths=true", "-c", "core.quotePath=false"]
+OLDEST_GIT = (2, 41)
 DIFF = ["diff-tree", "-r", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short"]
 
 
@@ -51,6 +52,14 @@ def git(*args, text=True):
         reason = done.stderr.decode("utf-8", "replace").strip().splitlines()
         raise HarnessError(f"Git had a problem: {reason[-1][:300] if reason else 'no reason given'}")
     return done.stdout.decode("utf-8", "replace").strip() if text else done.stdout
+
+
+def check_git():
+    """Older versions can't be told to ignore an agent's own settings for how changes are shown."""
+    found = re.search(r"(\d+)\.(\d+)", git("--version"))
+    if not found or (int(found[1]), int(found[2])) < OLDEST_GIT:
+        raise HarnessError(f"Git {OLDEST_GIT[0]}.{OLDEST_GIT[1]} or later is needed. This computer has {found[0] if found else 'an unknown version'}.")
+    return found[0]
 
 
 def raw(path):
@@ -109,6 +118,7 @@ class Workspaces:
 
     def create(self, repo, base="HEAD", box=None):
         """Copy one commit into a new folder. Changes that aren't committed stay behind; "left_out" counts them."""
+        check_git()
         if box and any(r["state"] == "open" and r.get("box") == box for r in self.all()):
             raise HarnessError("That box still holds changes waiting for you, which a new agent there could alter. Accept or reject them first.")
         repo = git("-C", repo, "rev-parse", "--show-toplevel")

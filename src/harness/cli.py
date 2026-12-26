@@ -14,7 +14,7 @@ from .process import find
 from .providers import PROVIDERS
 from .runtime.ezbx import BOXES, SIGN_IN, Box, program, set_up_boxes
 from .terminal import TerminalApprover, plain, show
-from .workspace import Workspaces
+from .workspace import Workspaces, check_git
 
 
 def when(stamp):
@@ -44,9 +44,13 @@ def show_changes(work, workspace_id):
 
 
 def doctor(args, store, work):
-    good = bool(find("git"))
     print(f"harness {__version__}, files in {store.home}")
-    print("Git: found" if good else "Git: not installed")
+    try:
+        print(f"Git: {check_git()}")
+        good = True
+    except HarnessError as error:
+        print(plain(error))
+        good = False
     if store.paused:
         print("Paused. Nothing will start until: harness resume")
     for name, provider in PROVIDERS.items():

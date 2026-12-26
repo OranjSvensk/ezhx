@@ -3,7 +3,7 @@
 One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is v0.1, and I've only tried it on small edits. Claude Code runs from the terminal, with or without a box. Codex, Antigravity and local models run in a box.
+> This is v0.1, and I've only tried it on small edits. It's a desktop app for Windows, and the same things work from the terminal. Claude Code runs with or without a box. Codex, Antigravity and local models run in a box.
 
 ## The idea
 
@@ -34,7 +34,7 @@ One local place to run the AI coding agents I already pay for, plus models on my
 
 ## Use it
 
-You need Python 3.12 or later, Git, and Claude Code signed in with a Claude plan.
+You need Python 3.12 or later, Git 2.41 or later, and Claude Code signed in with a Claude plan.
 
 ```sh
 git clone https://github.com/OranjSvensk/oranj-harness
@@ -89,12 +89,23 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 - **Type `@`** in a message to pick a file from the project.
 - **Carry on** by writing under a run. The agent remembers what was said.
 
-You need Rust to build it. It uses the engine installed in `.oranj-harness/app` in your home folder, a Python virtual environment with this package in it. Set `HARNESS_ENGINE` to the full path of another `harness` command to use that instead.
+To install it on Windows, you need Python 3.12 or later and Git 2.41 or later. From a [release](https://github.com/OranjSvensk/oranj-harness/releases), download `Oranj-Harness.exe` and the `.whl` file. The app is the window, and the `.whl` is the engine. This puts the engine where the app looks for it:
+
+```powershell
+py -m venv "$HOME\.oranj-harness\app"
+& "$HOME\.oranj-harness\app\Scripts\python.exe" -m pip install (Get-Item .\oranj_harness-*.whl).FullName
+```
+
+Then open `Oranj-Harness.exe`. It isn't signed, so Windows may warn you the first time. `SHA256SUMS.txt` in the release lets you check that a download arrived intact.
+
+To build the app yourself, you need Rust. Install the engine the same way with `.` in place of the `.whl`, then:
 
 ```sh
 cd app
 cargo run --release
 ```
+
+Set `HARNESS_ENGINE` to the full path of another `harness` command to use that engine instead.
 
 The page inside the window can't open files, run programs or reach the internet. It only sends messages to the engine, which checks them.
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from harness import workspace
 from harness.core import runner
 from harness.core.model import Event, HarnessError, RunSpec
 from harness.core.safety import private_path, redact, secrets_in
@@ -57,6 +58,15 @@ class WorkspaceTest(unittest.TestCase):
         return mark
 
     # Accept and reject --------------------------------------------------------
+    def test_an_old_git_is_named_before_anything_starts(self):
+        for said, fine in (("git version 2.39.5", False), ("git version 2.41.0.windows.1", True), ("git version 3.0", True), ("strange", False)):
+            with self.subTest(said), patch.object(workspace, "git", return_value=said):
+                if fine:
+                    workspace.check_git()
+                else:
+                    with self.assertRaisesRegex(HarnessError, "2.41 or later"):
+                        workspace.check_git()
+
     def test_accept_makes_one_commit_on_a_new_branch(self):
         (self.tree / "app.py").write_text("one\nTWO\nthree\n")
         (self.tree / "nå é.txt").write_text("new\n", encoding="utf-8")
