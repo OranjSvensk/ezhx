@@ -61,7 +61,7 @@ The last command makes a copy of the project you're in, asks before each edit an
 
 ### In a box
 
-You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.0.0 or later. Antigravity's box needs a change that isn't in an ezbx release yet. After an ezbx update, a box may have to be set up again, and its sign-in is kept. The harness looks in `.ezhx/bin` first, then on your `PATH`. Set `EZHX_EZBX` to use another one.
+You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.0.0 or later, or 2.1.0 or later for Antigravity. After an ezbx update, a box may have to be set up again, and its sign-in is kept. The harness looks in `.ezhx/bin` first, then on your `PATH`. Set `EZHX_EZBX` to use another one.
 
 | To do this | Use |
 |---|---|
