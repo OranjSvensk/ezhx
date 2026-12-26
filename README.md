@@ -3,7 +3,7 @@
 One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is early work. There is nothing to run yet.
+> This is early work. The engine's core exists, but there are no commands to run yet.
 
 ## The idea
 
@@ -16,8 +16,8 @@ One local place to run the AI coding agents I already pay for, plus models on my
 
 | Part | State |
 |---|---|
-| Core: runs, saved logs, approvals, pause | Next |
-| Workspace: a separate copy per run, diff, accept and reject | Planned for v0.1 |
+| Core: runs, saved logs, approvals, pause | Built |
+| Workspace: a separate copy per run, diff, accept and reject | Next |
 | Claude adapter and terminal commands | Planned for v0.1 |
 | ezbx, Codex, Antigravity and local models | Planned |
 | Local web page and GitHub features | Planned |

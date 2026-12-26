@@ -1,0 +1,59 @@
+"""The shapes every part of the harness shares."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal, Protocol
+
+FROM_AGENT = {"text", "tool_started", "tool_finished", "approval_needed", "file_changed", "usage", "done", "failed"}
+FROM_HARNESS = {"prompt", "approval_answered", "ended"}
+
+
+class HarnessError(Exception):
+    """A problem whose message is safe to show."""
+
+
+@dataclass(frozen=True)
+class Event:
+    kind: str
+    data: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if self.kind not in FROM_AGENT | FROM_HARNESS:
+            raise ValueError(f"Unknown event kind: {self.kind}")
+
+
+@dataclass(frozen=True)
+class RunSpec:
+    provider: str
+    prompt: str
+    workspace: Path
+    mode: Literal["read", "write"] = "read"
+
+    def __post_init__(self):
+        if self.mode not in ("read", "write"):
+            raise ValueError("Mode must be read or write.")
+        if not self.prompt.strip():
+            raise ValueError("Write what you want done first.")
+
+
+@dataclass(frozen=True)
+class Decision:
+    allow: bool
+    note: str = ""
+
+
+class Session(Protocol):
+    """One conversation with a running agent."""
+
+    def events(self) -> Iterator[Event]:
+        """What the agent does, in order. An "approval_needed" event carries an "id"."""
+
+    def answer(self, request_id: str, decision: Decision) -> None: ...
+
+    def stop(self) -> None:
+        """End the agent and everything it started, which also ends events(). Safe to call twice or from another thread."""
+
+
+class Approver(Protocol):
+    def ask(self, event: Event) -> Decision: ...
