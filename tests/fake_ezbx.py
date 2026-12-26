@@ -60,7 +60,9 @@ match args[0]:
         command = args[args.index("--") + 1:]
         if command[0] == "sh":
             raise SystemExit(0)
-        if command[0] == "script":  # a very small shell
+        if command[0] == "script":  # a very small shell, in a program of its own as with docker
+            if "FAKE_DOCKER" not in os.environ:
+                raise SystemExit(subprocess.run([sys.executable, *sys.argv], env={**os.environ, "FAKE_DOCKER": "1"}).returncode)
             folder = Path((home / "ezbx.toml").read_text()) / Path(value("--cwd")).relative_to("/workspace")
             print("ready", flush=True)
             # Enter arrives as \r, which a real terminal turns into a new line.
