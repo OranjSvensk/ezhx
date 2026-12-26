@@ -84,7 +84,7 @@ Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOM
 
 ## Decisions
 
-- **Python 3.12 with no extra packages.** Much of this builds on my [Workforce](https://github.com/OranjSvensk/workforce) project, which is also Python.
+- **Python 3.12 with no extra packages.** Much of this builds on an earlier project of mine, which is also Python.
 - **The core stands alone.** It doesn't import the web page, GitHub features or Windows-only code, and a test checks that.
 - **Plans only.** API keys and other tokens aren't passed on to an agent, and a run stops before its prompt is sent if Claude Code isn't signed in with a plan.
 - **Pause stops running agents,** not just new ones.
