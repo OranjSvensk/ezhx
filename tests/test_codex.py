@@ -27,6 +27,7 @@ class CodexTests(BoxedTest):
         self.assertEqual((got["thread/start"]["approvalPolicy"], got["thread/start"]["approvalsReviewer"], got["thread/start"]["ephemeral"]), ("untrusted", "user", True))
         self.assertEqual(got["turn/start"]["input"][0]["text"], "Add hello")
         self.assertNotIn("GITHUB_TOKEN", self.noted("codex")["env"])
+        self.assertIn('web_search="disabled"', self.noted("codex")["args"])
         self.assertEqual(self.harness("accept", "-m", "Added hello")[0], 0)
 
     def test_its_box_is_set_up_for_an_account(self):

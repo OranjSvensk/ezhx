@@ -204,6 +204,7 @@ class CommandTests(ClaudeTest):
 
     def test_a_refused_edit_leaves_nothing_waiting(self):
         self.assertIn("Nothing was changed.", self.start(reply="n")[1])
+        self.assertIn("unchanged", self.harness("runs")[1])
         self.assertIn("Nothing is waiting", self.harness("diff")[1])
 
     def test_accept_needs_the_version_that_was_shown(self):

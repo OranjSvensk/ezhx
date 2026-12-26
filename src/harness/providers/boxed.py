@@ -10,7 +10,7 @@ from ..process import Process
 from ..runtime.ezbx import Box, git_env
 from .agy import Agy, AgySession
 from .claude import READ, WRITE, Claude, ClaudeSession, check_model, plan_of, talk
-from .codex import Codex, CodexSession
+from .codex import NO_SEARCH, Codex, CodexSession
 
 LOCAL_SETTINGS = ["--settings", "/home/agent/.claude/settings.json"]  # written by ezbx: where the local model is
 
@@ -46,7 +46,7 @@ class BoxedCodex(Codex):
         super().__init__(box.command("codex"))
 
     def _start(self, folder=None):
-        return Process([*self._program, "app-server"], self.box.folder, self.box.env)
+        return Process([*self._program, *NO_SEARCH, "app-server"], self.box.folder, self.box.env)
 
     def ready(self):
         return self.box.up()
@@ -55,7 +55,7 @@ class BoxedCodex(Codex):
         check_model(spec)
         where = f"/workspace/{spec.workspace.name}"
         self.box.prepare_git(where)
-        process = Process(self.box.command("codex", "app-server", cwd=where, env=git_env(where)), self.box.folder, self.box.env)
+        process = Process(self.box.command("codex", *NO_SEARCH, "app-server", cwd=where, env=git_env(where)), self.box.folder, self.box.env)
         return BoxedCodexSession(process, replace(spec, seen_as=where), self.box)
 
 

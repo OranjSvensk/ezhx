@@ -58,7 +58,7 @@ class Engine:
             found = self.work.review(record["id"])
             if found.files or found.ignored or into:
                 return run_id, record
-        self.work.reject(record["id"])  # nothing to keep
+        self.work.reject(record["id"], "unchanged")  # nothing to keep
         return run_id, None
 
     @staticmethod

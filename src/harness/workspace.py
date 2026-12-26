@@ -162,9 +162,9 @@ class Workspaces:
         self._save(record, state="accepted", branch=branch, commit=commit)
         return self._clean(record)
 
-    def reject(self, workspace_id):
-        """Throw the changes away."""
-        return self._clean(self._save(self.open_record(workspace_id), state="rejected"))
+    def reject(self, workspace_id, state="rejected"):
+        """Throw the changes away. "unchanged" says there were none."""
+        return self._clean(self._save(self.open_record(workspace_id), state=state))
 
     def tidy(self):
         """Try again to remove finished folders that were still in use."""

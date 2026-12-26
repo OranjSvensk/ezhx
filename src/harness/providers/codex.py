@@ -20,6 +20,8 @@ from .claude import ANSWER_SECONDS, KEPT, check_model, messages
 NAME, TESTED = "Codex", (0, 172, 0)
 COMMAND, EDIT = "item/commandExecution/requestApproval", "item/fileChange/requestApproval"
 ASKING = {"approvalPolicy": "untrusted", "approvalsReviewer": "user"}  # ask before anything it doesn't know to be harmless
+# Its web search runs on OpenAI's servers, where a box can't limit it.
+NO_SEARCH = ["-c", 'web_search="disabled"']
 PAID = "Your plan's limit ran out and paid credits began, so the run was stopped."
 
 
@@ -83,7 +85,7 @@ class Codex:
         program = self._program or [find("codex")]
         if not program[0]:
             raise HarnessError(f"{NAME} isn't installed.")
-        return Process([*program, "app-server"], folder or tempfile.gettempdir())
+        return Process([*program, *NO_SEARCH, "app-server"], folder or tempfile.gettempdir())
 
     def ready(self):
         return nullcontext()
