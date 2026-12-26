@@ -7,6 +7,7 @@ your own ezbx.toml are never touched. A box is up only while a run needs it.
 import json
 import os
 import subprocess
+import tomllib
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -171,13 +172,19 @@ class Box:
             raise HarnessError("The box couldn't read the copy of the project.")
 
 
-def servers():
-    """Model servers running on this computer. It only asks each one for its list of models."""
+def servers(store):
+    """Model servers running on this computer, with the local box's own first. It only asks each one for its list of models.
+
+    ezbx looks at the usual ports, so the address the box was set up with is added."""
     try:
-        done = subprocess.run([*program(), "engine", "detect", "--json"], env=child_env(), capture_output=True, text=True, encoding="utf-8",
+        saved = tomllib.loads((Box(store, "local").home / "ezbx.toml").read_text(encoding="utf-8"))["engine"]["url"]
+    except (OSError, ValueError, KeyError, TypeError):
+        saved = None
+    try:
+        done = subprocess.run([*program(), "engine", "detect", "--json", *(["--url", str(saved)] if saved else [])], env=child_env(), capture_output=True, text=True, encoding="utf-8",
                               errors="replace", stdin=subprocess.DEVNULL, timeout=30, creationflags=NO_WINDOW)
         found = json.loads(done.stdout).get("engines") or []
-        return [{"name": str(each["name"]), "url": str(each["url"])} for each in found]
+        return sorted(({"name": str(each["name"]), "url": str(each["url"])} for each in found), key=lambda each: each["url"] != saved)
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
         raise HarnessError("ezbx couldn't look for model servers.") from None
 

@@ -331,7 +331,7 @@ class Link:
         return Box(self.store, kind).problems()
 
     def do_servers(self):
-        return servers()
+        return servers(self.store)
 
     def _free(self, kind):
         if self.store.paused:

@@ -57,7 +57,11 @@ class InABoxTests(BoxedTest):
         self.assertTrue(app.get("state")["boxes"]["codex"])
         self.assertEqual([each["name"] for each in app.get("box_check", kind="codex")], ["Memory"])
         self.assertEqual(self.noted("ezbx")["state"], "stopped")
-        self.assertEqual(app.get("servers")[0]["url"], "http://127.0.0.1:8084")
+        self.assertEqual([each["url"] for each in app.get("servers")], ["http://127.0.0.1:8080"])
+        saved = self.home / "ezbx" / "local" / "ezbx.toml"
+        saved.parent.mkdir(parents=True)
+        saved.write_text('[engine]\nurl = "http://127.0.0.1:8084"\n')
+        self.assertEqual([each["url"] for each in app.get("servers")], ["http://127.0.0.1:8084", "http://127.0.0.1:8080"])
         self.mode = "no-model"
         self.assertEqual(app.get("servers"), [])
         for url in ("http://example.com:80", "http://127.0.0.1:80 --network on", "http://127.0.0.1:80\n"):
