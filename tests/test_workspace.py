@@ -1,13 +1,16 @@
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from harness.core import runner
 from harness.core.model import Event, HarnessError, RunSpec
 from harness.core.safety import private_path, redact, secrets_in
 from harness.core.store import Store
-from harness.workspace import Workspaces
+from harness.workspace import LINK_FROM_LINUX, Workspaces, raw
 
 from .fake import DONE, FakeApprover, FakeSession
 
@@ -118,11 +121,31 @@ class WorkspaceTest(unittest.TestCase):
         self.work.reject(self.id)
 
     def test_a_folder_still_in_use_is_removed_later(self):
-        from unittest.mock import patch
         with patch("harness.workspace.shutil.rmtree", side_effect=PermissionError):
             self.assertFalse(self.work.reject(self.id)["cleaned"])
         self.assertEqual([r["cleaned"] for r in self.work.tidy()], [True])
         self.assertEqual(self.state(), self.before)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows has these limits")
+    def test_files_windows_cannot_keep_are_named(self):
+        for name in ("aux.txt", "dot.", "a\uf03ab.txt"):
+            Path(raw(self.tree / name)).write_text("x", encoding="utf-8")
+        with self.assertRaises(HarnessError) as caught:
+            self.work.review(self.id)
+        for name in ("aux.txt", "dot.", "a\uf03ab.txt"):
+            self.assertIn(f"{name} has a name Windows can't use", str(caught.exception))
+        self.assertTrue(self.work.reject(self.id)["cleaned"])
+        self.assertFalse(self.tree.exists())
+
+    @unittest.skipUnless(os.name == "nt", "only Windows has these limits")
+    def test_a_linux_link_is_named_unless_git_ignores_it(self):
+        (self.tree / "build").mkdir()
+        (self.tree / "build" / "link").write_text("x")
+        with patch("harness.workspace.os.lstat", return_value=SimpleNamespace(st_reparse_tag=LINK_FROM_LINUX)):
+            self.assertEqual(self.work.review(self.id).ignored, ["build/"])
+            (self.tree / "link").write_text("x")
+            with self.assertRaisesRegex(HarnessError, "link is a link made in Linux"):
+                self.work.review(self.id)
 
     # Tricks a hostile agent could try -----------------------------------------
     def test_a_swapped_git_file_is_ignored(self):

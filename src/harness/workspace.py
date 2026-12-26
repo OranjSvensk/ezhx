@@ -21,6 +21,9 @@ from .core.store import Store
 from .process import find
 
 WORKSPACE_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
+# Names that Windows reserves, or can't hold. Files made in a box with : or \\ arrive with stand-ins from U+F001 to U+F0FF.
+BAD_NAME = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?|.*[. ]|.*[\uf001-\uf0ff].*", re.S)
+LINK_FROM_LINUX = 0xA000001D  # how a link made in a box looks to Windows, which can't follow it
 HUNK = re.compile(rb"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 SAFE = ["-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", "-c", "core.longpaths=true", "-c", "core.quotePath=false"]
 DIFF = ["diff-tree", "-r", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short"]
@@ -47,6 +50,11 @@ def git(*args, text=True):
         reason = done.stderr.decode("utf-8", "replace").strip().splitlines()
         raise HarnessError(f"Git had a problem: {reason[-1][:300] if reason else 'no reason given'}")
     return done.stdout.decode("utf-8", "replace").strip() if text else done.stdout
+
+
+def raw(path):
+    """A path Windows uses exactly as written. Otherwise it drops a dot at the end of a name."""
+    return f"\\\\?\\{path}" if os.name == "nt" else str(path)
 
 
 class Workspaces:
@@ -107,6 +115,7 @@ class Workspaces:
         """Save the folder as it is now, and show how it differs from where it started."""
         record = self.open_record(workspace_id)
         self._refuse_nested_git(Path(record["tree"]))
+        self._refuse_unusable(record)
         self._inside(record, "add", "-A")
         tree = self._inside(record, "write-tree")
         if tree != self._inside(record, "rev-parse", f"{record['snapshot']}^{{tree}}"):
@@ -159,6 +168,25 @@ class Workspaces:
             if Path(folder) != tree and any(name.casefold() == ".git" for name in folders + files):
                 raise HarnessError(f"There is another Git project inside: {Path(folder).relative_to(tree).as_posix()}. Remove its .git first.")
 
+    def _refuse_unusable(self, record):
+        """Name the files Windows can't keep, which would otherwise stop Git with an unclear message."""
+        if os.name != "nt":
+            return
+        found = []
+        for name in self._inside(record, "ls-files", "-z", "--others", "--modified", "--exclude-standard").split("\0"):
+            if any(BAD_NAME.fullmatch(part) for part in name.split("/") if part):
+                found.append(f"{name} has a name Windows can't use")
+                continue
+            try:
+                kind = os.lstat(raw(Path(record["tree"]) / name)).st_reparse_tag if name else 0
+            except FileNotFoundError:
+                continue  # the agent deleted it
+            if kind == LINK_FROM_LINUX:
+                found.append(f"{name} is a link made in Linux")
+        if found:
+            more = f"; and {len(found) - 5} more" if len(found) > 5 else ""
+            raise HarnessError("Windows can't keep these files. Ask the agent to rename or replace them: " + "; ".join(found[:5]) + more)
+
     def _names(self, record, *ends):
         out = self._inside(record, *DIFF, "--no-renames", "--name-only", "-z", *ends)
         return [name for name in out.split("\0") if name]
@@ -192,7 +220,7 @@ class Workspaces:
         tree = self._path(record["id"])
         try:
             if tree.exists():
-                shutil.rmtree(tree, onexc=unlock)
+                shutil.rmtree(raw(tree), onexc=unlock)
             if Path(record["git_dir"]).exists():
                 git("-C", record["repo"], "worktree", "remove", "--force", "--force", record["tree"])
             git("-C", record["repo"], "update-ref", "-d", f"refs/harness/{record['id']}")

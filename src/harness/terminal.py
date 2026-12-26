@@ -28,7 +28,7 @@ def show(event):
         print(f"\n{plain(data['text'])}")
     elif event.kind == "tool_started":
         given = data["input"]
-        print(f"  > {plain(data['tool'])} {plain(given.get('file_path') or given.get('pattern') or given.get('path') or '')}")
+        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('pattern') or ''), data.get('path', '')) if part))}")
     elif event.kind == "tool_finished" and not data["worked"]:
         print(f"  ! {plain(data['result'])[:300]}")
     elif event.kind == "ended":
@@ -41,7 +41,7 @@ class TerminalApprover:
 
     def ask(self, event):
         tool, given = event.data["tool"], event.data["input"]
-        print(f"\n{plain(tool)} {plain(given.get('file_path', ''))}\n{plain(proposed(tool, given))}")
+        print(f"\n{plain(tool)} {plain(event.data.get('path', ''))}\n{plain(proposed(tool, given))}")
         if self._all:
             print("Allowed, as you chose for this run.")
             return Decision(True)

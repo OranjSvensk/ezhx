@@ -16,7 +16,7 @@ from harness.core import runner
 from harness.core.model import Decision, Event, HarnessError, RunSpec
 from harness.core.store import Store
 from harness.process import child_env, find
-from harness.providers.claude import Claude
+from harness.providers.claude import Claude, ClaudeSession
 from harness.terminal import TerminalApprover, plain, proposed
 
 from .fake import FakeApprover
@@ -85,6 +85,18 @@ class SessionTests(ClaudeTest):
         self.assertEqual(approver.asked, [])
         self.assertEqual(self.noted()["answer"]["response"]["behavior"], "deny")
         self.assertFalse((self.top / "outside.py").exists())
+
+    def test_paths_inside_a_box(self):
+        def check(name, seen_as="/workspace/run-1"):
+            session = ClaudeSession(None, RunSpec("claude", "x", self.top, "write", seen_as=seen_as), set())
+            given = {"file_path": name}
+            return session._inside(given), session._shown(given)
+        self.assertEqual(check("/workspace/run-1/src/a.py"), (True, "src/a.py"))
+        self.assertEqual(check("src/../a.py"), (True, "a.py"))
+        for bad in ("/workspace/run-2/a.py", "/workspace/run-1/../run-2/a.py", "/workspace/run-10/a.py", "../run-2/a.py", "/etc/passwd",
+                    "/workspace/run-1/.git/config", "/workspace/run-1/lib/.GIT/config"):
+            self.assertFalse(check(bad)[0], bad)
+        self.assertEqual(check(str(self.top / "a.py"), None), (True, "a.py"))
 
     def test_what_each_mode_may_use(self):
         for kind, tools in (("read", "Read,Grep,Glob"), ("write", "Read,Grep,Glob,Edit,Write")):
@@ -176,6 +188,7 @@ class CommandTests(ClaudeTest):
         for part in ("I'll add it.", "Run done.", "+def hello():", "harness accept"):
             self.assertIn(part, out)
         self.assertNotIn("\x1b", out)
+        self.assertIn("\nWrite hello.py\n", out)  # the short path, not the full one
         self.assertIn("waiting for you", self.harness("runs")[1])
         code, out = self.harness("accept", "-m", "Added hello", "--branch", "hello")
         self.assertEqual(code, 0, out)

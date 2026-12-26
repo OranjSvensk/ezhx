@@ -52,6 +52,7 @@ Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOM
 - Claude gets file tools only, with no terminal or web access. Claude Code itself keeps it inside the run's folder. The sandbox will make that a hard boundary.
 - `--in` shows the agent the files as they are now, but not the earlier conversation.
 - The harness won't start a run when a plan limit is full. If paid extra usage is on in your Claude account, a run that crosses the limit partway is stopped only once Claude Code reports it.
+- On Windows, a review stops if an agent made a Linux link or used a name Windows can't keep. It names the files. A new script also loses its "can be run" mark, because Windows doesn't record it.
 
 ## Decisions
 

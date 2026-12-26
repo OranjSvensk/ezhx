@@ -4,9 +4,10 @@ It gets file tools only. It has no terminal, no web access and no extra tool ser
 """
 
 import json
+import posixpath
 import re
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, find
@@ -137,7 +138,8 @@ class ClaudeSession:
                 yield Event("text", {"text": block["text"]})
             elif kind == "assistant" and block.get("type") == "tool_use":
                 self._started[block["id"]] = block
-                yield Event("tool_started", {"id": block["id"], "tool": block["name"], "input": block.get("input") or {}})
+                given = block.get("input") or {}
+                yield Event("tool_started", {"id": block["id"], "tool": block["name"], "input": given, "path": self._shown(given)})
             elif kind == "user" and block.get("type") == "tool_result":
                 worked, started = not block.get("is_error"), self._started.pop(block.get("tool_use_id"), {})
                 result = block.get("content")
@@ -145,7 +147,7 @@ class ClaudeSession:
                     result = "\n".join(str(part.get("text", "")) for part in result if isinstance(part, dict))
                 yield Event("tool_finished", {"id": block.get("tool_use_id"), "worked": worked, "result": str(result or "")[:KEPT]})
                 if worked and started.get("name") in WRITE:
-                    yield Event("file_changed", {"path": str((started.get("input") or {}).get("file_path"))})
+                    yield Event("file_changed", {"path": self._shown(started.get("input") or {})})
 
     def _request(self, found):
         request, request_id = found.get("request") or {}, found.get("request_id")
@@ -158,16 +160,27 @@ class ClaudeSession:
             yield Event("tool_finished", {"id": request.get("tool_use_id"), "worked": False, "result": f"Refused {tool} outside the run's folder or tools."})
             return
         self._requests[request_id] = given
-        yield Event("approval_needed", {"id": request_id, "tool": tool, "input": given})
+        yield Event("approval_needed", {"id": request_id, "tool": tool, "input": given, "path": self._shown(given)})
+
+    def _within(self, name):
+        """A file's path from the top of the workspace, or None if it's outside."""
+        if self._spec.seen_as:  # the agent is in a box, so its paths are the box's
+            top = PurePosixPath(self._spec.seen_as)
+            target = PurePosixPath(posixpath.normpath(top / str(name)))
+        else:
+            top = Path(self._spec.workspace).resolve()
+            target = (top / str(name)).resolve()
+        return target.relative_to(top) if target.is_relative_to(top) else None
 
     def _inside(self, given):
-        top = Path(self._spec.workspace).resolve()
-        for name in ("file_path", "path"):
-            if given.get(name):
-                target = (top / str(given[name])).resolve()
-                if not target.is_relative_to(top) or ".git" in (part.casefold() for part in target.relative_to(top).parts):
-                    return False
-        return True
+        found = [self._within(given[name]) for name in ("file_path", "path") if given.get(name)]
+        return all(path is not None and ".git" not in (part.casefold() for part in path.parts) for path in found)
+
+    def _shown(self, given):
+        """The short path to show, or the full one when it's outside the workspace."""
+        name = given.get("file_path") or given.get("path") or ""
+        path = self._within(name) if name else None
+        return path.as_posix() if path is not None else str(name)
 
     def answer(self, request_id, decision):
         self._allow(request_id, self._requests.pop(request_id), decision.allow, decision.note or "The answer was no.")
