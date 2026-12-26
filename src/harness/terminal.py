@@ -12,17 +12,22 @@ def plain(text):
                    for c in str(text).replace("\r\n", "\n"))
 
 
+def changed(old, new):
+    return "\n".join(list(difflib.unified_diff(str(old).splitlines(), str(new).splitlines(), lineterm="", n=2))[2:])
+
+
 def added(text):
     return "\n".join(f"+{line}" for line in str(text).splitlines())
 
 
 def proposed(tool, given):
     """What an edit would do, as lines to read."""
+    if "edits" in given:
+        return "\n".join(f"{each['path']}\n{changed(each['old'], each['new'])}" for each in given["edits"])
     if "changes" in given:
         return "\n".join(f"{each['kind']} {each['path']}\n{added(each['diff']) if each['kind'] == 'add' else each['diff']}" for each in given["changes"])
     if tool == "Edit":
-        lines = difflib.unified_diff(str(given.get("old_string", "")).splitlines(), str(given.get("new_string", "")).splitlines(), lineterm="", n=2)
-        return "\n".join(list(lines)[2:]) + ("\n(everywhere it appears)" if given.get("replace_all") else "")
+        return changed(given.get("old_string", ""), given.get("new_string", "")) + ("\n(everywhere it appears)" if given.get("replace_all") else "")
     if tool == "Write":
         return added(given.get("content", ""))
     return "\n".join(f"{name}: {value}" for name, value in given.items())
@@ -34,7 +39,7 @@ def show(event):
         print(f"\n{plain(data['text'])}")
     elif event.kind == "tool_started":
         given = data["input"]
-        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('command') or given.get('pattern') or ''), data.get('path', '')) if part))}")
+        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('command') or given.get('pattern') or ('' if data.get('path') else given.get('what', ''))), data.get('path', '')) if part))}")
     elif event.kind == "tool_finished" and not data["worked"]:
         print(f"  ! {plain(data['result'])[:300]}")
     elif event.kind == "ended":

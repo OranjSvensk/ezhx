@@ -1,4 +1,4 @@
-"""Agents inside a box: Claude Code with your plan or a model on this computer, and Codex.
+"""Agents inside a box: Claude Code with your plan or a model on this computer, Codex and Antigravity.
 
 The box is the boundary, so here an agent may also run commands.
 """
@@ -8,6 +8,7 @@ from dataclasses import replace
 from ..core.model import HarnessError, RunSpec
 from ..process import Process
 from ..runtime.ezbx import Box, git_env
+from .agy import Agy, AgySession
 from .claude import READ, WRITE, Claude, ClaudeSession, check_model, plan_of, talk
 from .codex import Codex, CodexSession
 
@@ -58,6 +59,31 @@ class BoxedCodex(Codex):
         return BoxedCodexSession(process, replace(spec, seen_as=where), self.box)
 
 
+class BoxedAgy(Agy):
+    def __init__(self, box: Box):
+        self.box = box
+        super().__init__(box.command("agy"))
+
+    def _start(self):
+        return Process(self._command("acp"), self.box.folder, self.box.env)
+
+    def _env(self):
+        return self.box.env
+
+    def _folder(self):
+        return "/workspace"
+
+    def ready(self):
+        return self.box.up()
+
+    def open(self, spec: RunSpec):
+        check_model(spec)
+        where = f"/workspace/{spec.workspace.name}"
+        self.box.prepare_git(where)
+        process = Process(self.box.command("agy", "acp", cwd=where, env=git_env(where)), self.box.folder, self.box.env)
+        return BoxedAgySession(process, replace(spec, seen_as=where), self.box)
+
+
 class StopsBox:
     """Ends the box with the session. Ending only the program here could leave commands running inside."""
 
@@ -82,5 +108,11 @@ class BoxedCodexSession(StopsBox, CodexSession):
         self._box = box
 
 
+class BoxedAgySession(StopsBox, AgySession):
+    def __init__(self, process, spec, box):
+        super().__init__(process, spec)
+        self._box = box
+
+
 def boxed(box: Box):
-    return BoxedCodex(box) if box.kind == "codex" else BoxedClaude(box)
+    return {"codex": BoxedCodex, "agy": BoxedAgy}.get(box.kind, BoxedClaude)(box)

@@ -12,8 +12,9 @@ from contextlib import contextmanager
 from ..core.model import HarnessError
 from ..process import NO_WINDOW, child_env, find
 
-BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan", "local": "Claude Code with your local model"}
-SIGN_IN = {"claude": ["auth", "login"], "codex": ["login", "--device-auth"]}  # these boxes use an account, and how to sign in
+BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan", "agy": "Antigravity with your plan",
+         "local": "Claude Code with your local model"}
+SIGN_IN = {"claude": ["auth", "login"], "codex": ["login", "--device-auth"], "agy": ["login", "--no-browser"]}  # these boxes use an account, and how to sign in
 CONTRACT = 1
 MISSING = "Install ezbx, or set HARNESS_EZBX to the full path of the ezbx program."
 

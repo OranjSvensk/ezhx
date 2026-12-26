@@ -126,6 +126,11 @@ def run(args, store, work):
     return 0 if store.run(run_id)["status"] == "done" else 1
 
 
+def counts(limit, model):
+    """Whether a limit applies to this model. Antigravity counts Google's models apart from everyone else's."""
+    return "google" not in limit or limit["google"] == (not model or model.startswith("gemini"))
+
+
 def start(args, store, work, provider, boxed, record):
     """Check the plan, make the copy and run the agent. Returns the copy's record and the run's ID."""
     found = provider.usage()
@@ -133,7 +138,7 @@ def start(args, store, work, provider, boxed, record):
         pass  # nothing to pay for
     elif not found or not found["limits"]:
         print("Your plan's usage couldn't be checked, so watch for extra charges.")
-    elif any(each["used"] >= 100 for each in found["limits"]):
+    elif any(each["used"] >= 100 and counts(each, args.model) for each in found["limits"]):
         show_usage(args.provider, found)
         raise HarnessError("Your plan's limit is used up, so nothing was started.")
     if not record:

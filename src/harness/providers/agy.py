@@ -1,0 +1,254 @@
+"""Antigravity, run as Google's own unmodified program through the Agent Client Protocol.
+
+It works only in a box, with the Google AI plan it is signed in to there.
+"""
+
+import json
+import posixpath
+import re
+import subprocess
+import tempfile
+from contextlib import nullcontext
+from pathlib import PurePosixPath
+
+from .. import __version__
+from ..core.model import Event, HarnessError, RunSpec
+from ..process import NO_WINDOW, Process, child_env, find
+from .claude import ANSWER_SECONDS, KEPT, messages
+
+NAME, TESTED = "Antigravity", (1, 6, 4)
+PLANS = ("g1-", "free")  # how Google's personal plans are named. Business ones can bill by use
+ASKING = "default"  # its mode that asks before edits and commands
+
+
+class Talk:
+    def __init__(self, process):
+        self._process, self._last, self.waiting = process, 0, []
+
+    def send(self, **message):
+        self._process.send(json.dumps({"jsonrpc": "2.0", **message}))
+
+    def request(self, method, params):
+        self._last += 1
+        self.send(id=self._last, method=method, params=params)
+        return self._last
+
+    def ask(self, method, params):
+        wanted = self.request(method, params)
+        for found in messages(self._process, ANSWER_SECONDS):
+            if found.get("id") == wanted and "method" not in found:
+                if found.get("error"):
+                    raise HarnessError(f"{NAME}: {str(found['error'].get('message'))[:300]}")
+                return found.get("result") or {}
+            self.waiting.append(found)
+        raise HarnessError(f"{NAME} closed before it was ready. {self._process.last_error()}".strip())
+
+    def hello(self):
+        return self.ask("initialize", {"protocolVersion": 1, "clientInfo": {"name": "oranj-harness", "title": "Oranj Harness", "version": __version__},
+                                       "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}})
+
+    def session(self, folder):
+        """Open an empty conversation. Refuses anything but a personal plan."""
+        found = self.ask("session/new", {"cwd": folder, "mcpServers": []})
+        tier = ((found.get("_meta") or {}).get("antigravity") or {}).get("tier") or {}
+        if not str(tier.get("id")).startswith(PLANS):
+            raise HarnessError(f"{NAME} isn't signed in with a personal Google AI plan, so this could cost extra.")
+        return found, str(tier.get("name"))
+
+    def news(self):
+        while self.waiting:
+            yield self.waiting.pop(0)
+        yield from messages(self._process)
+
+
+def usage_of(output):
+    rows = []
+    for line in output.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and re.fullmatch(r"\d+(\.\d+)?%", parts[2].strip()):
+            google = parts[0].startswith("Gemini")
+            rows.append({"label": f"{'Gemini' if google else 'other models'}, {'Week' if 'Weekly' in parts[1] else '5 hours'}",
+                         "used": 100 - float(parts[2].strip()[:-1]), "resets": (parts[3].strip() or None) if len(parts) > 3 else None, "google": google})
+    return {"limits": rows, "extra": False}
+
+
+class Agy:
+    id = "agy"
+
+    def __init__(self, program=None):
+        self._program = program
+
+    def _command(self, *args):
+        program = self._program or [find("agy")]
+        if not program[0]:
+            raise HarnessError(f"{NAME} isn't installed.")
+        return [*program, *args]
+
+    def _start(self):
+        return Process(self._command("acp"), tempfile.gettempdir())
+
+    def _env(self):
+        return child_env()
+
+    def _folder(self):
+        return tempfile.gettempdir()
+
+    def ready(self):
+        return nullcontext()
+
+    def open(self, spec: RunSpec):
+        raise HarnessError("Antigravity runs only in its box. Set it up with: harness box agy")
+
+    def check(self):
+        """Its version, plan and models. No model is asked anything."""
+        process = self._start()
+        try:
+            talk = Talk(process)
+            version = str((talk.hello().get("agentInfo") or {}).get("version") or "unknown")
+            found, plan = talk.session(self._folder())
+        finally:
+            process.stop()
+        numbers = tuple(int(part) for part in re.findall(r"\d+", version)[:3])
+        return {"name": NAME, "version": version, "plan": plan, "newer_than_tested": not numbers or numbers > TESTED,
+                "models": [m["modelId"] for m in (found.get("models") or {}).get("availableModels", [])]}
+
+    def usage(self):
+        """How much of the plan is used. No model is asked anything."""
+        try:
+            done = subprocess.run(self._command("usage"), env=self._env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  stdin=subprocess.DEVNULL, timeout=ANSWER_SECONDS, creationflags=NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return usage_of(done.stdout)
+
+
+class AgySession:
+    def __init__(self, process, spec):
+        self._process, self._spec, self._talk = process, spec, Talk(process)
+        self._requests, self._tools, self._done, self._text, self._notes = {}, {}, set(), [], []
+
+    def events(self):
+        self._talk.hello()
+        found, _ = self._talk.session(self._spec.seen_as)  # the plan is checked before the prompt is sent
+        session = found["sessionId"]
+        self._talk.ask("session/set_mode", {"sessionId": session, "modeId": ASKING})
+        if self._spec.model:
+            self._talk.ask("session/set_model", {"sessionId": session, "modelId": self._spec.model})
+        prompt = self._spec.prompt
+        while prompt:
+            turn, prompt = self._prompt(session, prompt), None
+            for found in self._talk.news():
+                method, given = found.get("method"), found.get("params") or {}
+                if found.get("id") == turn and not method:
+                    yield from self._said()
+                    if found.get("error"):
+                        yield Event("failed", {"detail": str(found["error"].get("message"))[:300]})
+                        return
+                    reason = (found.get("result") or {}).get("stopReason")
+                    if self._notes:  # a "no" can't carry a reason, so it follows as a message
+                        prompt, self._notes = "\n".join(self._notes), []
+                        break
+                    yield Event("done") if reason == "end_turn" else Event("failed", {"detail": f"It stopped early ({reason})."})
+                    return
+                if "id" in found and method:
+                    yield from self._said()
+                    yield from self._request(found["id"], method, given)
+                elif method == "session/update":
+                    yield from self._update(given.get("update") or {})
+            else:
+                break
+        yield Event("failed", {"detail": f"{NAME} closed early. {self._process.last_error()}".strip()})
+
+    def _prompt(self, session, text):
+        return self._talk.request("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": text}]})
+
+    # What it does ------------------------------------------------------------------
+    def _said(self):
+        """Its words arrive in small pieces. They're kept together, so a secret can't be split past the log's check."""
+        text, self._text = "".join(self._text), []
+        if text.strip():
+            yield Event("text", {"text": text})
+
+    def _update(self, update):
+        kind = update.get("sessionUpdate")
+        if kind == "agent_message_chunk":
+            self._text.append(str((update.get("content") or {}).get("text") or ""))
+        elif kind in ("tool_call", "tool_call_update"):
+            yield from self._said()
+            tool, new = self._merge(update), update.get("toolCallId") not in self._done
+            if kind == "tool_call":
+                yield Event("tool_started", {"id": tool["toolCallId"], "tool": self._name(tool), "input": self._given(tool), "path": self._paths(tool)})
+            if new and tool.get("status") in ("completed", "failed"):
+                self._done.add(tool["toolCallId"])
+                worked = tool["status"] == "completed"
+                words = "\n".join(str((part.get("content") or {}).get("text") or "") for part in tool.get("content") or [] if part.get("type") == "content")
+                yield Event("tool_finished", {"id": tool["toolCallId"], "worked": worked, "result": words[-KEPT:] or ("" if worked else "It didn't work.")})
+                if worked:
+                    for each in self._diffs(tool):
+                        yield Event("file_changed", {"path": self._short(each["path"])})
+
+    def _merge(self, update):
+        tool = self._tools.setdefault(update.get("toolCallId"), {"toolCallId": update.get("toolCallId")})
+        tool.update({name: value for name, value in update.items() if value is not None})
+        return tool
+
+    @staticmethod
+    def _name(tool):
+        return {"edit": "Edit", "delete": "Delete", "move": "Move", "execute": "Command", "read": "Read", "search": "Search"}.get(tool.get("kind"), "Tool")
+
+    @staticmethod
+    def _diffs(tool):
+        return [part for part in tool.get("content") or [] if part.get("type") == "diff" and part.get("path")]
+
+    def _given(self, tool):
+        """What is shown and saved about a step."""
+        diffs = [{"path": self._short(d["path"]), "old": d.get("oldText") or "", "new": d.get("newText") or ""} for d in self._diffs(tool)]
+        raw = tool.get("rawInput") if isinstance(tool.get("rawInput"), dict) else {}
+        command = next((str(value) for name, value in raw.items() if name.casefold() in ("command", "commandline", "cmd")), None)
+        given = {"command": command} if command else {"what": str(tool.get("title") or "")}
+        if not command and not diffs and raw:
+            given["details"] = json.dumps(raw)[:KEPT]
+        return {**given, **({"edits": diffs} if diffs else {})}
+
+    # What it asks --------------------------------------------------------------------
+    def _request(self, request_id, method, given):
+        if method != "session/request_permission":
+            self._talk.send(id=request_id, error={"code": -32601, "message": "Not available here."})
+            return
+        tool = self._merge(given.get("toolCall") or {})
+        options = {option.get("kind"): option.get("optionId") for option in given.get("options") or []}
+        named = [d["path"] for d in self._diffs(tool)] + [place.get("path") for place in tool.get("locations") or [] if place.get("path")]
+        # Only a one-time yes is ever given, and only when it's offered.
+        if "allow_once" not in options or not all(self._within(name) for name in named):
+            self._reply(request_id, options, False)
+            yield Event("tool_finished", {"id": tool["toolCallId"], "worked": False, "result": "Refused a step outside the run's folder."})
+            return
+        self._requests[str(request_id)] = (request_id, options)
+        yield Event("approval_needed", {"id": str(request_id), "tool": self._name(tool), "input": self._given(tool), "path": self._paths(tool)})
+
+    def answer(self, request_id, decision):
+        self._reply(*self._requests.pop(request_id), decision.allow)
+        if not decision.allow and decision.note:
+            self._notes.append(decision.note)
+
+    def _reply(self, request_id, options, allow):
+        chosen = options.get("allow_once" if allow else "reject_once")
+        self._talk.send(id=request_id, result={"outcome": {"outcome": "selected", "optionId": chosen} if chosen else {"outcome": "cancelled"}})
+
+    # Paths -----------------------------------------------------------------------------
+    def _within(self, name):
+        """A file's path from the top of the workspace, or None if it's outside or belongs to Git."""
+        top = PurePosixPath(self._spec.seen_as)
+        target = PurePosixPath(posixpath.normpath(top / str(name).removeprefix("file://")))
+        inside = target.relative_to(top) if target.is_relative_to(top) else None
+        return None if inside is None or ".git" in (part.casefold() for part in inside.parts) else inside
+
+    def _short(self, name):
+        return str(self._within(name) or name)
+
+    def _paths(self, tool):
+        found = [d["path"] for d in self._diffs(tool)] or [place["path"] for place in tool.get("locations") or [] if place.get("path")]
+        return ", ".join(dict.fromkeys(self._short(name) for name in found))
+
+    def stop(self):
+        self._process.stop()
