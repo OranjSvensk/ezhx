@@ -21,7 +21,8 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Claude adapter and terminal commands | Built, not yet tried on real work |
 | Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
 | Codex and Antigravity, in a box | Built, tried on small edits |
-| Local web page and GitHub features | Planned |
+| Desktop app in Rust | Started: the engine can already talk to it |
+| GitHub features | Planned |
 
 ## Before you use it
 

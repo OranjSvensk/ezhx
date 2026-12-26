@@ -1,0 +1,237 @@
+"""The desktop app's connection to the engine: one line of JSON at a time, over the pipe it was started with.
+
+The app sends {"id", "method", "params"} and gets {"id", "result"} or {"id", "error"}. News arrives as
+{"event", ...}. Nothing listens on the network. When the pipe closes, every run is stopped.
+"""
+
+import json
+import queue
+import sys
+import threading
+
+from . import __version__
+from .core.model import Decision, HarnessError
+from .engine import AGENTS, Engine
+from .providers import PROVIDERS
+from .runtime.ezbx import BOXES, Box
+from .workspace import git
+
+CLOSING_SECONDS = 30
+REPLY_SECONDS = 5
+
+
+class Asker:
+    """Waits for the app's answer to each question."""
+
+    def __init__(self):
+        self._answers, self._open, self._all, self._lock = queue.Queue(), None, False, threading.Lock()
+
+    def ask(self, event):
+        with self._lock:
+            if self._all:
+                return Decision(True)
+            self._open = event.data["id"]
+        return self._answers.get()
+
+    def answer(self, request_id, decision, rest):
+        with self._lock:
+            if self._open is None or self._open != request_id:
+                raise HarnessError("That question isn't open any more.")
+            self._open, self._all = None, self._all or (rest and decision.allow)
+        self._answers.put(decision)
+
+    def give_up(self):
+        with self._lock:
+            self._open = None
+        self._answers.put(Decision(False))
+
+
+class Live:
+    def __init__(self):
+        self.stop, self.asker, self.thread, self.run_id = threading.Event(), Asker(), None, None
+
+
+class Link:
+    def __init__(self, store, incoming, outgoing):
+        self.store, self.engine, self._in, self._out = store, Engine(store), incoming, outgoing
+        self._writing, self._lock, self._live, self._count, self._asked = threading.Lock(), threading.Lock(), {}, 0, []
+        self._methods = {name: getattr(self, f"do_{name}") for name in
+                         ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
+                          "add_project", "remove_project")}
+
+    # The pipe --------------------------------------------------------------------
+    def _send(self, **message):
+        with self._writing:
+            try:
+                self._out.write(json.dumps(message) + "\n")
+                self._out.flush()
+            except (OSError, ValueError):
+                pass  # the app has gone. serve() is about to notice
+
+    def serve(self):
+        self.store.recover()
+        self.engine.work.tidy()
+        try:
+            for line in self._in:
+                asked = None
+                try:
+                    asked = json.loads(line)
+                    request_id, method = asked["id"], self._methods[asked["method"]]
+                    given = asked.get("params") or {}
+                    if not isinstance(given, dict):
+                        raise TypeError
+                except (ValueError, KeyError, TypeError):
+                    self._send(id=asked.get("id") if isinstance(asked, dict) else None, error="That request wasn't understood.")
+                    continue
+                asking = threading.Thread(target=self._do, args=(request_id, method, given), daemon=True)
+                asking.start()
+                self._asked = [*(each for each in self._asked if each.is_alive()), asking]
+        finally:
+            self.close()
+
+    def _do(self, request_id, method, given):
+        try:
+            self._send(id=request_id, result=method(**given))
+        except HarnessError as error:
+            self._send(id=request_id, error=str(error))
+        except Exception as error:  # its text could hold anything, so only its type is passed on
+            self._send(id=request_id, error=f"Something went wrong ({type(error).__name__}).")
+
+    def close(self):
+        for each in self._asked:
+            each.join(REPLY_SECONDS)  # let a request that just arrived finish
+        with self._lock:
+            live = list(self._live.values())
+        for each in live:
+            self._end(each)
+        for each in live:
+            each.thread.join(CLOSING_SECONDS)
+
+    # Looking -----------------------------------------------------------------------
+    def do_hello(self):
+        return {"version": __version__, "agents": AGENTS, "home": str(self.store.home)}
+
+    def do_state(self):
+        """Everything the sidebar shows."""
+        records = {record["tree"]: record for record in self.engine.work.all()}
+        with self._lock:
+            tickets = {each.run_id: ticket for ticket, each in self._live.items() if each.run_id}
+        runs = []
+        for each in self.store.runs():
+            record = records.get(each["workspace"]) or {}
+            runs.append({name: each[name] for name in ("id", "provider", "mode", "prompt", "status", "detail", "started", "ended")}
+                        | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"),
+                           "branch": record.get("branch")})
+        return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES}}
+
+    def do_events(self, run):
+        return self.store.events(run)
+
+    def do_review(self, workspace):
+        found = self.engine.work.review(workspace)
+        return {"snapshot": found.snapshot, "files": found.files, "diff": found.diff, "problems": found.problems, "ignored": found.ignored}
+
+    def do_usage(self, agent):
+        return PROVIDERS[agent]().usage() if agent in PROVIDERS else None
+
+    def do_check(self, agent):
+        return PROVIDERS[agent]().check() if agent in PROVIDERS else None
+
+    # Projects ------------------------------------------------------------------------
+    def _projects(self):
+        try:
+            found = json.loads((self.store.home / "projects.json").read_text(encoding="utf-8"))
+            return [str(path) for path in found]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def _save_projects(self, paths):
+        staged = self.store.home / "projects.tmp"
+        staged.write_text(json.dumps(paths), encoding="utf-8")
+        staged.replace(self.store.home / "projects.json")
+        return paths
+
+    def do_add_project(self, path):
+        top = git("-C", path, "rev-parse", "--show-toplevel")
+        with self._lock:
+            return self._save_projects([*dict.fromkeys([*self._projects(), top])])
+
+    def do_remove_project(self, path):
+        """Take it off the list. The project itself isn't touched."""
+        with self._lock:
+            return self._save_projects([each for each in self._projects() if each != path])
+
+    # Running ---------------------------------------------------------------------------
+    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None):
+        """Begin a run and return a ticket for it at once, because starting a box takes a few seconds."""
+        if not into and project not in self._projects():
+            raise HarnessError("Add that project first.")
+        live = Live()
+        with self._lock:
+            self._count += 1
+            ticket = f"t{self._count}"
+            self._live[ticket] = live
+        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into), daemon=True)
+        live.thread.start()
+        return {"ticket": ticket}
+
+    def _run(self, ticket, live, agent, prompt, project, write, model, into):
+        def began(run_id, record):
+            live.run_id = run_id
+            self._send(event="began", ticket=ticket, run=run_id, workspace=record["id"])
+
+        try:
+            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, stop=live.stop, began=began,
+                                             show=lambda event: self._send(event="run", ticket=ticket, kind=event.kind, data=event.data),
+                                             notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
+            ended = {"run": run_id, "workspace": record["id"] if record else None, "status": self.store.run(run_id)["status"]}
+        except HarnessError as error:
+            ended = {"run": live.run_id, "workspace": None, "status": "failed", "error": str(error)}
+        except Exception as error:
+            ended = {"run": live.run_id, "workspace": None, "status": "failed", "error": f"Something went wrong ({type(error).__name__})."}
+        with self._lock:
+            self._live.pop(ticket, None)
+        self._send(event="finished", ticket=ticket, **ended)
+
+    def _find(self, ticket):
+        with self._lock:
+            live = self._live.get(ticket)
+        if not live:
+            raise HarnessError("That run has already ended.")
+        return live
+
+    def do_answer(self, ticket, request, allow, note="", rest=False):
+        self._find(ticket).asker.answer(request, Decision(allow is True, str(note)), rest is True)
+
+    @staticmethod
+    def _end(live):
+        live.stop.set()
+        live.asker.give_up()
+
+    def do_stop(self, ticket):
+        self._end(self._find(ticket))
+
+    def do_accept(self, workspace, snapshot, message, branch=None):
+        done = self.engine.work.accept(workspace, snapshot, message, branch)
+        return {"branch": done["branch"], "commit": done["commit"]}
+
+    def do_reject(self, workspace):
+        return {"cleaned": self.engine.work.reject(workspace)["cleaned"]}
+
+    def do_pause(self):
+        with self._lock:
+            live = list(self._live.values())
+        self.engine.pause()
+        for each in live:
+            each.asker.give_up()
+
+    def do_resume(self):
+        self.store.resume()
+
+
+def connect(store):
+    """Serve the app that started this program."""
+    outgoing, sys.stdout = sys.stdout, sys.stderr  # nothing else may write into the conversation
+    for stream in (sys.stdin, outgoing):
+        stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
+    Link(store, sys.stdin, outgoing).serve()

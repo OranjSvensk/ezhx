@@ -10,11 +10,18 @@ CHECK_SECONDS = 0.5
 
 
 def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session], approver: Approver,
-        show: Callable[[Event], None] = lambda event: None) -> str:
-    """Run an agent until it ends, is paused or is stopped with Ctrl+C. Returns the run's ID."""
+        show: Callable[[Event], None] = lambda event: None, began: Callable[[str], None] = lambda run_id: None,
+        stop: threading.Event | None = None) -> str:
+    """Run an agent until it ends, is paused or is stopped, by Ctrl+C or by setting "stop". Returns the run's ID."""
     if store.paused:
         raise HarnessError("The harness is paused. Resume it first.")
+
+    def told():
+        """Why it has to stop now, if it does."""
+        return "Paused." if store.paused else "Stopped." if stop and stop.is_set() else None
+
     with store.running(spec) as run_id:
+        began(run_id)
         saving = threading.Lock()  # the pause watcher writes to the log too
 
         def record(event):
@@ -27,18 +34,18 @@ def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session],
                 record(Event("ended", {"status": status, "detail": detail}))
 
         session, watcher = None, None
-        over, pausing = threading.Event(), threading.Event()
+        over, halted = threading.Event(), []  # why it was stopped, once it is
 
         def watch():
             while not over.is_set():
-                if store.paused:
-                    pausing.set()
+                if why := told():
+                    halted.append(why)
                     try:
                         session.stop()
                     except Exception:
                         over.wait(CHECK_SECONDS)
                         continue  # still running, so try again
-                    end("stopped", "Paused.")
+                    end("stopped", halted[0])
                     return
                 over.wait(CHECK_SECONDS)
 
@@ -52,22 +59,22 @@ def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session],
                 record(event)
                 if event.kind == "approval_needed":
                     decision = _decide(spec, approver, event)
-                    if pausing.is_set() or store.paused:
-                        break  # an answer given after a pause doesn't count
+                    if halted or told():
+                        break  # an answer given after a stop doesn't count
                     record(Event("approval_answered", {"id": event.data["id"], "allow": decision.allow, "note": decision.note}))
                     session.answer(event.data["id"], decision)
                 elif event.kind in ("done", "failed"):
                     status, detail = event.kind, str(event.data.get("detail", ""))
                     break
-            if pausing.is_set() or (status != "done" and store.paused):
-                status, detail = "stopped", "Paused."
+            if halted or (status != "done" and told()):
+                status, detail = "stopped", halted[0] if halted else told()
         except KeyboardInterrupt:
             status, detail = "stopped", "Stopped with Ctrl+C."
         except Exception as error:
             # Unknown errors give only their type, because their text could hold anything.
             status, detail = "failed", str(error) if isinstance(error, HarnessError) else type(error).__name__
-            if pausing.is_set():
-                status, detail = "stopped", "Paused."
+            if halted:
+                status, detail = "stopped", halted[0]
         over.set()
         try:
             if session:
