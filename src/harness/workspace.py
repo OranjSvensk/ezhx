@@ -18,6 +18,7 @@ from pathlib import Path
 from .core.model import HarnessError
 from .core.safety import private_path, secrets_in
 from .core.store import Store
+from .process import find
 
 WORKSPACE_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
 HUNK = re.compile(rb"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -36,9 +37,12 @@ class Review:
 
 
 def git(*args, text=True):
+    program = find("git")
+    if not program:
+        raise HarnessError("Git isn't installed.")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1")
-    done = subprocess.run(["git", *SAFE, *map(str, args)], env=env, capture_output=True, stdin=subprocess.DEVNULL)
+    done = subprocess.run([program, *SAFE, *map(str, args)], env=env, capture_output=True, stdin=subprocess.DEVNULL)
     if done.returncode:
         reason = done.stderr.decode("utf-8", "replace").strip().splitlines()
         raise HarnessError(f"Git had a problem: {reason[-1][:300] if reason else 'no reason given'}")
@@ -73,7 +77,7 @@ class Workspaces:
         staged.replace(path)
         return record
 
-    def _open(self, workspace_id):
+    def open_record(self, workspace_id):
         """The record, once it's safe to look at or change."""
         record = self.get(workspace_id)
         if record["state"] != "open":
@@ -101,7 +105,7 @@ class Workspaces:
 
     def review(self, workspace_id):
         """Save the folder as it is now, and show how it differs from where it started."""
-        record = self._open(workspace_id)
+        record = self.open_record(workspace_id)
         self._refuse_nested_git(Path(record["tree"]))
         self._inside(record, "add", "-A")
         tree = self._inside(record, "write-tree")
@@ -116,6 +120,10 @@ class Workspaces:
         return Review(record["snapshot"], self._names(record, *ends),
                       self._inside(record, *between, "-p", "-M", *ends), self._problems(record, *ends),
                       [name for name in ignored.split("\0") if name])
+
+    def mark_seen(self, workspace_id, snapshot):
+        """Remember which snapshot was shown, so accept can insist on that one."""
+        self._save(self.get(workspace_id), seen=snapshot)
 
     def accept(self, workspace_id, snapshot, message, branch=None):
         """Put the reviewed changes on a new branch as one commit. Nothing else in the project moves."""
@@ -137,7 +145,7 @@ class Workspaces:
 
     def reject(self, workspace_id):
         """Throw the changes away."""
-        return self._clean(self._save(self._open(workspace_id), state="rejected"))
+        return self._clean(self._save(self.open_record(workspace_id), state="rejected"))
 
     def tidy(self):
         """Try again to remove finished folders that were still in use."""

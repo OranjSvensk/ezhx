@@ -3,7 +3,7 @@
 One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is early work. The engine's core and workspaces exist, but there are no commands to run yet.
+> This is early work. Claude Code runs from the terminal. The other agents and the sandbox come later.
 
 ## The idea
 
@@ -18,14 +18,46 @@ One local place to run the AI coding agents I already pay for, plus models on my
 |---|---|
 | Core: runs, saved logs, approvals, pause | Built |
 | Workspace: a separate copy per run, diff, accept and reject | Built |
-| Claude adapter and terminal commands | Next, for v0.1 |
+| Claude adapter and terminal commands | Built, not yet tried on real work |
 | ezbx, Codex, Antigravity and local models | Planned |
 | Local web page and GitHub features | Planned |
+
+## Use it
+
+You need Python 3.12 or later, Git, and Claude Code signed in with a Claude plan.
+
+```sh
+pip install -e .
+harness doctor
+harness run claude "Add a hello function" --write
+```
+
+The last command makes a copy of the project you're in, asks before each edit and ends by showing the whole diff.
+
+| To do this | Use |
+|---|---|
+| Check what's installed and signed in | `harness doctor` |
+| Ask a question about a project | `harness run claude "..."` |
+| Have changes made | `harness run claude "..." --write` |
+| Send it back with a note | `harness run claude "..." --write --in ID` |
+| See past runs, or the changes again | `harness runs`, `harness diff` |
+| Keep or discard the changes | `harness accept -m "..."`, `harness reject` |
+| See how much of the plan is used | `harness usage` |
+| Stop everything, or allow it again | `harness pause`, `harness resume` |
+
+Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOME` to move them.
+
+## Limits for now
+
+- Claude gets file tools only, with no terminal or web access. Claude Code itself keeps it inside the run's folder. The sandbox will make that a hard boundary.
+- `--in` shows the agent the files as they are now, but not the earlier conversation.
+- The harness won't start a run when a plan limit is full. If paid extra usage is on in your Claude account, a run that crosses the limit partway is stopped only once Claude Code reports it.
 
 ## Decisions
 
 - **Python 3.12 with no extra packages.** Much of this builds on my [Workforce](https://github.com/OranjSvensk/workforce) project, which is also Python.
 - **The core stands alone.** It doesn't import the web page, GitHub features or Windows-only code, and a test checks that.
+- **Plans only.** API keys and other tokens aren't passed on to an agent, and a run stops before its prompt is sent if Claude Code isn't signed in with a plan.
 - **Pause stops running agents,** not just new ones.
 - **A run that loses its program is marked interrupted,** and everything logged up to then is kept.
 - **Accept keeps exactly what I reviewed.** If a file changes after the review, I have to look again.

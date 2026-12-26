@@ -12,6 +12,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Ryan Ven" }]
 dynamic = ["version"]
 
+[project.scripts]
+harness = "harness.cli:main"
+
 [tool.setuptools.dynamic]
 version = { attr = "harness.__version__" }
 

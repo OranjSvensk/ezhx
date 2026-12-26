@@ -1,0 +1,84 @@
+"""A pretend Claude Code program that speaks its message format. It never contacts anything.
+
+The message shapes follow what version 2.1.325 sent for its free calls and a trial edit.
+What it does is chosen by the first argument, and it notes what it received in a file.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+mode, notes = sys.argv[1], Path(sys.argv[2])
+given = {}
+
+
+def note(**what):
+    given.update(what)
+    notes.write_text(json.dumps(given), encoding="utf-8")
+
+
+def say(**message):
+    print(json.dumps(message), flush=True)
+
+
+def hear():
+    line = sys.stdin.readline()
+    if not line:
+        raise SystemExit(0)
+    return json.loads(line)
+
+
+def result(**extra):
+    say(**{"type": "result", "subtype": "success", "is_error": False, "result": "ok", "usage": {"input_tokens": 5, "output_tokens": 7}, **extra})
+
+
+note(env=sorted(os.environ), args=sys.argv[3:], pid=os.getpid())
+if "/usage" in sys.argv:
+    say(type="system", subtype="init", tools=[], apiKeySource="none")
+    if mode != "no-usage":
+        used = 100 if mode == "full" else 8
+        say(type="assistant", message={"content": [{"type": "text", "text": "usage"}]}, usage_report={"rate_limits": {
+            "limits": [{"kind": "session", "percent": used, "resets_at": "2026-12-26T23:20:00+00:00"}, {"kind": "other", "percent": 1}],
+            "extra_usage": {"is_enabled": True}}})
+    result()
+    raise SystemExit(0)
+
+hello = hear()
+assert hello["request"]["subtype"] == "initialize"
+if mode == "closes":
+    print("something broke", file=sys.stderr)
+    raise SystemExit(1)
+account = {"apiKeySource": "ANTHROPIC_API_KEY"} if mode == "api-key" else {"subscriptionType": "Claude Pro", "apiProvider": "firstParty"}
+say(type="control_response", response={"subtype": "success", "request_id": hello["request_id"], "response": {
+    "account": account, "claude_code_version": "2.1.325", "models": [{"value": "default"}, {"value": "haiku"}]}})
+note(prompt=hear()["message"]["content"])
+tools = sys.argv[sys.argv.index("--tools") + 1].split(",")
+say(type="system", subtype="init", tools=tools + (["Bash"] if mode == "extra-tool" else []), apiKeySource="none")
+
+if mode == "hang":
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    note(child=child.pid)
+    say(type="assistant", message={"content": [{"type": "text", "text": "thinking"}]})
+    time.sleep(60)
+elif mode == "overage":
+    say(type="rate_limit_event", rate_limit_info={"status": "allowed", "isUsingOverage": True})
+    result()
+elif mode == "fails":
+    result(subtype="error_during_execution", is_error=True, result="Limit reached")
+elif mode in ("edit", "outside"):
+    path = str(Path("hello.py" if mode == "edit" else "../../../outside.py").resolve())
+    edit = {"file_path": path, "content": "def hello():\n    return 'hi'\n"}
+    say(type="assistant", message={"content": [{"type": "text", "text": "I'll add it.\x1b[2J"}, {"type": "tool_use", "id": "t1", "name": "Write", "input": edit}]})
+    say(type="control_request", request_id="r1", request={"subtype": "can_use_tool", "tool_name": "Write", "tool_use_id": "t1", "input": edit})
+    answer = hear()["response"]
+    note(answer=answer)
+    allowed = answer["response"]["behavior"] == "allow"
+    if allowed:
+        Path(answer["response"]["updatedInput"]["file_path"]).write_text(edit["content"], encoding="utf-8")
+    say(type="user", message={"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": not allowed, "content": "done" if allowed else "refused"}]})
+    result()
+    hear()  # stays open, as the real one does
+else:
+    result()

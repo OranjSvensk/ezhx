@@ -29,6 +29,7 @@ class RunSpec:
     prompt: str
     workspace: Path
     mode: Literal["read", "write"] = "read"
+    model: str | None = None  # None means the agent's own default
 
     def __post_init__(self):
         if self.mode not in ("read", "write"):

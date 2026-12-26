@@ -1,0 +1,56 @@
+"""Show a run in the terminal and ask about each change."""
+
+import difflib
+import unicodedata
+
+from .core.model import Decision
+
+
+def plain(text):
+    """Text that can't control the terminal or hide what it says."""
+    return "".join(c if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Zl", "Zp") else "\N{REPLACEMENT CHARACTER}"
+                   for c in str(text).replace("\r\n", "\n"))
+
+
+def proposed(tool, given):
+    """What an edit would do, as lines to read."""
+    if tool == "Edit":
+        lines = difflib.unified_diff(str(given.get("old_string", "")).splitlines(), str(given.get("new_string", "")).splitlines(), lineterm="", n=2)
+        return "\n".join(list(lines)[2:]) + ("\n(everywhere it appears)" if given.get("replace_all") else "")
+    if tool == "Write":
+        return "\n".join(f"+{line}" for line in str(given.get("content", "")).splitlines())
+    return "\n".join(f"{name}: {value}" for name, value in given.items())
+
+
+def show(event):
+    data = event.data
+    if event.kind == "text":
+        print(f"\n{plain(data['text'])}")
+    elif event.kind == "tool_started":
+        given = data["input"]
+        print(f"  > {plain(data['tool'])} {plain(given.get('file_path') or given.get('pattern') or given.get('path') or '')}")
+    elif event.kind == "tool_finished" and not data["worked"]:
+        print(f"  ! {plain(data['result'])[:300]}")
+    elif event.kind == "ended":
+        print(f"\nRun {data['status']}.{' ' + plain(data['detail']) if data['detail'] else ''}")
+
+
+class TerminalApprover:
+    def __init__(self):
+        self._all = False
+
+    def ask(self, event):
+        tool, given = event.data["tool"], event.data["input"]
+        print(f"\n{plain(tool)} {plain(given.get('file_path', ''))}\n{plain(proposed(tool, given))}")
+        if self._all:
+            print("Allowed, as you chose for this run.")
+            return Decision(True)
+        try:
+            reply = input("Allow this? [y]es, [n]o, [a]ll edits in this run, or type what to do instead: ").strip()
+        except EOFError:
+            return Decision(False, "Nobody was there to answer.")
+        if reply.casefold() in ("a", "all"):
+            self._all = True
+        if reply.casefold() in ("y", "yes", "a", "all"):
+            return Decision(True)
+        return Decision(False, "" if reply.casefold() in ("", "n", "no") else reply)
