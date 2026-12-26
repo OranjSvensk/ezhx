@@ -53,6 +53,8 @@ match args[0]:
         known["state"] = "stopped"
         answer({})
     case "status":
+        if claude_mode == "slow-box":
+            time.sleep(1)
         answer({"state": known["state"]})
     case "exec":
         assert known["state"] == "running", "exec needs a running box"

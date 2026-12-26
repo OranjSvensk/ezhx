@@ -217,7 +217,8 @@ class Link:
             self._send(event="began", ticket=ticket, run=run_id, workspace=record["id"])
 
         try:
-            self._close_consoles(agent)  # an agent gets its box to itself when it starts
+            with self._looking:  # a review that is still stopping the box goes first
+                self._close_consoles(agent)  # an agent gets its box to itself when it starts
             run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, images=images, stop=live.stop, began=began,
                                              show=lambda event: self._send(event="run", ticket=ticket, kind=event.kind, data=event.data),
                                              notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
@@ -276,7 +277,7 @@ class Link:
             raise HarnessError("A terminal needs a copy that is still in a box.")
         if self.store.paused:
             raise HarnessError("The harness is paused. Resume it first.")
-        with self._lock:
+        with self._looking, self._lock:  # a review that is still stopping the box goes first
             if any(each.box.kind == record["box"] for each in self._consoles.values()):
                 raise HarnessError("A terminal is already open in that box.")
             busy = [each for each in self._live.values() if each.box == record["box"]]

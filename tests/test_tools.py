@@ -172,6 +172,25 @@ class InABoxTests(BoxedTest):
             each.join()
         self.assertEqual([each.get("error") for each in replies], [None] * 3)
 
+    def test_a_terminal_or_a_note_waits_for_a_review_to_finish(self):
+        app = self.app()
+        workspace = self.run_once(app)["workspace"]
+
+        def during_a_review(action):
+            looking = threading.Thread(target=app.ask, args=("review",), kwargs={"workspace": workspace})
+            self.mode = "slow-box"
+            looking.start()
+            time.sleep(0.5)
+            self.mode = "edit"
+            found = action()
+            looking.join()
+            return found
+
+        during_a_review(lambda: app.get("terminal_open", workspace=workspace, columns=80, rows=24))
+        self.until_text(app, "ready")
+        self.assertIsNone(app.ask("review", workspace=workspace).get("error"))
+        self.assertEqual(during_a_review(lambda: self.run_once(app, into=workspace))["status"], "done")
+
     def test_a_terminal_beside_a_working_agent_ends_with_it(self):
         app = self.app()
         self.mode = "edit"
