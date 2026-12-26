@@ -40,4 +40,4 @@ python -m unittest discover -s tests -t .
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 Ryan Ven.
+[Apache License 2.0](LICENSE). Copyright (c) 2026 Ryan Ven (OranjSvensk https://github.com/OranjSvensk).
