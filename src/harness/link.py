@@ -120,7 +120,7 @@ class Link:
         for each in self.store.runs():
             record = records.get(each["workspace"]) or {}
             runs.append({name: each[name] for name in ("id", "provider", "mode", "prompt", "status", "detail", "started", "ended")}
-                        | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"),
+                        | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"),
                            "branch": record.get("branch")})
         return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES}}
 

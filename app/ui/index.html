@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oranj Harness</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app" id="app">
+ <div class="bar" data-tauri-drag-region>
+  <button class="menu" id="menu" aria-label="Show runs"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <div class="brand" data-tauri-drag-region><i data-tauri-drag-region></i>Oranj Harness</div>
+  <button id="usage"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg><span>Usage</span></button>
+  <button id="pause"></button>
+  <div class="win">
+   <button id="small" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button>
+   <button id="big" aria-label="Maximize"><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9"/></svg></button>
+   <button id="shut" class="shut" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
+  </div>
+ </div>
+ <div class="main solo" id="main"><p class="empty">Starting the engine…</p></div>
+</div>
+<script src="diff.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -21,7 +21,7 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Claude adapter and terminal commands | Built, not yet tried on real work |
 | Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
 | Codex and Antigravity, in a box | Built, tried on small edits |
-| Desktop app in Rust | Started: the engine can already talk to it |
+| Desktop app in Rust | First window built, Windows only so far |
 | GitHub features | Planned |
 
 ## Before you use it
@@ -73,6 +73,19 @@ Once Claude's box is set up, `harness run claude` always uses it. If the box can
 
 Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOME` to move them.
 
+### The desktop app
+
+The app is a window over the same engine, built with [Tauri](https://tauri.app). It shows your runs, asks for approvals, shows the changes to keep or discard, and starts new runs. Closing it stops any agent that's still working.
+
+You need Rust to build it. It uses the engine installed in `.oranj-harness/app` in your home folder, a Python virtual environment with this package in it. Set `HARNESS_ENGINE` to the full path of another `harness` command to use that instead.
+
+```sh
+cd app
+cargo run --release
+```
+
+The page inside the window can't open files, run programs or reach the internet. It only sends messages to the engine, which checks them.
+
 ## Limits for now
 
 - Outside a box, Claude gets file tools only, with no terminal or web access. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
@@ -112,6 +125,13 @@ python scripts/hostile_test.py
 ```
 
 It tries to find planted secrets, change logs, gain power, reach my PC and home network, and trick Git into running a program. It can't cover a flaw in Docker or Linux itself. It also doesn't cover what a box allows on purpose: an agent can read the sign-in kept in its own box, and can send what it sees to the sites that box may reach.
+
+The app has its own small tests.
+
+```sh
+node --test app/ui/diff.test.js
+cd app && cargo test
+```
 
 ## License
 

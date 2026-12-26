@@ -24,3 +24,8 @@ __pycache__/
 build/
 dist/
 .venv/
+
+# Desktop app
+/app/target/
+/app/gen/
+node_modules/

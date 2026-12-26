@@ -25,3 +25,18 @@ jobs:
           python-version: "3.12"
       - run: pip install .
       - run: python -m unittest discover -s tests -t .
+
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test app/ui/diff.test.js
+      - run: cargo fmt --check
+        working-directory: app
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: app
+      - run: cargo test --locked
+        working-directory: app
