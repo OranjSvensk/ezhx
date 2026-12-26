@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .model import Event, HarnessError, RunSpec
+from .safety import redact
 
 RUN_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
 ENDINGS = {"done", "failed", "stopped", "interrupted"}
@@ -87,7 +88,7 @@ class Store:
                 raise HarnessError("The run couldn't be started.")
             with self._db() as db:
                 db.execute("INSERT INTO runs VALUES (?,?,?,?,?,'running','',?,NULL)",
-                           (run_id, spec.provider, spec.mode, str(spec.workspace), spec.prompt, now()))
+                           (run_id, spec.provider, spec.mode, str(spec.workspace), redact(spec.prompt), now()))
             yield run_id
 
     def finish(self, run_id, status, detail=""):
@@ -122,7 +123,7 @@ class Store:
 
     # Logs -------------------------------------------------------------------
     def log(self, run_id, event: Event):
-        line = json.dumps({"at": now(), "kind": event.kind, "data": event.data})
+        line = json.dumps({"at": now(), "kind": event.kind, "data": redact(event.data)})
         with self._file(run_id, ".jsonl").open("a", encoding="utf-8", newline="\n") as file:
             file.write(line + "\n")
 

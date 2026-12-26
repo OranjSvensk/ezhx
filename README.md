@@ -3,7 +3,7 @@
 One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is early work. The engine's core exists, but there are no commands to run yet.
+> This is early work. The engine's core and workspaces exist, but there are no commands to run yet.
 
 ## The idea
 
@@ -17,8 +17,8 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Part | State |
 |---|---|
 | Core: runs, saved logs, approvals, pause | Built |
-| Workspace: a separate copy per run, diff, accept and reject | Next |
-| Claude adapter and terminal commands | Planned for v0.1 |
+| Workspace: a separate copy per run, diff, accept and reject | Built |
+| Claude adapter and terminal commands | Next, for v0.1 |
 | ezbx, Codex, Antigravity and local models | Planned |
 | Local web page and GitHub features | Planned |
 
@@ -28,6 +28,9 @@ One local place to run the AI coding agents I already pay for, plus models on my
 - **The core stands alone.** It doesn't import the web page, GitHub features or Windows-only code, and a test checks that.
 - **Pause stops running agents,** not just new ones.
 - **A run that loses its program is marked interrupted,** and everything logged up to then is kept.
+- **Accept keeps exactly what I reviewed.** If a file changes after the review, I have to look again.
+- **Secrets block accept.** The scan covers added lines and private file names, and saved logs are screened too. It catches common shapes of secret, not every one.
+- **An agent's folder is never trusted.** Hooks don't run, and a swapped or nested Git folder can't make Git run a program.
 
 ## Tests
 
