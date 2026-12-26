@@ -8,21 +8,26 @@ import json
 import os
 import subprocess
 from contextlib import contextmanager
+from pathlib import Path
 
 from ..core.model import HarnessError
+from ..core.store import default_home
 from ..process import NO_WINDOW, child_env, find
 
 BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan", "agy": "Antigravity with your plan",
          "local": "Claude Code with your local model"}
 SIGN_IN = {"claude": ["auth", "login"], "codex": ["login", "--device-auth"], "agy": ["login", "--no-browser"]}  # these boxes use an account, and how to sign in
 CONTRACT = 1
-MISSING = "Install ezbx, or set HARNESS_EZBX to the full path of the ezbx program."
+MISSING = "Install ezbx, put it in the harness's bin folder, or set HARNESS_EZBX to its full path."
 
 
 def program():
     """How to start ezbx, as the first part of a command."""
-    chosen = os.environ.get("HARNESS_EZBX")
-    path = chosen if chosen and os.path.isabs(chosen) and os.path.isfile(chosen) else None if chosen else find("ezbx")
+    chosen, own = os.environ.get("HARNESS_EZBX"), default_home() / "bin" / ("ezbx.exe" if os.name == "nt" else "ezbx")
+    if chosen:
+        path = chosen if Path(chosen).is_absolute() and Path(chosen).is_file() else None
+    else:
+        path = str(own) if own.is_file() else find("ezbx")
     if not path:
         raise HarnessError(f"ezbx wasn't found. {MISSING}")
     return [path]

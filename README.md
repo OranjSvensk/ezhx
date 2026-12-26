@@ -3,7 +3,7 @@
 One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is early work. Claude Code runs from the terminal, with or without a box. Codex, Antigravity and local models run in a box.
+> This is v0.1, and I've only tried it on small edits. Claude Code runs from the terminal, with or without a box. Codex, Antigravity and local models run in a box.
 
 ## The idea
 
@@ -23,12 +23,20 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Codex and Antigravity, in a box | Built, tried on small edits |
 | Local web page and GitHub features | Planned |
 
+## Before you use it
+
+- **Bring your own sign-in.** The harness starts the official, unmodified apps, and you sign in to each one yourself. It never reads, copies or shares a login. Each provider's own terms apply to how you use its app and plan, so read them first.
+- **It isn't made or endorsed by** Anthropic, OpenAI or Google.
+- **Read every diff before you accept it.** What you accept runs on your computer later.
+
 ## Use it
 
 You need Python 3.12 or later, Git, and Claude Code signed in with a Claude plan.
 
 ```sh
-pip install -e .
+git clone https://github.com/OranjSvensk/oranj-harness
+cd oranj-harness
+pip install .
 harness doctor
 harness run claude "Add a hello function" --write
 ```
@@ -48,7 +56,7 @@ The last command makes a copy of the project you're in, asks before each edit an
 
 ### In a box
 
-You also need Docker and a version of ezbx with the `account-login` feature. Set `HARNESS_EZBX` to its full path if it isn't the `ezbx` on your `PATH`.
+You also need Docker and a version of ezbx with the `account-login` feature, which isn't in a release yet. The harness looks in `.oranj-harness/bin` first, then on your `PATH`. Set `HARNESS_EZBX` to use another one.
 
 | To do this | Use |
 |---|---|
@@ -106,4 +114,4 @@ It tries to find planted secrets, change logs, gain power, reach my PC and home 
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 Ryan Ven.
+[Apache License 2.0](LICENSE). Copyright (c) 2026 Ryan Ven (OranjSvensk https://github.com/OranjSvensk).

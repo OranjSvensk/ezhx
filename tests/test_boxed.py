@@ -180,6 +180,14 @@ class BoxSafetyTests(BoxedTest):
         with patch.dict(os.environ, HARNESS_EZBX="ezbx"), self.assertRaises(HarnessError):
             ezbx.program()
 
+    def test_the_harness_uses_its_own_ezbx_first(self):
+        own = self.home / "bin" / ("ezbx.exe" if os.name == "nt" else "ezbx")
+        own.parent.mkdir(parents=True)
+        own.write_text("")
+        with patch.dict(os.environ, HARNESS_HOME=str(self.home)):
+            os.environ.pop("HARNESS_EZBX", None)
+            self.assertEqual(ezbx.program(), [str(own)])
+
 
 if __name__ == "__main__":
     unittest.main()

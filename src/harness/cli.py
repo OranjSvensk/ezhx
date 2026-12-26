@@ -1,7 +1,6 @@
 """The harness command."""
 
 import argparse
-import os
 import subprocess
 import sys
 from datetime import datetime
@@ -10,17 +9,13 @@ from pathlib import Path
 from . import __version__
 from .core import runner
 from .core.model import HarnessError, RunSpec
-from .core.store import Store
+from .core.store import Store, default_home
 from .process import find
 from .providers import PROVIDERS
 from .providers.boxed import boxed as in_box
 from .runtime.ezbx import BOXES, SIGN_IN, Box, program, set_up_boxes
 from .terminal import TerminalApprover, plain, show
 from .workspace import Workspaces
-
-
-def home():
-    return Path(os.environ.get("HARNESS_HOME") or Path.home() / ".oranj-harness")
 
 
 def when(stamp):
@@ -258,7 +253,7 @@ def main(argv=None):
             stream.reconfigure(errors="replace")
     args = parser().parse_args(argv)
     try:
-        store = Store(home())
+        store = Store(default_home())
         return args.action(args, store, Workspaces(store)) or 0
     except (HarnessError, ValueError) as error:
         print(plain(error), file=sys.stderr)

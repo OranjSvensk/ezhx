@@ -1,6 +1,7 @@
 """What is kept on disk: the list of runs, one log per run, and the pause switch."""
 
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -13,6 +14,10 @@ from .safety import redact
 
 RUN_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
 ENDINGS = {"done", "failed", "stopped", "interrupted"}
+
+
+def default_home():
+    return Path(os.environ.get("HARNESS_HOME") or Path.home() / ".oranj-harness")
 
 
 def now():
