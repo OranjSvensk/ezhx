@@ -10,7 +10,7 @@ import re
 import sys
 import threading
 
-from . import __version__, files, skills, tools
+from . import __version__, files, github, skills, tools
 from .console import Console
 from .core.model import Decision, HarnessError
 from .engine import AGENTS, Engine
@@ -69,8 +69,8 @@ class Link:
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
                           "box_set_up", "box_check", "servers", "skills", "add_skill", "remove_skill",
-                          "tools", "add_tools", "remove_tools", "choose_tools")}
-        self._builds = {}
+                          "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send")}
+        self._builds, self._sending = {}, threading.Lock()
         self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
 
     # The pipe --------------------------------------------------------------------
@@ -140,7 +140,7 @@ class Link:
             record = records.get(each["workspace"]) or {}
             runs.append({name: each[name] for name in ("id", "provider", "mode", "prompt", "status", "detail", "started", "ended")}
                         | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"),
-                           "branch": record.get("branch")})
+                           "branch": record.get("branch"), "pull": record.get("pull")})
         return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES}}
 
     def do_events(self, run):
@@ -211,6 +211,14 @@ class Link:
 
     def do_remove_skill(self, name):
         return skills.remove(self.store, name)
+
+    # GitHub -----------------------------------------------------------------------------
+    def do_github_look(self, workspace):
+        return github.preview(self.engine.work, workspace)
+
+    def do_github_send(self, workspace, seen, title, body=""):
+        with self._sending:  # a second press waits, then finds the first one's pull request
+            return github.send(self.engine.work, workspace, seen if isinstance(seen, dict) else {}, title, body)
 
     # Connected tools --------------------------------------------------------------------
     def do_tools(self):

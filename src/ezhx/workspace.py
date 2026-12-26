@@ -67,6 +67,32 @@ def raw(path):
     return f"\\\\?\\{path}" if os.name == "nt" else str(path)
 
 
+def names(inside, *ends):
+    """The files that differ between two commits. "inside" runs Git in the right place."""
+    return [name for name in inside(*DIFF, "--no-renames", "--name-only", "-z", *ends).split("\0") if name]
+
+
+def problems(inside, *ends):
+    """Private files, and added lines that look like secrets, between two commits. Says where, never what."""
+    kept = inside(*DIFF, "--no-renames", "--diff-filter=d", "--name-only", "-z", *ends).split("\0")
+    found = [f"{name} is a private file" for name in kept if name and private_path(name)]
+    found += [f"the name of a file holds {kind}" for name in kept for kind in secrets_in(name)]
+    listed = iter(names(inside, *ends))  # the patch lists files in the same order
+    name, line, old, new = "", 0, 0, 0
+    for text in inside(*DIFF, "--no-renames", "--text", "-U0", "-p", *ends, text=False).split(b"\n"):
+        if old or new:  # inside a changed block, so this can't be a heading
+            if text.startswith(b"+"):
+                found += [f"{name}:{line} looks like it holds {kind}" for kind in secrets_in(text[1:].decode("utf-8", "replace"))]
+                line, new = line + 1, new - 1
+            elif text.startswith(b"-"):
+                old -= 1
+        elif text.startswith(b"diff --git "):
+            name = next(listed)
+        elif block := HUNK.match(text):
+            old, line, new = int(block[1] or 1), int(block[2]), int(block[3] or 1)
+    return found
+
+
 class Workspaces:
     def __init__(self, store: Store):
         self.store, self.folder = store, store.home / "workspaces"
@@ -155,6 +181,10 @@ class Workspaces:
         record = self.get(workspace_id)
         self._save(record, conversations={**record.get("conversations", {}), agent: conversation})
 
+    def note(self, workspace_id, **what):
+        """Keep something else about a finished copy, such as where its pull request is."""
+        self._save(self.get(workspace_id), **what)
+
     def mark_seen(self, workspace_id, snapshot):
         """Remember which snapshot was shown, so accept can insist on that one."""
         self._save(self.get(workspace_id), seen=snapshot)
@@ -213,28 +243,10 @@ class Workspaces:
             raise HarnessError("Windows can't keep these files. Ask the agent to rename or replace them: " + "; ".join(found[:5]) + more)
 
     def _names(self, record, *ends):
-        out = self.inside(record, *DIFF, "--no-renames", "--name-only", "-z", *ends)
-        return [name for name in out.split("\0") if name]
+        return names(lambda *args, **extra: self.inside(record, *args, **extra), *ends)
 
     def _problems(self, record, *ends):
-        """Private files, and added lines that look like secrets. Says where, never what."""
-        kept = self.inside(record, *DIFF, "--no-renames", "--diff-filter=d", "--name-only", "-z", *ends).split("\0")
-        found = [f"{name} is a private file" for name in kept if name and private_path(name)]
-        found += [f"the name of a file holds {kind}" for name in kept for kind in secrets_in(name)]
-        names = iter(self._names(record, *ends))  # the patch lists files in the same order
-        name, line, old, new = "", 0, 0, 0
-        for text in self.inside(record, *DIFF, "--no-renames", "--text", "-U0", "-p", *ends, text=False).split(b"\n"):
-            if old or new:  # inside a changed block, so this can't be a heading
-                if text.startswith(b"+"):
-                    found += [f"{name}:{line} looks like it holds {kind}" for kind in secrets_in(text[1:].decode("utf-8", "replace"))]
-                    line, new = line + 1, new - 1
-                elif text.startswith(b"-"):
-                    old -= 1
-            elif text.startswith(b"diff --git "):
-                name = next(names)
-            elif block := HUNK.match(text):
-                old, line, new = int(block[1] or 1), int(block[2]), int(block[3] or 1)
-        return found
+        return problems(lambda *args, **extra: self.inside(record, *args, **extra), *ends)
 
     def _clean(self, record):
         """Remove the folder and its saved snapshot. If a file is still in use, tidy() can finish later."""

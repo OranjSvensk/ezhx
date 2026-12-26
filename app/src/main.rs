@@ -27,11 +27,16 @@ fn open_console(step: &str, kind: &str) -> Result<(), String> {
     console::open(step, kind)
 }
 
+#[tauri::command]
+fn open_pull(url: &str) -> Result<(), String> {
+    console::open_pull(url)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Engine::default())
-        .invoke_handler(tauri::generate_handler![engine_start, engine_send, open_console])
+        .invoke_handler(tauri::generate_handler![engine_start, engine_send, open_console, open_pull])
         .build(tauri::generate_context!())
         .expect("the window couldn't open")
         .run(|app, event| {

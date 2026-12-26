@@ -11,7 +11,7 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, project: null, model: '', closing: false,
-  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null, skills: null, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, tools: true } };
+  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null, skills: null, pulls: {}, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, tools: true } };
 try { for (const [key, on] of Object.entries(JSON.parse(localStorage.getItem('use')) ?? {})) if (key in S.use) S.use[key] = on === true; } catch { /* the usual choices */ }
 
 // Talking to the engine -------------------------------------------------------
@@ -104,7 +104,7 @@ function groups() {
   const found = new Map();
   for (const run of S.data.runs) {
     const key = run.workspace ?? run.id;
-    if (!found.has(key)) found.set(key, { key, runs: [], workspace: run.workspace, changes: run.changes, branch: run.branch, agent: run.provider, project: run.project, box: run.box, started: run.started, live: null });
+    if (!found.has(key)) found.set(key, { key, runs: [], workspace: run.workspace, changes: run.changes, branch: run.branch, pull: run.pull, agent: run.provider, project: run.project, box: run.box, started: run.started, live: null });
     found.get(key).runs.unshift(run);
   }
   for (const live of Object.values(S.live)) {
@@ -216,15 +216,45 @@ function changes(group) {
   if (S.pane === 'files') return browser(group);
   if (S.pane === 'terminal') return shell(group);
   const open = group.changes === 'open' && !group.live, found = open ? S.reviews[group.workspace] : null, files = touched(group), all = found?.parts?.flatMap(part => part.rows) ?? [];
-  const empty = { kept: `Kept on <code>${esc(group.branch)}</code>. Nothing was merged or pushed.`, gone: 'Discarded. Your project is as it was.', read: 'This run only read files.', same: 'Nothing was changed.', failed: 'There is nothing to keep.', stopped: 'There is nothing to keep.' }[group.status];
+  const empty = { kept: `Kept on <code>${esc(group.branch)}</code>. ${group.pull ? 'It’s on GitHub.' : 'Nothing was merged or pushed.'}`, gone: 'Discarded. Your project is as it was.', read: 'This run only read files.', same: 'Nothing was changed.', failed: 'There is nothing to keep.', stopped: 'There is nothing to keep.' }[group.status];
   const body = found?.error ? `<p class="warn">${esc(found.error)}</p>`
     : found?.parts ? `${found.problems.map(problem => `<p class="warn">${esc(problem)}</p>`).join('')}${found.problems.length ? '<p class="pad">Send it back to have this fixed before you can keep the changes.</p>' : ''}${found.ignored.length ? `<p class="pad step">${icon('info')}Left out by .gitignore: ${esc(found.ignored.slice(0, 8).join(', '))}</p>` : ''}
       ${found.parts.map(part => `<details class="file" data-file="${esc(part.name)}" ${S.shut.has(part.name) ? '' : 'open'}><summary><code>${esc(part.name)}</code>${sums(part.rows)}</summary>${part.note ? `<p class="pad">${esc(part.note)}</p>` : ''}${part.rows.length ? rows(part.rows) : ''}</details>`).join('') || '<p class="empty">Nothing was changed.</p>'}`
     : open ? '<p class="empty">Reading the changes…</p>'
     : group.live ? files.length ? `${files.map(file => `<p class="pad mono">${esc(file)}</p>`).join('')}<p class="empty">You can read and keep these once it has finished.</p>` : '<p class="empty">Changes appear here as they are made.</p>'
-    : `<p class="empty">${empty}</p>`;
+    : `<p class="empty">${empty}</p>${group.status === 'kept' ? pull(group) : ''}`;
   return `<section class="review" aria-label="Changes"><header class="head"><div><h1>Changes</h1><p>${files.length && (open || group.live) ? `${files.length} file${files.length > 1 ? 's' : ''}, in a separate copy` : 'Your project is untouched'}</p></div>${all.length ? sums(all) : ''}</header>${panes(group)}<div class="files" id="files">${body}</div>
   ${open ? `<form class="keep" id="keep"><label>What changed<input id="msg" value="${esc(S.fields['msg' + group.key] ?? group.title.slice(0, 72))}"></label><div class="row"><button class="go" ${!found?.snapshot || found.problems.length || !found.files.length ? 'disabled' : ''}>Keep on a new branch</button><button type="button" class="bad" id="discard">Discard</button></div></form>` : '<span></span>'}</section>`;
+}
+
+// Sending a kept change to GitHub: look first, then say yes to exactly that.
+function pull(group) {
+  const now = S.pulls[group.workspace] ?? {}, seen = now.seen, url = now.url ?? group.pull;
+  const link = url ? `<div class="row wrap"><button class="go" data-pull="${esc(url)}">Open the pull request</button><code>${esc(url)}</code></div>` : '';
+  const trouble = now.error ? `<p class="warn">${esc(now.error)}</p>` : '';
+  if (!seen) return `<div class="send">${link}${trouble}<div class="row"><button class="plain" id="hub-look" ${now.busy || S.data.paused ? 'disabled' : ''}>${now.busy ? 'Looking…' : url ? 'Send newer commits' : 'Send to GitHub…'}</button></div>${url ? '' : '<p class="note">You see everything it would send first. It opens a draft pull request and never merges.</p>'}</div>`;
+  return `<form class="send" id="hub-send">${trouble}<h2>${esc(seen.repository)} <span class="tag ${seen.private ? '' : 'open'}">${seen.private ? 'Private' : 'Public'}</span></h2>
+  <p class="note">As ${esc(seen.account)}, on the new branch <code>${esc(seen.branch)}</code>, for <code>${esc(seen.base)}</code></p>
+  ${seen.problems.map(each => `<p class="warn">${esc(each)}</p>`).join('')}${seen.warnings.map(each => `<p class="step">${icon('info')}<span>${esc(each)}</span></p>`).join('')}
+  <h3>${seen.commits.length} commit${seen.commits.length > 1 ? 's' : ''}, ${seen.files.length} file${seen.files.length > 1 ? 's' : ''}</h3><ul>${seen.commits.map(each => `<li><code>${esc(each.id)}</code> ${esc(each.title)} <small>${esc(each.author)}</small></li>`).join('')}</ul><ul class="mono">${seen.files.slice(0, 50).map(each => `<li>${esc(each)}</li>`).join('')}${seen.files.length > 50 ? `<li>and ${seen.files.length - 50} more</li>` : ''}</ul>
+  <label>Title<input id="hub-title" value="${field('hub-title')}" maxlength="250"></label><label>Description<textarea id="hub-body" rows="6">${field('hub-body')}</textarea></label>
+  <div class="row wrap"><button class="go" ${now.busy || seen.problems.length || S.data.paused ? 'disabled' : ''}>${now.busy ? 'Sending…' : 'Push and open a draft pull request'}</button><button type="button" class="plain" id="hub-stop" ${now.busy ? 'disabled' : ''}>Cancel</button></div></form>`;
+}
+async function hub(send) {
+  const { workspace } = current(), now = S.pulls[workspace] = { ...S.pulls[workspace], busy: true, error: '' };
+  draw();
+  try {
+    if (send) {
+      const { url } = await call('github_send', { workspace, seen: now.seen, title: S.fields['hub-title'] ?? '', body: S.fields['hub-body'] ?? '' });
+      Object.assign(now, { url, seen: null });
+      attempt(refresh());
+    } else {
+      now.seen = await call('github_look', { workspace });
+      Object.assign(S.fields, { 'hub-title': now.seen.title, 'hub-body': now.seen.body });
+    }
+  } catch (error) { now.error = error.message; if (send) now.seen = null; }
+  now.busy = false;
+  draw();
 }
 
 const USES = { search: ['Web search', 'It can look things up online'], helpers: ['Helper agents', 'It can split up the work. This uses your plan faster'], skills: ['Skills', 'It can read your skills and the project’s'], tools: ['Connected tools', 'It can ask to use the tools you chose for this project'] };
@@ -408,7 +438,7 @@ function parcel(words) {
   const sent = S.attached.splice(0);
   return { images: sent.filter(each => each.url).map(each => each.url.split(',')[1]), words: words + sent.filter(each => each.text != null).map(each => `${FILE}"${each.name}":\n\`\`\`\n${each.text}\n\`\`\``).join('') };
 }
-document.addEventListener('paste', event => { if (event.target.tagName === 'TEXTAREA' && event.clipboardData.files.length) { event.preventDefault(); attempt(attach(event.clipboardData.files)); } });
+document.addEventListener('paste', event => { if (event.target.matches?.('.compose textarea') && event.clipboardData.files.length) { event.preventDefault(); attempt(attach(event.clipboardData.files)); } });
 for (const kind of ['dragover', 'dragleave', 'drop']) document.addEventListener(kind, event => {
   event.preventDefault();
   const box = main.querySelector('.compose'), ok = box && !box.querySelector('textarea').disabled;
@@ -554,6 +584,7 @@ const CLICKS = {
   stop: () => attempt(call('stop', { ticket: current().live.ticket })),
   discard: () => { const { workspace } = current(); attempt(call('reject', { workspace }).then(refresh)); },
   attach: choose, back: () => { S.look = null; draw(); }, connect: () => attempt(openTerminal()), hangup: () => attempt(call('terminal_close', { terminal: S.term.id })),
+  'hub-look': () => attempt(hub(false)), 'hub-stop': () => { delete S.pulls[current().workspace]; draw(); },
   small: () => frame().minimize(), big: () => frame().toggleMaximize(), shut: () => attempt(close()), leave: () => attempt(close()), stay: () => { S.closing = false; draw(); },
 };
 document.addEventListener('click', event => {
@@ -568,6 +599,7 @@ document.addEventListener('click', event => {
   else if (pick) { S.pick = S.pick.includes(pick) ? S.pick.filter(each => each !== pick) : [...S.pick, pick]; if (!S.pick.length) S.pick = [pick]; S.model = ''; draw(); }
   else if (at.dataset.box) attempt(tend(at.dataset.box, kind));
   else if (step) invoke('open_console', { step, kind }).then(() => toast('Finish in the terminal that opened, then come back here.'), toast);
+  else if (at.dataset.pull) invoke('open_pull', { url: at.dataset.pull }).catch(toast);
   else if (at.dataset.untool) attempt(call('remove_tools', { name: at.dataset.untool }).then(found => { S.tools = found; draw(); }));
   else if (at.dataset.unskill) attempt(call('remove_skill', { name: at.dataset.unskill }).then(found => { S.skills = found; draw(); }));
   else if (forget) attempt(call('remove_project', { path: forget }).then(refresh));
@@ -578,6 +610,7 @@ document.addEventListener('submit', event => {
   const group = current(), text = id => (S.fields[id] ?? '').trim(), done = id => { delete S.fields[id]; if ($(id)) $(id).value = ''; };
   if (event.target.id === 'other' && text('instead')) answer(false, false, text('instead'));
   if (event.target.id === 'connect-tools') attempt(addTools());
+  if (event.target.id === 'hub-send') attempt(hub(true));
   if (event.target.id === 'begin' && text('draft')) { const sent = parcel(text('draft')); done('draft'); attempt(begin(sent.words, S.pick, S.project, S.write, S.pick.length === 1 ? S.model : '', undefined, sent.images)); }
   if (event.target.id === 'reply' && text('more')) {
     const sent = parcel(text('more')), open = group.changes === 'open';
@@ -589,7 +622,7 @@ document.addEventListener('submit', event => {
     attempt(call('accept', { workspace: group.workspace, snapshot, message: $('msg').value }).then(refresh, error => { delete S.reviews[group.workspace]; load(); throw error; }));
   }
 });
-document.addEventListener('input', ({ target }) => { if (target.tagName === 'TEXTAREA') suggest(target); if (target.id === 'filter') { S.fields.filter = target.value; draw(); return; } if (target.id === 'msg') S.fields['msg' + S.at] = target.value; else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value; });
+document.addEventListener('input', ({ target }) => { if (target.matches('.compose textarea')) suggest(target); if (target.id === 'filter') { S.fields.filter = target.value; draw(); return; } if (target.id === 'msg') S.fields['msg' + S.at] = target.value; else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value; });
 document.addEventListener('change', ({ target }) => { if (target.dataset.tools) attempt(call('choose_tools', { project: target.dataset.project, name: target.dataset.tools, on: target.checked }).then(found => { S.tools = found; draw(); }, error => { findTools(); throw error; })); if (target.dataset.use) { S.use[target.dataset.use] = target.checked; try { localStorage.setItem('use', JSON.stringify(S.use)); } catch { /* it lasts until the app closes */ } } if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } if (target.id === 'model') S.model = target.value; });
 document.addEventListener('toggle', ({ target }) => { if (target.dataset?.file) target.open ? S.shut.delete(target.dataset.file) : S.shut.add(target.dataset.file); }, true);
 document.addEventListener('compositionstart', () => { composing = true; });
@@ -597,7 +630,8 @@ document.addEventListener('compositionend', () => { composing = false; });
 document.addEventListener('keydown', event => {
   if (!$('mentions').hidden && pickMention(event)) return;
   if (event.target.closest?.('.shell')) return;  // the terminal gets its own keys
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.tagName === 'TEXTAREA') { event.preventDefault(); event.target.form.requestSubmit(); }
+  if (event.key === 'Enter' && event.target.id === 'hub-title') event.preventDefault();  // only the button sends to GitHub
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.matches?.('.compose textarea')) { event.preventDefault(); event.target.form.requestSubmit(); }
   if (event.key === 'Escape' && S.open) { S.open = false; draw(); }
   if (event.key.toLowerCase() === 'n' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); go('start'); $('draft')?.focus(); }
 });

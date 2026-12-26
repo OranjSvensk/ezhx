@@ -5,7 +5,7 @@ import subprocess
 import sys
 from datetime import datetime
 
-from . import __version__
+from . import __version__, github
 from .core.model import ABILITIES, HarnessError
 from .core.store import Store, default_home
 from .engine import AGENTS, Engine
@@ -148,6 +148,31 @@ def accept(args, store, work):
     print(f"Added {done['commit'][:12]} on the new branch {done['branch']}. Nothing was merged or pushed.")
 
 
+def pull(args, store, work):
+    found = [r for r in work.all() if r["state"] == "accepted" and r["id"].endswith(args.id)]
+    if len(found) != 1:
+        raise HarnessError("Give the ID of one change you kept, from: ezhx runs")
+    seen = github.preview(work, found[0]["id"])
+    print(f"To:      {seen['repository']} ({'private' if seen['private'] else 'PUBLIC'}), as {seen['account']}\nBranch:  {plain(seen['branch'])}, for {plain(seen['base'])}\nCommits:")
+    for each in seen["commits"]:
+        print(f"  {each['id']} {plain(each['title'])} ({plain(each['author'])})")
+    for each in seen["warnings"]:
+        print(f"Note:    {plain(each)}")
+    if seen["problems"]:
+        raise HarnessError("These need fixing first: " + "; ".join(seen["problems"]))
+    title = args.title or seen["title"]
+    print(f"Title:   {plain(title)}")
+    try:
+        if input("Push this and open a draft pull request? Type yes: ").strip().casefold() != "yes":
+            print("Nothing was sent.")
+            return 1
+    except EOFError:
+        print("Nothing was sent.")
+        return 1
+    done = github.send(work, found[0]["id"], seen, title, args.body if args.body is not None else seen["body"])
+    print(f"{'Draft pull request' if done['new'] else 'Added to the pull request that was already open'}: {done['url']}")
+
+
 def reject(args, store, work):
     done = work.reject(pick(work, args.id))
     print("Discarded." if done["cleaned"] else "Discarded. Some files are still in use, so the folder will be removed later.")
@@ -196,6 +221,10 @@ def parser():
         if action is accept:
             p.add_argument("-m", "--message", required=True)
             p.add_argument("--branch")
+    p = add(pull, "Send a change you kept to GitHub, as a draft pull request. It shows you everything first")
+    p.add_argument("id", help="from ezhx runs")
+    p.add_argument("--title")
+    p.add_argument("--body")
     p = add(box, "Set up a box for agents to run in. This may download programs")
     p.add_argument("kind", choices=BOXES, help="; ".join(f"{kind}: {text}" for kind, text in BOXES.items()))
     p.add_argument("--url", help="your model server's address, for the local box")

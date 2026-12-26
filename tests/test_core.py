@@ -178,5 +178,19 @@ class BoundaryTests(unittest.TestCase):
                     self.assertNotIn(top, windows_only, path.name)
 
 
+class StartingProgramsTests(unittest.TestCase):
+    def test_no_program_shares_the_apps_connection(self):
+        """The app talks to the engine over standard input. On Windows, a program that inherits it can freeze."""
+        import ast
+        import ezhx
+        for path in Path(ezhx.__file__).parent.rglob("*.py"):
+            if path.name == "cli.py":  # only used from a terminal, where you type to the program
+                continue
+            for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in ("run", "Popen") and getattr(call.func.value, "id", "") == "subprocess":
+                    given = {each.arg for each in call.keywords}
+                    self.assertTrue(given & {"stdin", "input", None}, f"{path.name}:{call.lineno}")
+
+
 if __name__ == "__main__":
     unittest.main()

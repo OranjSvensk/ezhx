@@ -36,6 +36,32 @@ pub fn open(step: &str, kind: &str) -> Result<(), String> {
     Err(format!("Run this in a terminal: harness {arguments}"))
 }
 
+/// Whether an address is one pull request on GitHub, and nothing else.
+fn is_pull(url: &str) -> bool {
+    let word = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    let parts: Vec<&str> = url.strip_prefix("https://github.com/").unwrap_or("").split('/').collect();
+    matches!(parts[..], [owner, repo, "pull", number] if word(owner) && word(repo) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Show a pull request in your browser. The page can't open any other address.
+pub fn open_pull(url: &str) -> Result<(), String> {
+    if !is_pull(url) {
+        return Err("That isn't a pull request on GitHub.".into());
+    }
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    Command::new(program)
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "Your browser couldn't be opened.".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,6 +71,22 @@ mod tests {
         assert_eq!(arguments("sign-in", "agy").unwrap(), ["sign-in", "agy"]);
         for (step, kind) in [("run", "claude"), ("box", "claude"), ("sign-in", "local"), ("sign-in", "claude; calc")] {
             assert!(arguments(step, kind).is_err(), "{step} {kind}");
+        }
+    }
+    #[test]
+    fn only_a_pull_request_can_be_opened() {
+        assert!(is_pull("https://github.com/OranjSvensk/ezhx/pull/12"));
+        for bad in [
+            "https://github.com/a/b/pull/12/files",
+            "https://github.com/a/b/pull/x",
+            "https://github.com/a/b/issues/1",
+            "https://github.com.evil.example/a/b/pull/1",
+            "http://github.com/a/b/pull/1",
+            "https://github.com/a/b&calc/pull/1",
+            "file:///C:/Windows/System32/calc.exe",
+            "",
+        ] {
+            assert!(!is_pull(bad), "{bad}");
         }
     }
 }

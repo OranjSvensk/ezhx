@@ -24,7 +24,7 @@ My harness for AI coding agents, and the companion to [ezbx](https://github.com/
 | Web search, helper agents and skills | Built, web search tried with real prompts on Claude, Codex and Antigravity |
 | Connected tools for each project | Built, tried with a small test tool |
 | Desktop app in Rust | Built with a terminal, files and attachments, Windows only so far |
-| GitHub features | Planned |
+| Send a kept change to GitHub as a draft pull request | Built, not yet used on a real project |
 
 ## Before you use it
 
@@ -56,6 +56,7 @@ The last command makes a copy of the project you're in, asks before each edit an
 | Send it back with a note | `ezhx run claude "..." --write --in ID` |
 | See past runs, or the changes again | `ezhx runs`, `ezhx diff` |
 | Keep or discard the changes | `ezhx accept -m "..."`, `ezhx reject` |
+| Send a kept change to GitHub, as a draft pull request | `ezhx pull ID` |
 | See how much of the plan is used | `ezhx usage` |
 | Stop everything, or allow it again | `ezhx pause`, `ezhx resume` |
 
@@ -135,6 +136,16 @@ An agent in a box can use outside tools that speak the [Model Context Protocol](
 - **What a tool sends back goes to the agent as it is.** A web page or an issue could hold words meant to mislead it, so read what it asks for next.
 
 Tools that need a browser sign-in (OAuth) don't work yet. Neither do connected tools without a box, or saving a key anywhere but Windows.
+
+### GitHub
+
+A change I've kept can go to GitHub as a new branch and a draft pull request. It uses GitHub's [`gh`](https://cli.github.com) program with the account I'm signed in to there, so sign in once with `gh auth login`. The harness never sees that sign-in.
+
+- **I see everything first:** the repository and whether it's public, the account, each commit that isn't on GitHub yet, and every file. Only what I saw is sent. If anything changes in between, I have to look again.
+- **Every commit is checked** for private files and things that look like secrets, not only the end result. Something added and deleted again would still be in the history.
+- **It warns me** about a public repository, an email address in a commit, and changes to `.github`, which can make GitHub run things with the repository's secrets.
+- **It can't merge,** replace what's already on a branch, or push to the main branch.
+- **The project's own Git hooks and settings aren't used** for the push, because an agent could have changed what they run. Run a project's checks yourself first if it relies on a `pre-push` hook.
 
 ## Limits for now
 
