@@ -151,3 +151,5 @@ select,input:not([type=checkbox]){border:1px solid var(--line);border-radius:8px
 .new kbd{margin-left:auto;font:inherit;font-weight:400;color:var(--soft);font-size:13px}
 .projects{display:grid;gap:6px}.projects .row{border-top:1px solid var(--line);padding:10px 0}.projects code{flex:1;overflow-wrap:anywhere}
 .built{margin:0;padding:10px 12px;background:#131313;color:#cfcfcb;border-radius:8px;font-size:12px;overflow-x:auto;white-space:pre}.plan .warn{margin:0}.note{display:block}
+.uses{display:flex;gap:2px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);color:var(--soft)}.uses .switch{font-size:13px;min-height:32px}.uses input:disabled{opacity:.4;cursor:default}
+.skill{flex:1;min-width:200px;display:grid}.skill small{color:var(--soft)}.projects h2 small{flex-basis:auto}

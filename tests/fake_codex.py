@@ -72,6 +72,15 @@ elif mode == "paid":
     say(method="account/rateLimits/updated", params={"rateLimits": limits})
 elif mode == "fails":
     finish("failed", {"message": "Model is busy"})
+elif mode == "search":
+    item("started", type="webSearch", id="w1", query="")
+    item("completed", type="webSearch", id="w1", query="tauri news")
+    finish()
+elif mode == "helper":
+    item("completed", type="subAgentActivity", id="h1", kind="started", agentPath="/root/docs", agentThreadId="T2")
+    say(method="turn/completed", params={"threadId": "T2", "turn": {"id": "U2", "status": "completed"}})  # the helper's own ending, not the run's
+    item("completed", type="agentMessage", id="m1", text="All done.")
+    finish()
 elif mode == "command":
     say(id=0, method="item/commandExecution/requestApproval", params={"itemId": "c1", "command": "npm test", "reason": "To check it"})
     note(answer=hear()["result"])

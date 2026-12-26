@@ -50,7 +50,8 @@ def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session],
                 over.wait(CHECK_SECONDS)
 
         try:
-            record(Event("prompt", {"text": spec.prompt, **({"images": len(spec.images)} if spec.images else {})}))
+            record(Event("prompt", {"text": spec.prompt, **({"images": len(spec.images)} if spec.images else {}),
+                                    **({"abilities": sorted(spec.abilities)} if spec.abilities else {})}))
             session = open_session(spec)
             watcher = threading.Thread(target=watch, daemon=True)
             watcher.start()
@@ -88,7 +89,7 @@ def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session],
 
 
 def _decide(spec, approver, event):
-    if spec.mode == "read":
+    if spec.mode == "read" and event.data.get("reads") is not True:  # a web search, a helper or a skill changes no files
         return Decision(False, "This run can only read.")
     decision = approver.ask(event)
     return decision if isinstance(decision, Decision) and decision.allow is True else Decision(False, getattr(decision, "note", ""))

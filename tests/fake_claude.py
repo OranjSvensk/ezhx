@@ -70,6 +70,12 @@ elif mode == "overage":
     result()
 elif mode == "fails":
     result(subtype="error_during_execution", is_error=True, result="Limit reached")
+elif mode in ("search", "helper", "skill"):
+    tool, wanted = {"search": ("WebSearch", {"query": "tauri news"}), "helper": ("Agent", {"description": "Read the docs", "prompt": "Go"}), "skill": ("Skill", {"skill": "yours:greet"})}[mode]
+    say(type="assistant", message={"content": [{"type": "tool_use", "id": "t1", "name": tool, "input": wanted}]})
+    say(type="control_request", request_id="r1", request={"subtype": "can_use_tool", "tool_name": tool, "tool_use_id": "t1", "input": wanted})
+    note(answer=hear()["response"])
+    result()
 elif mode == "command":
     say(type="control_request", request_id="r1", request={"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t1", "input": {"command": "npm test"}})
     note(answer=hear()["response"])

@@ -1,6 +1,6 @@
 """Claude Code, run as its own unmodified program with whatever plan it is signed in to.
 
-It gets file tools only. It has no terminal, no web access and no extra tool servers.
+It gets file tools, and whichever abilities you switched on. It has no terminal and no extra tool servers.
 """
 
 import json
@@ -11,20 +11,31 @@ from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
 
 from ..core.model import Event, HarnessError, RunSpec
-from ..process import Process, find
+from ..process import Process, child_env, find
 
 NAME, TESTED = "Claude Code", (2, 1, 325)
 READ, WRITE = ("Read", "Grep", "Glob"), ("Edit", "Write")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
 ANSWER_SECONDS = 45
+# The tools behind each ability. The helper tool goes by two names. None of them can change a file by itself.
+ABILITY_TOOLS = {"search": ("WebSearch",), "helpers": ("Agent", "Task"), "skills": ("Skill",)}
+# A helper left working in the background would be cut off when the run ends.
+QUIET = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}
 KEPT = 2000  # characters of each tool result kept in the log
 LIMITS = {"session": "5 hours", "weekly_all": "Week"}
 
 
-def talk(tools, conversation=None, keep=False):
-    """How to start it. With "keep", it saves the conversation in its own folder so it can be carried on."""
+def tools_for(spec, *more):
+    return (*READ, *(WRITE if spec.mode == "write" else ()), *more, *(tool for name in ABILITY_TOOLS if name in spec.abilities for tool in ABILITY_TOOLS[name]))
+
+
+def talk(tools, conversation=None, keep=False, skills=None):
+    """How to start it. With "keep", it saves the conversation in its own folder so it can be carried on.
+
+    "skills" is a folder with skills in it. Without one, it has none at all."""
     return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", ",".join(tools),
             "--strict-mcp-config", "--permission-mode", "manual", "--permission-prompt-tool", "stdio",
+            *(["--plugin-dir", skills] if skills else ["--disable-slash-commands"]),
             *([] if keep else ["--no-session-persistence"]), *(["--resume", conversation] if conversation else [])]
 
 
@@ -74,13 +85,13 @@ class Claude:
         return [*program, *args]
 
     def open(self, spec: RunSpec):
-        tools = READ + WRITE if spec.mode == "write" else READ
+        tools = tools_for(spec)
         check_model(spec)
         command = self._command(*talk(tools, spec.conversation, keep=True), *(["--model", spec.model] if spec.model else []))
         return ClaudeSession(self._start(command, spec.workspace), spec, set(tools))
 
     def _start(self, command, folder=None):
-        return Process(command, folder or tempfile.gettempdir())
+        return Process(command, folder or tempfile.gettempdir(), {**child_env(), **QUIET})
 
     def ready(self):
         """Whatever has to be running first. Nothing, outside a box."""
@@ -182,7 +193,8 @@ class ClaudeSession:
             yield Event("tool_finished", {"id": request.get("tool_use_id"), "worked": False, "result": f"Refused {tool} outside the run's folder or tools."})
             return
         self._requests[request_id] = given
-        yield Event("approval_needed", {"id": request_id, "tool": tool, "input": given, "path": self._shown(given)})
+        yield Event("approval_needed", {"id": request_id, "tool": tool, "input": given, "path": self._shown(given),
+                                       **({"reads": True} if any(tool in tools for tools in ABILITY_TOOLS.values()) else {})})
 
     def _within(self, name):
         """A file's path from the top of the workspace, or None if it's outside."""

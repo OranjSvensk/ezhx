@@ -20,9 +20,20 @@ from .claude import ANSWER_SECONDS, KEPT, check_model, messages
 NAME, TESTED = "Codex", (0, 172, 0)
 COMMAND, EDIT = "item/commandExecution/requestApproval", "item/fileChange/requestApproval"
 ASKING = {"approvalPolicy": "untrusted", "approvalsReviewer": "user"}  # ask before anything it doesn't know to be harmless
-# Its web search runs on OpenAI's servers, where a box can't limit it.
-NO_SEARCH = ["-c", 'web_search="disabled"']
+HELPING = ("collabAgentToolCall", "subAgentActivity")
 PAID = "Your plan's limit ran out and paid credits began, so the run was stopped."
+
+
+def switches(abilities=()):
+    """Codex's own settings for each ability. Helpers and skills are partly on unless told otherwise, so each is always set.
+
+    It can't ask before a web search, and a box can't limit one that OpenAI runs. So it gets OpenAI's
+    saved copy of the web, where it can't open an address of its own choosing."""
+    def flag(on):
+        return "true" if on else "false"
+    chosen = {"web_search": '"cached"' if "search" in abilities else '"disabled"', "features.multi_agent": "false", "features.multi_agent_v2": flag("helpers" in abilities),
+              "skills.include_instructions": flag("skills" in abilities), "skills.bundled.enabled": "false"}
+    return [part for name, value in chosen.items() for part in ("-c", f"{name}={value}")]
 
 
 class Talk:
@@ -85,7 +96,7 @@ class Codex:
         program = self._program or [find("codex")]
         if not program[0]:
             raise HarnessError(f"{NAME} isn't installed.")
-        return Process([*program, *NO_SEARCH, "app-server"], folder or tempfile.gettempdir())
+        return Process([*program, *switches(), "app-server"], folder or tempfile.gettempdir())
 
     def ready(self):
         return nullcontext()
@@ -162,7 +173,13 @@ class CodexSession:
         yield Event("failed", {"detail": f"{NAME} closed early. {self._process.last_error()}".strip()})
 
     # What it does ----------------------------------------------------------------
+    def _check(self, kind):
+        """A second lock: nothing that was switched off may be used, whatever the settings did."""
+        if (kind == "webSearch" and "search" not in self._spec.abilities) or (kind in HELPING and "helpers" not in self._spec.abilities):
+            raise HarnessError(f"{NAME} used something that is switched off for this run, so it was stopped.")
+
     def _began(self, item):
+        self._check(item.get("type"))
         if item.get("type") == "commandExecution":
             yield Event("tool_started", {"id": item["id"], "tool": "Command", "input": {"command": item.get("command")}, "path": ""})
         elif item.get("type") == "fileChange":
@@ -171,6 +188,17 @@ class CodexSession:
 
     def _finished(self, item):
         kind, worked = item.get("type"), item.get("status") == "completed"
+        self._check(kind)
+        if kind == "webSearch":
+            action = item.get("action") or {}
+            yield Event("tool_started", {"id": item["id"], "tool": "WebSearch", "input": {"query": str(item.get("query") or action.get("query") or action.get("url") or "")}, "path": ""})
+            yield Event("tool_finished", {"id": item["id"], "worked": True, "result": ""})
+        elif kind == "collabAgentToolCall" and item.get("tool") == "spawnAgent":
+            yield Event("tool_started", {"id": item["id"], "tool": "Agent", "input": {"description": str(item.get("prompt") or "")[:KEPT]}, "path": ""})
+            yield Event("tool_finished", {"id": item["id"], "worked": worked, "result": "" if worked else str(item.get("status"))})
+        elif kind == "subAgentActivity" and item.get("kind") == "started":
+            yield Event("tool_started", {"id": item["id"], "tool": "Agent", "input": {"description": str(item.get("agentPath") or "")}, "path": ""})
+            yield Event("tool_finished", {"id": item["id"], "worked": True, "result": ""})
         if kind == "agentMessage" and str(item.get("text") or "").strip():
             yield Event("text", {"text": item["text"]})
         elif kind == "commandExecution":

@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
+from . import skills
 from .core import runner
-from .core.model import HarnessError, RunSpec
+from .core.model import ABILITIES, HarnessError, RunSpec
 from .providers import PROVIDERS
 from .providers.boxed import boxed as in_box
 from .runtime.ezbx import Box, set_up_boxes
@@ -32,12 +33,17 @@ class Engine:
         return PROVIDERS[agent]()
 
     def run(self, agent, prompt, project, approver, *, write=False, model=None, base="HEAD", into=None, no_box=False,
-            images=(), show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
+            images=(), abilities=(), show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
         """Run an agent from its prompt to its ending. Returns the run's ID, and its copy's record if there is something to look at."""
         if self.store.paused:
             raise HarnessError("The harness is paused. Resume it first.")
         if not prompt.strip():
             raise HarnessError("Write what you want done first.")
+        abilities = frozenset(abilities)
+        if not abilities <= set(ABILITIES):
+            raise HarnessError("Unknown ability.")
+        if agent == "local" and "search" in abilities:
+            raise HarnessError("The local model's box has no internet, so it can't search the web.")
         provider = self.provider(agent, no_box)
         boxed = provider.box.kind if hasattr(provider, "box") else None
         record = self.work.open_record(into) if into else None
@@ -52,8 +58,17 @@ class Engine:
                 record = self.work.create(project, base, boxed)
                 if record["left_out"]:
                     notice(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
+            packed = {}
+            if "skills" in abilities and boxed:
+                packed = skills.gather(self.store, record["repo"], record["base"], finds_own=agent in ("codex", "agy"))
+            elif "skills" in abilities:
+                notice("Skills need a box, so none are used in this run.")
+                abilities -= {"skills"}
+            elif agent == "agy":
+                notice("Yours are off, but Antigravity can still use its built-in skills and any in this project.")
             earlier = record.get("conversations", {}).get(agent)
-            spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, conversation=earlier, images=images)
+            spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, conversation=earlier, images=images,
+                           abilities=abilities, skills=packed)
             answered = []
 
             def follow(event):

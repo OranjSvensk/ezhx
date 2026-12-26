@@ -39,7 +39,7 @@ def show(event):
         print(f"\n{plain(data['text'])}")
     elif event.kind == "tool_started":
         given = data["input"]
-        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('command') or given.get('pattern') or ('' if data.get('path') else given.get('what', ''))), data.get('path', '')) if part))}")
+        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('command') or given.get('pattern') or given.get('query') or given.get('skill') or given.get('description') or ('' if data.get('path') else given.get('what', ''))), data.get('path', '')) if part))}")
     elif event.kind == "tool_finished" and not data["worked"]:
         print(f"  ! {plain(data['result'])[:300]}")
     elif event.kind == "ended":

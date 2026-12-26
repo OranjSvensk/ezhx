@@ -20,7 +20,9 @@ from .test_link import App
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 20).decode()
 
 
-class InABoxTests(BoxedTest):
+class InABox(BoxedTest):
+    """Runs through the app's connection, with a pretend box and agent."""
+
     def setUp(self):
         super().setUp()
         self.mode = "edit"
@@ -49,6 +51,8 @@ class InABoxTests(BoxedTest):
     def sent(self, name, method):
         return [each["params"] for each in self.noted(name)["got"] if each.get("method") == method]
 
+
+class InABoxTests(InABox):
     # Boxes ------------------------------------------------------------------------------
     def test_a_box_is_set_up_and_checked_from_the_window(self):
         app = self.app()

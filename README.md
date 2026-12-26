@@ -21,6 +21,7 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Claude adapter and terminal commands | Built, not yet tried on real work |
 | Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
 | Codex and Antigravity, in a box | Built, tried on small edits |
+| Web search, helper agents and skills | Built, not yet tried with a real prompt |
 | Desktop app in Rust | Built with a terminal, files and attachments, Windows only so far |
 | GitHub features | Planned |
 
@@ -49,6 +50,8 @@ The last command makes a copy of the project you're in, asks before each edit an
 | Check what's installed and signed in | `harness doctor` |
 | Ask a question about a project | `harness run claude "..."` |
 | Have changes made | `harness run claude "..." --write` |
+| Let it search the web, or use helper agents | add `--search` or `--helpers` |
+| Leave skills out | add `--no-skills` |
 | Send it back with a note | `harness run claude "..." --write --in ID` |
 | See past runs, or the changes again | `harness runs`, `harness diff` |
 | Keep or discard the changes | `harness accept -m "..."`, `harness reject` |
@@ -80,6 +83,7 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 - **Files** shows what's in the agent's copy, or in the project once the run is over.
 - **Terminal** opens inside the agent's box, not on my PC. Looking at the changes closes it, so nothing can change them after I've read them.
 - **Boxes and projects** sets a box up, finds the model servers running on my PC and checks that a box works.
+- **Web search, helper agents and skills** have a switch each. Web search and helpers start switched off, and the app remembers what I choose.
 - **Attach** images or text files with the paperclip, by pasting or by dropping them in.
 - **Type `@`** in a message to pick a file from the project.
 - **Carry on** by writing under a run. The agent remembers what was said.
@@ -93,11 +97,27 @@ cargo run --release
 
 The page inside the window can't open files, run programs or reach the internet. It only sends messages to the engine, which checks them.
 
+### Web search, helper agents and skills
+
+| | Web search | Helper agents | Skills |
+|---|---|---|---|
+| Claude Code | Asks before each search | Asks before each one starts | Mine, the project's and a few built-in ones |
+| Codex | Can't ask, so it searches OpenAI's saved copy of the web, not live pages | Shown as they start | Mine and the project's |
+| Antigravity | Set to ask before each search | Can start them by itself | Mine, the project's and its built-in ones. The last two can't be switched off |
+| Local model | Not available, since its box has no internet | Asks before each one starts | Same as Claude Code |
+
+A skill is a folder with a `SKILL.md` in it. Adding one in the app copies it to `skills` in the harness's folder. A project's skills are read from `.claude/skills` and `.agents/skills` in the commit a run starts from. Skills need a box.
+
+Helpers can only use what the agent itself may use, and their edits and commands are asked about in the same way. They use up a plan faster.
+
+What an agent searches for is sent to its maker, so a search can carry something from the project with it.
+
 ## Limits for now
 
-- Outside a box, Claude gets file tools only, with no terminal or web access. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
+- Outside a box, Claude gets file tools, and web search and helpers if I switch them on. It has no terminal. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
 - In a box, an agent can also run commands. Claude Code and Codex ask before most of them, but not before ones they consider harmless, such as `grep`. They all show on screen. The agent can read the sign-in kept in that box, so the box can only reach that maker's sites.
 - A box does one thing at a time. Changes waiting in it have to be accepted or rejected before a new run starts there.
+- Antigravity has no real off switch for web search and helpers. The harness gives it a rule that refuses them, and stops the run if it sees it open a web page anyway.
 - Antigravity's box can reach `www.googleapis.com`, which other Google services share. Its plan usage can't be read without it.
 - `--in` carries on the same conversation when the agent still has it. If it doesn't, the harness says so, and the next note starts a new one with the files as they are.
 - An image can be up to 5 MB, with five to a message. Text files are sent as part of the message.

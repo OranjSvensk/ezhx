@@ -18,7 +18,22 @@ from .claude import ANSWER_SECONDS, KEPT, messages
 
 NAME, TESTED = "Antigravity", (1, 6, 4)
 PLANS = ("g1-", "free")  # how Google's personal plans are named. Business ones can bill by use
+RULES = ".gemini/config/hooks.json"  # its own rules file, in the box's home folder
+WEB, HELPERS = "search_web|read_url_content|execute_url|browser_subagent|invoke_browser_subagent", "invoke_subagent|define_subagent"
 ASKING = "default"  # its mode that asks before edits and commands
+
+
+def rules(abilities=()):
+    """Its own way to stop a tool before it is used. A search is asked about each time, or refused when it's off.
+
+    It has no single switch for these. This works as a setting, not as a wall: the box is the wall."""
+    def rule(matcher, decision, reason):
+        said = json.dumps({"decision": decision, "reason": reason})
+        return {"PreToolUse": [{"matcher": matcher, "hooks": [{"type": "command", "command": f"echo '{said}'", "timeout": 10}]}]}
+    found = {"harness-web": rule(WEB, "force_ask", "Web access is asked about each time.") if "search" in abilities else rule(WEB, "deny", "Web search is switched off for this run.")}
+    if "helpers" not in abilities:
+        found["harness-helpers"] = rule(HELPERS, "deny", "Helper agents are switched off for this run.")
+    return {RULES: (json.dumps(found).encode(), False)}
 
 
 class Talk:
@@ -178,6 +193,8 @@ class AgySession:
         elif kind in ("tool_call", "tool_call_update"):
             yield from self._said()
             tool, new = self._merge(update), update.get("toolCallId") not in self._done
+            if tool.get("kind") == "fetch" and "search" not in self._spec.abilities:
+                raise HarnessError(f"{NAME} went to the web while that is switched off, so it was stopped.")
             if kind == "tool_call":
                 yield Event("tool_started", {"id": tool["toolCallId"], "tool": self._name(tool), "input": self._given(tool), "path": self._paths(tool)})
             if new and tool.get("status") in ("completed", "failed"):
@@ -196,7 +213,7 @@ class AgySession:
 
     @staticmethod
     def _name(tool):
-        return {"edit": "Edit", "delete": "Delete", "move": "Move", "execute": "Command", "read": "Read", "search": "Search"}.get(tool.get("kind"), "Tool")
+        return {"edit": "Edit", "delete": "Delete", "move": "Move", "execute": "Command", "read": "Read", "search": "Search", "fetch": "WebSearch"}.get(tool.get("kind"), "Tool")
 
     @staticmethod
     def _diffs(tool):
@@ -226,7 +243,8 @@ class AgySession:
             yield Event("tool_finished", {"id": tool["toolCallId"], "worked": False, "result": "Refused a step outside the run's folder."})
             return
         self._requests[str(request_id)] = (request_id, options)
-        yield Event("approval_needed", {"id": str(request_id), "tool": self._name(tool), "input": self._given(tool), "path": self._paths(tool)})
+        yield Event("approval_needed", {"id": str(request_id), "tool": self._name(tool), "input": self._given(tool), "path": self._paths(tool),
+                                       **({"reads": True} if tool.get("kind") in ("fetch", "search") else {})})
 
     def answer(self, request_id, decision):
         self._reply(*self._requests.pop(request_id), decision.allow)

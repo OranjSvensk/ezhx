@@ -11,7 +11,8 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, project: null, model: '', closing: false,
-  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null };
+  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null, skills: null, use: { search: false, helpers: false, skills: true } };
+try { for (const [key, on] of Object.entries(JSON.parse(localStorage.getItem('use')) ?? {})) if (key in S.use) S.use[key] = on === true; } catch { /* the usual choices */ }
 
 // Talking to the engine -------------------------------------------------------
 const waiting = new Map();
@@ -153,17 +154,19 @@ function side() {
   <div class="foot"><button id="boxes">${icon('box')}Boxes and projects</button></div></nav><div class="shade" id="shade"></div>`;
 }
 
-const DOING = { Read: ['read', 'Reading', 'Read'], Grep: ['find', 'Searching for', 'Searched for'], Glob: ['find', 'Looking for', 'Looked for'], Search: ['find', 'Searching', 'Searched'], Edit: ['edit', 'Editing', 'Edited'], Write: ['edit', 'Writing', 'Wrote'], Delete: ['no', 'Deleting', 'Deleted'], Move: ['edit', 'Moving', 'Moved'], Bash: ['cmd', 'Running', 'Ran'], Command: ['cmd', 'Running', 'Ran'] };
-const subject = data => data.input?.command ?? ([data.input?.pattern, data.path].filter(Boolean).join(' in ') || data.input?.what || '');
+const DOING = { Read: ['read', 'Reading', 'Read'], Grep: ['find', 'Searching for', 'Searched for'], Glob: ['find', 'Looking for', 'Looked for'], Search: ['find', 'Searching', 'Searched'], Edit: ['edit', 'Editing', 'Edited'], Write: ['edit', 'Writing', 'Wrote'], Delete: ['no', 'Deleting', 'Deleted'], Move: ['edit', 'Moving', 'Moved'], Bash: ['cmd', 'Running', 'Ran'], Command: ['cmd', 'Running', 'Ran'], WebSearch: ['find', 'Searching the web for', 'Searched the web for'], Agent: ['plus', 'Helper working on', 'Helper finished'], Task: ['plus', 'Helper working on', 'Helper finished'], Skill: ['read', 'Using the skill', 'Used the skill'] };
+const ASKS = { WebSearch: 'Search the web for this?', Agent: 'Start a helper agent?', Task: 'Start a helper agent?', Skill: 'Use this skill?' };
+const subject = data => data.input?.command ?? data.input?.query ?? data.input?.skill ?? data.input?.description ?? ([data.input?.pattern, data.path].filter(Boolean).join(' in ') || data.input?.what || '');
 const FILE = '\n\nAttached file ';
-function mine(text, images) {
+function mine(text, images, abilities = []) {
   const [said, ...files] = text.split(FILE), names = files.map(part => /^"(.*?)":\n/.exec(part)?.[1]);
-  return names.every(Boolean) ? `<div class="me">${esc(said)}${files.length || images ? '<br>' : ''}${images ? `<span class="chip">${images} image${images > 1 ? 's' : ''}</span> ` : ''}${names.map(name => `<span class="chip"><span>${esc(name)}</span></span>`).join(' ')}</div>` : `<div class="me">${esc(text)}</div>`;
+  const used = ['search', 'helpers'].filter(key => abilities.includes(key));
+  return names.every(Boolean) ? `<div class="me">${esc(said)}${files.length || images || used.length ? '<br>' : ''}${used.map(key => `<span class="chip">${USES[key][0]}</span> `).join('')}${images ? `<span class="chip">${images} image${images > 1 ? 's' : ''}</span> ` : ''}${names.map(name => `<span class="chip"><span>${esc(name)}</span></span>`).join(' ')}</div>` : `<div class="me">${esc(text)}</div>`;
 }
 function log(run) {
   const out = [], steps = new Map(), questions = new Map();
   for (const { kind, data } of S.logs[run] ?? []) {
-    if (kind === 'prompt') out.push(mine(data.text, data.images));
+    if (kind === 'prompt') out.push(mine(data.text, data.images, data.abilities));
     if (kind === 'text') out.push(words(data.text));
     if (kind === 'tool_started') {
       const [shape, now, then] = DOING[data.tool] ?? ['info', data.tool, data.tool], what = subject(data);
@@ -186,9 +189,10 @@ function log(run) {
   return out.join('');
 }
 function question(data) {
-  const parts = Diff.proposed(data.tool, data.input), command = data.input.command;
-  return `<section class="ask" aria-label="Approval needed"><header>${icon(command ? 'cmd' : 'edit')}${command ? 'Run this command?' : parts ? 'Make this edit?' : `Allow this? ${esc(data.tool)}`} <code>${command ? '' : esc(data.path)}</code></header>
+  const parts = Diff.proposed(data.tool, data.input), command = data.input.command, asks = ASKS[data.tool], what = asks && subject(data);
+  return `<section class="ask" aria-label="Approval needed"><header>${icon(asks ? DOING[data.tool][0] : command ? 'cmd' : 'edit')}${asks ? asks : command ? 'Run this command?' : parts ? 'Make this edit?' : `Allow this? ${esc(data.tool)}`} <code>${command ? '' : esc(data.path)}</code></header>
   ${command ? `<pre class="diff" tabindex="0">${esc(command).split('\n').map((line, n) => `<div><span></span><span>${n ? '' : '$'}</span><span>${line}</span></div>`).join('')}</pre>${data.input.reason ? `<p class="pad">${esc(data.input.reason)}</p>` : ''}`
+    : what ? `<p class="pad"><b>${esc(what)}</b></p>${data.input.prompt ? `<pre class="diff pad" tabindex="0">${esc(data.input.prompt)}</pre>` : ''}`
     : parts ? parts.map(part => (parts.length > 1 ? `<p class="pad mono">${esc(part.name)}</p>` : '') + rows(part.rows)).join('') : `<pre class="diff pad" tabindex="0">${esc(JSON.stringify(data.input, null, 2))}</pre>`}
   ${data.input.replace_all ? '<p class="pad">Everywhere it appears in the file.</p>' : ''}
   <footer><button class="go" id="yes">Allow</button><button class="plain" id="all">Allow all in this run</button><button class="plain" id="deny">Don’t allow</button><form id="other"><input id="instead" value="${field('instead')}" aria-label="Tell it what to do instead" placeholder="Or say what to do instead"><button class="plain">Send</button></form></footer></section>`;
@@ -201,10 +205,10 @@ const touched = group => S.reviews[group.workspace]?.files ?? [...new Set(group.
 
 function conversation(group) {
   const { live } = group, open = group.changes === 'open', off = live || S.data.paused;
-  const first = live && !live.run ? mine(live.prompt, live.images) : '';
+  const first = live && !live.run ? mine(live.prompt, live.images, live.abilities) : '';
   return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(AGENTS[group.agent]?.name)}${group.box ? ' in its box' : ', without a box'} · ${esc(folder(group.project))}</p></div>${live ? '<button class="bad" id="stop">Stop</button>' : ''}</header>${tabs(group)}
   <div class="chat" id="chat">${group.runs.map(run => log(run.id)).join('')}${first}${(live?.notices ?? []).map(text => `<p class="step">${icon('info')}${esc(text)}</p>`).join('')}${live?.question ? question(live.question) : live ? `<p class="step live" role="status"><i class="dot"></i>${live.run ? 'Working' : 'Getting ready'}</p>` : ''}</div>
-  <div class="box"><form class="compose" id="reply">${attached()}<textarea id="more" rows="1" aria-label="Message" placeholder="${live ? 'You can write once it has finished' : open ? 'Carry on, or send it back with a note' : 'Start a new run in this project'}" ${off ? 'disabled' : ''}>${field('more')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files" ${off ? 'disabled' : ''}>${icon('clip')}</button><span class="step">${icon('box')}${{ local: 'No internet' }[group.box] ?? (group.box ? 'Only its own sites' : 'File tools only')}</span><button class="go" ${off ? 'disabled' : ''}>Send</button></div></form></div></section>`;
+  <div class="box"><form class="compose" id="reply">${attached()}<textarea id="more" rows="1" aria-label="Message" placeholder="${live ? 'You can write once it has finished' : open ? 'Carry on, or send it back with a note' : 'Start a new run in this project'}" ${off ? 'disabled' : ''}>${field('more')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files" ${off ? 'disabled' : ''}>${icon('clip')}</button><span class="step">${icon('box')}${{ local: 'No internet' }[group.box] ?? (group.box ? 'Only its own sites' : 'File tools only')}</span><button class="go" ${off ? 'disabled' : ''}>Send</button></div>${live ? '' : uses([group.agent])}</form></div></section>`;
 }
 
 function changes(group) {
@@ -222,11 +226,17 @@ function changes(group) {
   ${open ? `<form class="keep" id="keep"><label>What changed<input id="msg" value="${esc(S.fields['msg' + group.key] ?? group.title.slice(0, 72))}"></label><div class="row"><button class="go" ${!found?.snapshot || found.problems.length || !found.files.length ? 'disabled' : ''}>Keep on a new branch</button><button type="button" class="bad" id="discard">Discard</button></div></form>` : '<span></span>'}</section>`;
 }
 
+const USES = { search: ['Web search', 'It can look things up online'], helpers: ['Helper agents', 'It can split up the work. This uses your plan faster'], skills: ['Skills', 'It can read your skills and the project’s'] };
+const allowed = agent => Object.keys(USES).filter(key => S.use[key] && !(key === 'search' && agent === 'local'));
+const uses = agents => `<div class="uses" role="group" aria-label="What it may use">${Object.entries(USES).map(([key, [name, about]]) => {
+  const none = key === 'search' && agents.every(agent => agent === 'local');
+  return `<label class="switch" title="${none ? 'The local model has no internet' : about}"><input type="checkbox" data-use="${key}" ${S.use[key] && !none ? 'checked' : ''} ${none ? 'disabled' : ''}>${name}</label>`;
+}).join('')}</div>`;
 const ready = agent => agent === 'claude' || S.data.boxes[agent];
 function start() {
   const agent = S.pick[0], models = S.pick.length === 1 && S.checks[agent]?.models?.filter(model => model !== 'default');
   return `<section class="start"><div><h1>What should be done?</h1>
-  ${S.data.projects.length ? `<form class="compose" id="begin">${attached()}<textarea id="draft" rows="3" aria-label="What should be done" placeholder="Describe a change, or ask a question about the project. Type @ to mention a file">${field('draft')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files">${icon('clip')}</button><select id="project" aria-label="Project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === S.project ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select>${models?.length ? `<select id="model" aria-label="Model"><option value="">Default model</option>${models.map(model => `<option ${model === S.model ? 'selected' : ''}>${esc(model)}</option>`).join('')}</select>` : ''}<label class="switch"><input type="checkbox" id="write" ${S.write ? 'checked' : ''}>Can make changes</label><button class="go" ${S.data.paused ? 'disabled' : ''}>${S.pick.length > 1 ? `Start ${S.pick.length} runs` : 'Start'}</button></div></form>`
+  ${S.data.projects.length ? `<form class="compose" id="begin">${attached()}<textarea id="draft" rows="3" aria-label="What should be done" placeholder="Describe a change, or ask a question about the project. Type @ to mention a file">${field('draft')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files">${icon('clip')}</button><select id="project" aria-label="Project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === S.project ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select>${models?.length ? `<select id="model" aria-label="Model"><option value="">Default model</option>${models.map(model => `<option ${model === S.model ? 'selected' : ''}>${esc(model)}</option>`).join('')}</select>` : ''}<label class="switch"><input type="checkbox" id="write" ${S.write ? 'checked' : ''}>Can make changes</label><button class="go" ${S.data.paused ? 'disabled' : ''}>${S.pick.length > 1 ? `Start ${S.pick.length} runs` : 'Start'}</button></div>${uses(S.pick)}</form>`
     : '<p>Add a project to begin. It has to be a folder that uses Git. Agents only ever work on a copy of it.</p><div class="row"><button class="go" id="add">Add a project</button></div>'}
   <div class="who" role="group" aria-label="Agents">${Object.entries(AGENTS).map(([key, each]) => {
     const all = S.usage[key]?.limits ?? [], week = all.find(limit => /week/i.test(limit.label)) ?? all[0];
@@ -249,7 +259,12 @@ function boxes() {
   return `<section class="page"><div><h1>Boxes and projects</h1><p>An agent in a box sees its own sign-in and its copy of the project, but none of your other files, keys or logs.</p>${Object.entries(AGENTS).map(([key, each]) => {
     const set = S.data.boxes[key], now = S.work[key] ?? {}, off = now.busy || S.data.paused ? 'disabled' : '';
     return `<div class="plan"><h2>${mark(key)}${each.name}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${now.busy}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
-  }).join('')}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
+  }).join('')}<div class="plan projects"><h2>Skills<small>Instructions an agent reads when a task needs them</small></h2>${(S.skills ?? []).map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.about)}</small></span><button class="plain" data-unskill="${esc(each.name)}">Remove</button></div>`).join('')}<div class="row"><button class="plain" id="skill">Add a skill folder</button></div></div><div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
+}
+const findSkills = () => call('skills').then(found => { S.skills = found; draw(); }, () => {});
+async function addSkill() {
+  const path = await window.__TAURI__.dialog.open({ directory: true, title: 'Pick a skill’s folder, with a SKILL.md in it' });
+  if (path) { S.skills = await call('add_skill', { path }); draw(); }
 }
 const server = () => S.fields.server ?? S.servers?.[0]?.url ?? 'http://127.0.0.1:8080';
 const findServers = () => call('servers').then(found => { S.servers = found; draw(); }, () => {});
@@ -489,8 +504,8 @@ function measure() {
 async function begin(prompt, agents, project, write, model, into, images = []) {
   let first;
   for (const agent of agents) {
-    const { ticket } = await call('start', { agent, prompt, project, write, model: model || null, into: into ?? null, images });
-    const live = S.live[ticket] = { ticket, agent, prompt, project, into, images: images.length, notices: [], question: null };
+    const { ticket } = await call('start', { agent, prompt, project, write, model: model || null, into: into ?? null, images, abilities: allowed(agent) });
+    const live = S.live[ticket] = { ticket, agent, prompt, project, into, images: images.length, abilities: allowed(agent), notices: [], question: null };
     first ??= keyOf(live);
   }
   go('run', first);
@@ -519,9 +534,9 @@ async function close() {
 }
 const frame = () => window.__TAURI__.window.getCurrentWindow();
 const CLICKS = {
-  new: () => go('start'), usage: () => go('usage'), boxes: () => { attempt(refresh()); findServers(); go('boxes'); }, menu: () => { S.open = !S.open; draw(); }, shade: () => { S.open = false; draw(); },
+  new: () => go('start'), usage: () => go('usage'), boxes: () => { attempt(refresh()); findServers(); findSkills(); go('boxes'); }, menu: () => { S.open = !S.open; draw(); }, shade: () => { S.open = false; draw(); },
   pause: () => attempt(call(S.data.paused ? 'resume' : 'pause').then(refresh)), unpause: () => attempt(call('resume').then(refresh)),
-  yes: () => answer(true), all: () => answer(true, true), deny: () => answer(false), add: () => attempt(add()),
+  yes: () => answer(true), all: () => answer(true, true), deny: () => answer(false), add: () => attempt(add()), skill: () => attempt(addSkill()),
   stop: () => attempt(call('stop', { ticket: current().live.ticket })),
   discard: () => { const { workspace } = current(); attempt(call('reject', { workspace }).then(refresh)); },
   attach: choose, back: () => { S.look = null; draw(); }, connect: () => attempt(openTerminal()), hangup: () => attempt(call('terminal_close', { terminal: S.term.id })),
@@ -539,6 +554,7 @@ document.addEventListener('click', event => {
   else if (pick) { S.pick = S.pick.includes(pick) ? S.pick.filter(each => each !== pick) : [...S.pick, pick]; if (!S.pick.length) S.pick = [pick]; S.model = ''; draw(); }
   else if (at.dataset.box) attempt(tend(at.dataset.box, kind));
   else if (step) invoke('open_console', { step, kind }).then(() => toast('Finish in the terminal that opened, then come back here.'), toast);
+  else if (at.dataset.unskill) attempt(call('remove_skill', { name: at.dataset.unskill }).then(found => { S.skills = found; draw(); }));
   else if (forget) attempt(call('remove_project', { path: forget }).then(refresh));
   else CLICKS[at.id]?.();
 });
@@ -558,7 +574,7 @@ document.addEventListener('submit', event => {
   }
 });
 document.addEventListener('input', ({ target }) => { if (target.tagName === 'TEXTAREA') suggest(target); if (target.id === 'filter') { S.fields.filter = target.value; draw(); return; } if (target.id === 'msg') S.fields['msg' + S.at] = target.value; else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value; });
-document.addEventListener('change', ({ target }) => { if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } if (target.id === 'model') S.model = target.value; });
+document.addEventListener('change', ({ target }) => { if (target.dataset.use) { S.use[target.dataset.use] = target.checked; try { localStorage.setItem('use', JSON.stringify(S.use)); } catch { /* it lasts until the app closes */ } } if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } if (target.id === 'model') S.model = target.value; });
 document.addEventListener('toggle', ({ target }) => { if (target.dataset?.file) target.open ? S.shut.delete(target.dataset.file) : S.shut.add(target.dataset.file); }, true);
 document.addEventListener('compositionstart', () => { composing = true; });
 document.addEventListener('compositionend', () => { composing = false; });

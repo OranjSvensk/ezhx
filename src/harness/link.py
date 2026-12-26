@@ -10,7 +10,7 @@ import re
 import sys
 import threading
 
-from . import __version__, files
+from . import __version__, files, skills
 from .console import Console
 from .core.model import Decision, HarnessError
 from .engine import AGENTS, Engine
@@ -63,7 +63,7 @@ class Link:
         self._methods = {name: getattr(self, f"do_{name}") for name in
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
-                          "box_set_up", "box_check", "servers")}
+                          "box_set_up", "box_check", "servers", "skills", "add_skill", "remove_skill")}
         self._builds = {}
         self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
 
@@ -196,22 +196,34 @@ class Link:
         with self._lock:
             return self._save_projects([each for each in self._projects() if each != path])
 
+    # Skills ----------------------------------------------------------------------------
+    def do_skills(self):
+        return skills.listed(self.store)
+
+    def do_add_skill(self, path):
+        return skills.add(self.store, path)
+
+    def do_remove_skill(self, name):
+        return skills.remove(self.store, name)
+
     # Running ---------------------------------------------------------------------------
-    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=()):
+    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=()):
         """Begin a run and return a ticket for it at once, because starting a box takes a few seconds."""
         if not into and project not in self._projects():
             raise HarnessError("Add that project first.")
         pictures = files.images_from(list(images))
+        if not isinstance(abilities, (list, tuple)) or not all(isinstance(each, str) for each in abilities):
+            raise HarnessError("Unknown ability.")
         live = Live()
         with self._lock:
             self._count += 1
             ticket = f"t{self._count}"
             self._live[ticket] = live
-        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures), daemon=True)
+        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities), daemon=True)
         live.thread.start()
         return {"ticket": ticket}
 
-    def _run(self, ticket, live, agent, prompt, project, write, model, into, images):
+    def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities):
         def began(run_id, record):
             live.run_id, live.box, live.workspace = run_id, record.get("box"), record["id"]
             self._send(event="began", ticket=ticket, run=run_id, workspace=record["id"])
@@ -219,7 +231,7 @@ class Link:
         try:
             with self._looking:  # a review that is still stopping the box goes first
                 self._close_consoles(agent)  # an agent gets its box to itself when it starts
-            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, images=images, stop=live.stop, began=began,
+            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, images=images, abilities=abilities, stop=live.stop, began=began,
                                              show=lambda event: self._send(event="run", ticket=ticket, kind=event.kind, data=event.data),
                                              notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
             ended = {"run": run_id, "workspace": record["id"] if record else None, "status": self.store.run(run_id)["status"]}

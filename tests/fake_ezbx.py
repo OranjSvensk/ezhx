@@ -1,8 +1,10 @@
 """A pretend ezbx. It notes each call, keeps a box's state in a file and runs the pretend Claude in the right folder."""
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -61,6 +63,10 @@ match args[0]:
         notes.write_text(json.dumps(known))
         command = args[args.index("--") + 1:]
         if command[0] == "sh":
+            if "tar -xf" in command[-1]:  # what was put in the box's home folder
+                with tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read())) as packed:
+                    known["laid"] = {each.name: [packed.extractfile(each).read().decode(), each.mode] for each in packed}
+                notes.write_text(json.dumps(known))
             raise SystemExit(0)
         if command[0] == "script":  # a very small shell, in a program of its own as with docker
             if "FAKE_DOCKER" not in os.environ:

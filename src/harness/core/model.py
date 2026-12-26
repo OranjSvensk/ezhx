@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 FROM_AGENT = {"conversation", "text", "tool_started", "tool_finished", "approval_needed", "file_changed", "usage", "done", "failed"}
+ABILITIES = ("search", "helpers", "skills")  # what you can switch on for a run: web search, helper agents and skills
 FROM_HARNESS = {"prompt", "approval_answered", "ended"}
 
 
@@ -39,10 +40,14 @@ class RunSpec:
     seen_as: str | None = None  # the workspace's path inside a box, such as /workspace/ID
     conversation: str | None = None  # the agent's own ID for an earlier conversation to carry on
     images: tuple[Image, ...] = ()
+    abilities: frozenset[str] = frozenset()
+    skills: dict[str, tuple[bytes, bool]] = field(default_factory=dict)  # files for the box's home folder
 
     def __post_init__(self):
         if self.mode not in ("read", "write"):
             raise ValueError("Mode must be read or write.")
+        if not self.abilities <= set(ABILITIES):
+            raise ValueError("Unknown ability.")
         if not self.prompt.strip():
             raise ValueError("Write what you want done first.")
 

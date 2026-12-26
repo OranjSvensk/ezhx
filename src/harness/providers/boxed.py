@@ -8,10 +8,11 @@ from dataclasses import replace
 from ..core.model import HarnessError, RunSpec
 from ..process import Process
 from ..runtime.ezbx import Box, git_env
-from .agy import Agy, AgySession
-from .claude import READ, WRITE, Claude, ClaudeSession, check_model, plan_of, talk
-from .codex import NO_SEARCH, Codex, CodexSession
+from .agy import Agy, AgySession, rules
+from .claude import QUIET, Claude, ClaudeSession, check_model, plan_of, talk, tools_for
+from .codex import Codex, CodexSession, switches
 
+SKILLS_CARD = ".agents/.claude-plugin/plugin.json"  # makes Claude Code take the folder as a set of skills called "yours"
 LOCAL_SETTINGS = ["--settings", "/home/agent/.claude/settings.json"]  # written by ezbx: where the local model is
 
 
@@ -33,10 +34,12 @@ class BoxedClaude(Claude):
     def open(self, spec: RunSpec):
         check_model(spec)
         where = f"/workspace/{spec.workspace.name}"
-        tools = (*READ, *WRITE, "Bash") if spec.mode == "write" else READ
+        tools = tools_for(spec, *(["Bash"] if spec.mode == "write" else []))
         self.box.prepare_git(where)
-        command = self.box.command("claude", *talk(tools, spec.conversation, keep=True), *(LOCAL_SETTINGS if self.local else []),
-                                   *(["--model", spec.model] if spec.model else []), cwd=where, env=git_env(where))
+        self.box.lay_out({SKILLS_CARD: (b'{"name": "yours"}', False), **spec.skills})
+        command = self.box.command("claude", *talk(tools, spec.conversation, keep=True, skills="/home/agent/.agents" if "skills" in spec.abilities else None), *(LOCAL_SETTINGS if self.local else []),
+                                   *(["--model", spec.model] if spec.model else []), cwd=where,
+                                   env=[*git_env(where), *(f"{name}={value}" for name, value in QUIET.items())])
         return BoxedSession(self._start(command), replace(spec, seen_as=where), set(tools), self.box, None if self.local else plan_of)
 
 
@@ -46,7 +49,7 @@ class BoxedCodex(Codex):
         super().__init__(box.command("codex"))
 
     def _start(self, folder=None):
-        return Process([*self._program, *NO_SEARCH, "app-server"], self.box.folder, self.box.env)
+        return Process([*self._program, *switches(), "app-server"], self.box.folder, self.box.env)
 
     def ready(self):
         return self.box.up()
@@ -55,7 +58,8 @@ class BoxedCodex(Codex):
         check_model(spec)
         where = f"/workspace/{spec.workspace.name}"
         self.box.prepare_git(where)
-        process = Process(self.box.command("codex", *NO_SEARCH, "app-server", cwd=where, env=git_env(where)), self.box.folder, self.box.env)
+        self.box.lay_out(spec.skills)
+        process = Process(self.box.command("codex", *switches(spec.abilities), "app-server", cwd=where, env=git_env(where)), self.box.folder, self.box.env)
         return BoxedCodexSession(process, replace(spec, seen_as=where), self.box)
 
 
@@ -80,6 +84,7 @@ class BoxedAgy(Agy):
         check_model(spec)
         where = f"/workspace/{spec.workspace.name}"
         self.box.prepare_git(where)
+        self.box.lay_out({**spec.skills, **rules(spec.abilities)})
         process = Process(self.box.command("agy", "acp", cwd=where, env=git_env(where)), self.box.folder, self.box.env)
         return BoxedAgySession(process, replace(spec, seen_as=where), self.box)
 

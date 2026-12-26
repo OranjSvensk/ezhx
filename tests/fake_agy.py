@@ -69,6 +69,8 @@ if mode in ("edit", "outside", "always-only"):
     path = f"{top}/../other/hello.py" if mode == "outside" else f"{top}/hello.py"
     tool = {"toolCallId": "t1", "title": "Create hello.py", "kind": "edit", "content": [{"type": "diff", "path": path, "oldText": None, "newText": "def hello():\n    return 'hi'\n"}]}
     update(sessionUpdate="tool_call", status="pending", **tool)
+elif mode == "search":
+    update(sessionUpdate="tool_call", status="completed", toolCallId="t1", title="tauri news", kind="fetch")
 elif mode == "command":
     tool = {"toolCallId": "t1", "title": "Run npm test", "kind": "execute", "rawInput": {"CommandLine": "npm test"}}
     update(sessionUpdate="tool_call", status="pending", **tool)

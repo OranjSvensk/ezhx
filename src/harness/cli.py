@@ -6,7 +6,7 @@ import sys
 from datetime import datetime
 
 from . import __version__
-from .core.model import HarnessError
+from .core.model import ABILITIES, HarnessError
 from .core.store import Store, default_home
 from .engine import AGENTS, Engine
 from .link import connect as serve_app
@@ -89,7 +89,7 @@ def usage(args, store, work):
 def run(args, store, work):
     into = pick(work, args.into) if args.into else None
     run_id, record = Engine(store).run(args.provider, args.prompt, args.repo, TerminalApprover(), write=args.write, model=args.model, base=args.base,
-                                       into=into, no_box=args.no_box, show=show, notice=print)
+                                       into=into, no_box=args.no_box, abilities=[name for name in ABILITIES if getattr(args, name)], show=show, notice=print)
     if record:
         show_changes(work, record["id"])
     elif args.write:
@@ -178,7 +178,10 @@ def parser():
     p.add_argument("--model", help="a model from harness doctor")
     where = p.add_mutually_exclusive_group()
     where.add_argument("--repo", default=".", help="the project (default: this folder)")
-    where.add_argument("--in", dest="into", metavar="ID", help="carry on in a copy that is waiting for you. The agent sees the files, not the earlier chat")
+    where.add_argument("--in", dest="into", metavar="ID", help="carry on in a copy that is waiting for you")
+    p.add_argument("--search", action="store_true", help="let it search the web")
+    p.add_argument("--helpers", action="store_true", help="let it start helper agents, which use up a plan faster")
+    p.add_argument("--no-skills", dest="skills", action="store_false", help="leave out your skills and the project's")
     p.add_argument("--base", default="HEAD", help="the commit or branch to start from")
     add(runs, "List runs, newest first").add_argument("--limit", type=int, default=20)
     for action, text in ((diff, "Show what an agent changed"), (accept, "Keep the changes you looked at, as one commit on a new branch"),

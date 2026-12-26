@@ -4,9 +4,11 @@ Each box has its own ezbx settings under the harness's folder, so the boxes in
 your own ezbx.toml are never touched. A box is up only while a run needs it.
 """
 
+import io
 import json
 import os
 import subprocess
+import tarfile
 import tomllib
 from contextlib import contextmanager
 from pathlib import Path
@@ -162,6 +164,15 @@ class Box:
         given = [part for pair in env for part in ("--env", pair)]
         return [*program(), "exec", "--box", self.name, "--cwd", cwd, *given, "--", *command]
 
+    def lay_out(self, files):
+        """Put this run's skills and rules in the box's home folder, and clear away the last run's.
+
+        They go in through a pipe. Writing them to a shared folder from here could follow a link an agent left there."""
+        script = 'cd /home/agent && rm -rf .agents .gemini/config/hooks.json && tar -xf - --no-same-owner'
+        done = subprocess.run(self.command("sh", "-c", script), env=self.env, capture_output=True, input=bundle(files), creationflags=NO_WINDOW)
+        if done.returncode:
+            raise HarnessError("The box couldn't be given this run's skills and rules.")
+
     def prepare_git(self, where):
         """Give the agent a throwaway Git history to compare against. The real one stays on this computer."""
         script = ('rm -rf "$GIT_DIR" && git init -q && git add -A && '
@@ -170,6 +181,17 @@ class Box:
                               stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
         if done.returncode:
             raise HarnessError("The box couldn't read the copy of the project.")
+
+
+def bundle(files):
+    """Pack files for a box, as {path: (data, can be run)}."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as packed:
+        for name, (data, runs) in files.items():
+            each = tarfile.TarInfo(name)
+            each.size, each.mode = len(data), 0o755 if runs else 0o644
+            packed.addfile(each, io.BytesIO(data))
+    return out.getvalue()
 
 
 def servers(store):
