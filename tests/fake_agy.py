@@ -48,9 +48,9 @@ while True:
     method = asked["method"]
     if method == "initialize":
         say(id=asked["id"], result={"protocolVersion": 1, "agentInfo": {"version": "1.6.4"}})
-    elif method == "session/new" and mode == "signed-out":
+    elif method in ("session/new", "session/resume") and mode == "signed-out":
         say(id=asked["id"], error={"code": -32000, "message": "Authentication required"})
-    elif method == "session/new":
+    elif method in ("session/new", "session/resume"):
         tier = {"id": "business-paygo", "name": "Pay as you go"} if mode == "business" else {"id": "g1-pro-tier", "name": "Google AI Pro"}
         say(id=asked["id"], result={"sessionId": "S", "models": {"availableModels": [{"modelId": "gemini-a-high"}]}, "_meta": {"antigravity": {"tier": tier}}})
     elif method == "session/set_model" and asked["params"]["modelId"] == "nope":

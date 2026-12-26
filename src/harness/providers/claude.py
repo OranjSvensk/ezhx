@@ -21,9 +21,11 @@ KEPT = 2000  # characters of each tool result kept in the log
 LIMITS = {"session": "5 hours", "weekly_all": "Week"}
 
 
-def talk(tools):
+def talk(tools, conversation=None, keep=False):
+    """How to start it. With "keep", it saves the conversation in its own folder so it can be carried on."""
     return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", ",".join(tools),
-            "--strict-mcp-config", "--permission-mode", "manual", "--permission-prompt-tool", "stdio", "--no-session-persistence"]
+            "--strict-mcp-config", "--permission-mode", "manual", "--permission-prompt-tool", "stdio",
+            *([] if keep else ["--no-session-persistence"]), *(["--resume", conversation] if conversation else [])]
 
 
 def messages(process, seconds=None):
@@ -74,7 +76,7 @@ class Claude:
     def open(self, spec: RunSpec):
         tools = READ + WRITE if spec.mode == "write" else READ
         check_model(spec)
-        command = self._command(*talk(tools), *(["--model", spec.model] if spec.model else []))
+        command = self._command(*talk(tools, spec.conversation, keep=True), *(["--model", spec.model] if spec.model else []))
         return ClaudeSession(self._start(command, spec.workspace), spec, set(tools))
 
     def _start(self, command, folder=None):
@@ -122,13 +124,15 @@ class ClaudeSession:
         hello = connect(self._process)
         if self._check_sign_in:  # a local model has no sign-in
             self._check_sign_in(hello)  # before the prompt is sent
-        self._process.send(json.dumps({"type": "user", "message": {"role": "user", "content": self._spec.prompt}}))
+        self._process.send(json.dumps({"type": "user", "message": {"role": "user", "content": self._content()}}))
         for found in messages(self._process):
             kind = found.get("type")
             if kind == "system" and found.get("subtype") == "init":
                 extra = set(found.get("tools") or []) - self._tools
                 if extra or (self._check_sign_in and found.get("apiKeySource") not in (None, "none")):
                     raise HarnessError(f"{NAME} started with tools or a sign-in this run doesn't allow, so it was stopped.")
+                if found.get("session_id"):
+                    yield Event("conversation", {"id": str(found["session_id"])})
             elif kind == "rate_limit_event" and (found.get("rate_limit_info") or {}).get("isUsingOverage"):
                 raise HarnessError("Your plan's limit ran out and paid extra usage began, so the run was stopped.")
             elif kind == "control_request":
@@ -144,6 +148,10 @@ class ClaudeSession:
                     yield Event("done")
                 return
         yield Event("failed", {"detail": f"{NAME} closed early. {self._process.last_error()}".strip()})
+
+    def _content(self):
+        pictures = [{"type": "image", "source": {"type": "base64", "media_type": image.kind, "data": image.data}} for image in self._spec.images]
+        return [*pictures, {"type": "text", "text": self._spec.prompt}] if pictures else self._spec.prompt
 
     def _message(self, kind, message):
         content = message.get("content")

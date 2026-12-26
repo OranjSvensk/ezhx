@@ -47,9 +47,10 @@ class Talk:
         return self.ask("initialize", {"protocolVersion": 1, "clientInfo": {"name": "oranj-harness", "title": "Oranj Harness", "version": __version__},
                                        "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}})
 
-    def session(self, folder):
-        """Open an empty conversation. Refuses anything but a personal plan."""
-        found = self.ask("session/new", {"cwd": folder, "mcpServers": []})
+    def session(self, folder, conversation=None):
+        """Open a conversation, a new one or an earlier one. Refuses anything but a personal plan."""
+        found = self.ask("session/resume" if conversation else "session/new",
+                         {"cwd": folder, "mcpServers": [], **({"sessionId": conversation} if conversation else {})})
         tier = ((found.get("_meta") or {}).get("antigravity") or {}).get("tier") or {}
         if not str(tier.get("id")).startswith(PLANS):
             raise HarnessError(f"{NAME} isn't signed in with a personal Google AI plan, so this could cost extra.")
@@ -129,14 +130,15 @@ class AgySession:
 
     def events(self):
         self._talk.hello()
-        found, _ = self._talk.session(self._spec.seen_as)  # the plan is checked before the prompt is sent
-        session = found["sessionId"]
+        found, _ = self._talk.session(self._spec.seen_as, self._spec.conversation)  # the plan is checked before the prompt is sent
+        session = found.get("sessionId") or self._spec.conversation
+        yield Event("conversation", {"id": session})
         self._talk.ask("session/set_mode", {"sessionId": session, "modeId": ASKING})
         if self._spec.model:
             self._talk.ask("session/set_model", {"sessionId": session, "modelId": self._spec.model})
-        prompt = self._spec.prompt
+        prompt, pictures = self._spec.prompt, [{"type": "image", "mimeType": image.kind, "data": image.data} for image in self._spec.images]
         while prompt:
-            turn, prompt = self._prompt(session, prompt), None
+            turn, prompt, pictures = self._prompt(session, prompt, pictures), None, []
             for found in self._talk.news():
                 method, given = found.get("method"), found.get("params") or {}
                 if found.get("id") == turn and not method:
@@ -159,8 +161,8 @@ class AgySession:
                 break
         yield Event("failed", {"detail": f"{NAME} closed early. {self._process.last_error()}".strip()})
 
-    def _prompt(self, session, text):
-        return self._talk.request("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": text}]})
+    def _prompt(self, session, text, pictures):
+        return self._talk.request("session/prompt", {"sessionId": session, "prompt": [*pictures, {"type": "text", "text": text}]})
 
     # What it does ------------------------------------------------------------------
     def _said(self):

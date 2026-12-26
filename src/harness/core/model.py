@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-FROM_AGENT = {"text", "tool_started", "tool_finished", "approval_needed", "file_changed", "usage", "done", "failed"}
+FROM_AGENT = {"conversation", "text", "tool_started", "tool_finished", "approval_needed", "file_changed", "usage", "done", "failed"}
 FROM_HARNESS = {"prompt", "approval_answered", "ended"}
 
 
@@ -24,6 +24,12 @@ class Event:
 
 
 @dataclass(frozen=True)
+class Image:
+    kind: str  # such as image/png
+    data: str  # base64
+
+
+@dataclass(frozen=True)
 class RunSpec:
     provider: str
     prompt: str
@@ -31,6 +37,8 @@ class RunSpec:
     mode: Literal["read", "write"] = "read"
     model: str | None = None  # None means the agent's own default
     seen_as: str | None = None  # the workspace's path inside a box, such as /workspace/ID
+    conversation: str | None = None  # the agent's own ID for an earlier conversation to carry on
+    images: tuple[Image, ...] = ()
 
     def __post_init__(self):
         if self.mode not in ("read", "write"):

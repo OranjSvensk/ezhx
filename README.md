@@ -21,7 +21,7 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Claude adapter and terminal commands | Built, not yet tried on real work |
 | Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
 | Codex and Antigravity, in a box | Built, tried on small edits |
-| Desktop app in Rust | First window built, Windows only so far |
+| Desktop app in Rust | Built with a terminal, files and attachments, Windows only so far |
 | GitHub features | Planned |
 
 ## Before you use it
@@ -77,6 +77,12 @@ Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOM
 
 The app is a window over the same engine, built with [Tauri](https://tauri.app). It shows your runs, asks for approvals, shows the changes to keep or discard, and starts new runs. Closing it stops any agent that's still working.
 
+- **Files** shows what's in the agent's copy, or in the project once the run is over.
+- **Terminal** opens inside the agent's box, not on my PC. Looking at the changes closes it, so nothing can change them after I've read them.
+- **Attach** images or text files with the paperclip, by pasting or by dropping them in.
+- **Type `@`** in a message to pick a file from the project.
+- **Carry on** by writing under a run. The agent remembers what was said.
+
 You need Rust to build it. It uses the engine installed in `.oranj-harness/app` in your home folder, a Python virtual environment with this package in it. Set `HARNESS_ENGINE` to the full path of another `harness` command to use that instead.
 
 ```sh
@@ -92,7 +98,8 @@ The page inside the window can't open files, run programs or reach the internet.
 - In a box, an agent can also run commands. Claude Code and Codex ask before most of them, but not before ones they consider harmless, such as `grep`. They all show on screen. The agent can read the sign-in kept in that box, so the box can only reach that maker's sites.
 - A box does one thing at a time. Changes waiting in it have to be accepted or rejected before a new run starts there.
 - Antigravity's box can reach `www.googleapis.com`, which other Google services share. Its plan usage can't be read without it.
-- `--in` shows the agent the files as they are now, but not the earlier conversation.
+- `--in` carries on the same conversation when the agent still has it. If it doesn't, the harness says so, and the next note starts a new one with the files as they are.
+- An image can be up to 5 MB, with five to a message. Text files are sent as part of the message.
 - The harness won't start a run when a plan limit is full. If paid extra usage is on in your Claude account, a run that crosses the limit partway is stopped only once Claude Code reports it.
 - On Windows, a review stops if an agent made a Linux link or used a name Windows can't keep. It names the files. A new script also loses its "can be run" mark, because Windows doesn't record it.
 
@@ -134,5 +141,7 @@ cd app && cargo test
 ```
 
 ## License
+
+The terminal in the app is [xterm.js](https://github.com/xtermjs/xterm.js), under the MIT License in `app/ui/vendor/LICENSE.txt`.
 
 [Apache License 2.0](LICENSE). Copyright (c) 2026 Ryan Ven (OranjSvensk https://github.com/OranjSvensk).

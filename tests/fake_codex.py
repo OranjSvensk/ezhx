@@ -58,7 +58,7 @@ while True:
         say(id=asked["id"], result={"rateLimits": {**limits, "primary": {**limits["primary"], "usedPercent": 12}} if mode == "paid" else limits})
     elif method == "model/list":
         say(id=asked["id"], result={"data": [{"model": "gpt-a", "hidden": False}, {"model": "gpt-b", "hidden": True}]})
-    elif method == "thread/start":
+    elif method in ("thread/start", "thread/resume"):
         policy = "never" if mode == "careless" else asked["params"]["approvalPolicy"]
         say(id=asked["id"], result={"thread": {"id": "T"}, "approvalPolicy": policy, "approvalsReviewer": "user"})
     elif method == "turn/start":

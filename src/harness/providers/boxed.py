@@ -35,7 +35,7 @@ class BoxedClaude(Claude):
         where = f"/workspace/{spec.workspace.name}"
         tools = (*READ, *WRITE, "Bash") if spec.mode == "write" else READ
         self.box.prepare_git(where)
-        command = self.box.command("claude", *talk(tools), *(LOCAL_SETTINGS if self.local else []),
+        command = self.box.command("claude", *talk(tools, spec.conversation, keep=True), *(LOCAL_SETTINGS if self.local else []),
                                    *(["--model", spec.model] if spec.model else []), cwd=where, env=git_env(where))
         return BoxedSession(self._start(command), replace(spec, seen_as=where), set(tools), self.box, None if self.local else plan_of)
 

@@ -9,7 +9,8 @@ import queue
 import sys
 import threading
 
-from . import __version__
+from . import __version__, files
+from .console import Console
 from .core.model import Decision, HarnessError
 from .engine import AGENTS, Engine
 from .providers import PROVIDERS
@@ -49,6 +50,7 @@ class Asker:
 class Live:
     def __init__(self):
         self.stop, self.asker, self.thread, self.run_id = threading.Event(), Asker(), None, None
+        self.box = self.workspace = None
 
 
 class Link:
@@ -57,7 +59,8 @@ class Link:
         self._writing, self._lock, self._live, self._count, self._asked = threading.Lock(), threading.Lock(), {}, 0, []
         self._methods = {name: getattr(self, f"do_{name}") for name in
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
-                          "add_project", "remove_project")}
+                          "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close")}
+        self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
 
     # The pipe --------------------------------------------------------------------
     def _send(self, **message):
@@ -83,6 +86,9 @@ class Link:
                 except (ValueError, KeyError, TypeError):
                     self._send(id=asked.get("id") if isinstance(asked, dict) else None, error="That request wasn't understood.")
                     continue
+                if asked["method"] == "terminal_type":
+                    self._do(request_id, method, given)  # keys have to stay in order
+                    continue
                 asking = threading.Thread(target=self._do, args=(request_id, method, given), daemon=True)
                 asking.start()
                 self._asked = [*(each for each in self._asked if each.is_alive()), asking]
@@ -106,6 +112,7 @@ class Link:
             self._end(each)
         for each in live:
             each.thread.join(CLOSING_SECONDS)
+        self._close_consoles()
 
     # Looking -----------------------------------------------------------------------
     def do_hello(self):
@@ -128,8 +135,30 @@ class Link:
         return self.store.events(run)
 
     def do_review(self, workspace):
-        found = self.engine.work.review(workspace)
+        with self._looking:
+            self._close_consoles(self._record(workspace).get("box"))
+            found = self.engine.work.review(workspace)
         return {"snapshot": found.snapshot, "files": found.files, "diff": found.diff, "problems": found.problems, "ignored": found.ignored}
+
+    def _record(self, workspace):
+        return self.engine.work.get(workspace)
+
+    def _place(self, project, workspace):
+        """What to look at: an agent's copy that is still there, or one commit of the project."""
+        if workspace:
+            record = self._record(workspace)
+            return (record, None, None) if record["state"] == "open" else (None, record["repo"], record.get("commit") or record["base"])
+        if project not in self._projects():
+            raise HarnessError("Add that project first.")
+        return None, project, "HEAD"
+
+    def do_files(self, project=None, workspace=None):
+        record, repo, commit = self._place(project, workspace)
+        return files.in_copy(self.engine.work, record) if record else files.listed(repo, commit)
+
+    def do_read(self, path, project=None, workspace=None):
+        record, repo, commit = self._place(project, workspace)
+        return files.read_copy(record, path) if record else files.read_commit(repo, commit, path)
 
     def do_usage(self, agent):
         return PROVIDERS[agent]().usage() if agent in PROVIDERS else None
@@ -162,26 +191,28 @@ class Link:
             return self._save_projects([each for each in self._projects() if each != path])
 
     # Running ---------------------------------------------------------------------------
-    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None):
+    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=()):
         """Begin a run and return a ticket for it at once, because starting a box takes a few seconds."""
         if not into and project not in self._projects():
             raise HarnessError("Add that project first.")
+        pictures = files.images_from(list(images))
         live = Live()
         with self._lock:
             self._count += 1
             ticket = f"t{self._count}"
             self._live[ticket] = live
-        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into), daemon=True)
+        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures), daemon=True)
         live.thread.start()
         return {"ticket": ticket}
 
-    def _run(self, ticket, live, agent, prompt, project, write, model, into):
+    def _run(self, ticket, live, agent, prompt, project, write, model, into, images):
         def began(run_id, record):
-            live.run_id = run_id
+            live.run_id, live.box, live.workspace = run_id, record.get("box"), record["id"]
             self._send(event="began", ticket=ticket, run=run_id, workspace=record["id"])
 
         try:
-            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, stop=live.stop, began=began,
+            self._close_consoles(agent)  # an agent gets its box to itself when it starts
+            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, images=images, stop=live.stop, began=began,
                                              show=lambda event: self._send(event="run", ticket=ticket, kind=event.kind, data=event.data),
                                              notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
             ended = {"run": run_id, "workspace": record["id"] if record else None, "status": self.store.run(run_id)["status"]}
@@ -212,18 +243,70 @@ class Link:
         self._end(self._find(ticket))
 
     def do_accept(self, workspace, snapshot, message, branch=None):
-        done = self.engine.work.accept(workspace, snapshot, message, branch)
+        with self._looking:
+            self._close_consoles(self._record(workspace).get("box"))
+            done = self.engine.work.accept(workspace, snapshot, message, branch)
         return {"branch": done["branch"], "commit": done["commit"]}
 
     def do_reject(self, workspace):
-        return {"cleaned": self.engine.work.reject(workspace)["cleaned"]}
+        with self._looking:
+            self._close_consoles(self._record(workspace).get("box"))
+            return {"cleaned": self.engine.work.reject(workspace)["cleaned"]}
 
     def do_pause(self):
         with self._lock:
             live = list(self._live.values())
+        self._close_consoles()
         self.engine.pause()
         for each in live:
             each.asker.give_up()
+
+    # Terminals ----------------------------------------------------------------------------
+    def do_terminal_open(self, workspace, columns, rows):
+        """Open a terminal in the box that holds this copy. One at a time in each box."""
+        record = self._record(workspace)
+        if record["state"] != "open" or not record.get("box"):
+            raise HarnessError("A terminal needs a copy that is still in a box.")
+        if self.store.paused:
+            raise HarnessError("The harness is paused. Resume it first.")
+        with self._lock:
+            if any(each.box.kind == record["box"] for each in self._consoles.values()):
+                raise HarnessError("A terminal is already open in that box.")
+            busy = [each for each in self._live.values() if each.box == record["box"]]
+            if busy and busy[0].workspace != workspace:
+                raise HarnessError("An agent is working on another copy in that box.")
+            console = Console(Box(self.store, record["box"]), workspace, columns, rows,
+                              lambda name, text: self._send(event="terminal", terminal=name, text=text), self._console_ended)
+            self._consoles[console.id] = console
+        console.start(shared=bool(busy))
+        return {"terminal": console.id}
+
+    def _console_ended(self, name, problem):
+        with self._lock:
+            self._consoles.pop(name, None)
+        self._send(event="terminal-closed", terminal=name, problem=problem)
+
+    def _close_consoles(self, box=None):
+        with self._lock:
+            found = [each for each in self._consoles.values() if box is None or each.box.kind == box]
+        for each in found:
+            each.close()
+
+    def _console(self, terminal):
+        with self._lock:
+            console = self._consoles.get(terminal)
+        if not console:
+            raise HarnessError("That terminal has closed.")
+        return console
+
+    def do_terminal_type(self, terminal, text):
+        self._console(terminal).type(text)
+
+    def do_terminal_resize(self, terminal, columns, rows):
+        self._console(terminal).resize(columns, rows)
+
+    def do_terminal_close(self, terminal):
+        self._console(terminal).close()
 
     def do_resume(self):
         self.store.resume()

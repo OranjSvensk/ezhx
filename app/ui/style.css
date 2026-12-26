@@ -66,6 +66,7 @@ h1,h2,h3,p{margin:0}
 .compose{width:100%;max-width:720px;margin:auto;border:1px solid var(--line);border-radius:14px;background:var(--raise);padding:10px}
 .compose:focus-within{border-color:var(--go)}
 textarea{width:100%;border:0;background:none;resize:none;outline:0;padding:4px 6px;font-size:16px;line-height:1.45}
+textarea:focus-visible{outline:0}
 .tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .tools .go{margin-left:auto}
 .tools button,.tools select{min-height:36px;font-size:14px}
@@ -110,7 +111,7 @@ select,input:not([type=checkbox]){border:1px solid var(--line);border-radius:8px
  .tabs button[aria-selected=true]{background:var(--hover);font-weight:600}
  .mid{grid-template-rows:auto auto minmax(0,1fr) auto}
  .review{grid-column:2;grid-row:1;border-left:0;display:none}
- .main.changes .review{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}.main.changes .mid{display:none}
+ .main.changes .review{display:grid}.main.changes .mid{display:none}.panes .narrow{display:block}
 }
 @media(max-width:760px){
  .main,.main.solo{grid-template-columns:minmax(0,1fr)}
@@ -127,6 +128,18 @@ select,input:not([type=checkbox]){border:1px solid var(--line);border-radius:8px
 /* Agents */
 .claude{background:#b4532f}.codex{background:#2f6f62}.agy{background:#3b62b8}.local{background:#6b5a91}
 /* What the real app adds to the mockup */
+.part{display:contents}
+.panes{display:flex;gap:4px;padding:6px 12px;border-bottom:1px solid var(--line)}.panes button{min-height:34px;font-size:14px}.panes button[aria-selected=true]{background:var(--hover);font-weight:600}
+.panes .narrow{display:none}.review{grid-template-rows:auto auto minmax(0,1fr) auto}
+.attached{display:flex;gap:8px;flex-wrap:wrap;padding:4px 4px 8px}.attached:empty{display:none}
+.chip{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:4px 4px 4px 8px;font-size:13px;max-width:240px}.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip img{width:32px;height:32px;object-fit:cover;border-radius:5px;margin-left:-4px}.chip button{min-height:28px;padding:0 6px}
+.me .chip{display:inline-flex;margin-top:8px;padding:4px 10px;background:var(--bg)}
+.compose.over{border-color:var(--go);background:var(--go-wash)}
+.mentions{position:fixed;z-index:8;background:var(--raise);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 8px 28px #0005;max-height:300px;overflow-y:auto}
+.mentions button{display:block;width:100%;text-align:left;font-family:"JetBrains Mono","Cascadia Mono",monospace;font-size:13px;min-height:34px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mentions button[aria-selected=true]{background:var(--hover)}
+.browse{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}.browse .find{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}.browse .find input{flex:1}.browse .find code{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.names{overflow:auto;padding:6px}.names button{display:block;width:100%;text-align:left;min-height:32px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.names small{color:var(--soft)}
+.look{overflow:auto;margin:0}.shell{min-height:0;background:#131313;padding:8px 0 8px 10px;overflow:hidden}.shell>div{height:100%}
 [data-tauri-drag-region]{user-select:none}
 .win button{width:44px;height:43px;min-height:43px;padding:0;border-radius:0;display:grid;place-items:center;color:var(--soft)}.win .shut:hover{background:#c42b1c;color:#fff}
 .say{white-space:pre-wrap;overflow-wrap:anywhere}.say pre{background:var(--side);border-radius:10px;padding:10px 14px;overflow-x:auto;margin:8px 0;white-space:pre}

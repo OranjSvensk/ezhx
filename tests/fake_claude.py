@@ -55,7 +55,10 @@ say(type="control_response", response={"subtype": "success", "request_id": hello
     "account": account, "claude_code_version": "2.1.325", "models": [{"value": "default"}, {"value": "haiku"}]}})
 note(prompt=hear()["message"]["content"])
 tools = sys.argv[sys.argv.index("--tools") + 1].split(",")
-say(type="system", subtype="init", tools=tools + (["Bash"] if mode == "extra-tool" else []), apiKeySource="none")
+if "--resume" in sys.argv and mode == "forgot":
+    result(subtype="error_during_execution", is_error=True, result="No conversation found")
+    raise SystemExit(1)
+say(type="system", subtype="init", session_id="c-1", tools=tools + (["Bash"] if mode == "extra-tool" else []), apiKeySource="none")
 
 if mode == "hang":
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])

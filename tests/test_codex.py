@@ -24,7 +24,7 @@ class CodexTests(BoxedTest):
             self.assertIn(part, out)
         self.assertEqual(self.noted()["state"], "stopped")
         got = {each.get("method"): each.get("params") for each in self.noted("codex")["got"]}
-        self.assertEqual((got["thread/start"]["approvalPolicy"], got["thread/start"]["approvalsReviewer"], got["thread/start"]["ephemeral"]), ("untrusted", "user", True))
+        self.assertEqual((got["thread/start"]["approvalPolicy"], got["thread/start"]["approvalsReviewer"]), ("untrusted", "user"))
         self.assertEqual(got["turn/start"]["input"][0]["text"], "Add hello")
         self.assertNotIn("GITHUB_TOKEN", self.noted("codex")["env"])
         self.assertIn('web_search="disabled"', self.noted("codex")["args"])

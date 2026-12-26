@@ -67,7 +67,7 @@ class SessionTests(ClaudeTest):
         run, events, work = self.go("edit", model="haiku")
         self.assertEqual(run["status"], "done")
         self.assertTrue((work / "hello.py").is_file())
-        self.assertEqual([e["kind"] for e in events], ["prompt", "text", "tool_started", "approval_needed", "approval_answered", "tool_finished",
+        self.assertEqual([e["kind"] for e in events], ["prompt", "conversation", "text", "tool_started", "approval_needed", "approval_answered", "tool_finished",
                                                        "file_changed", "usage", "done", "ended"])
         self.assertEqual(events[-3]["data"]["output_tokens"], 7)
         self.assertEqual(self.noted()["prompt"], "Add a hello function")
@@ -103,7 +103,7 @@ class SessionTests(ClaudeTest):
             self.go("plain", kind=kind)
             args = self.noted()["args"]
             self.assertEqual(args[args.index("--tools") + 1], tools)
-            self.assertLessEqual({"--restricted", "--strict-mcp-config", "--no-session-persistence"}, set(args))
+            self.assertLessEqual({"--restricted", "--strict-mcp-config"}, set(args))
             self.assertFalse([a for a in args if "danger" in a or "bare" in a])
 
     def test_keys_never_reach_the_agent(self):

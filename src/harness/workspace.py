@@ -99,7 +99,7 @@ class Workspaces:
         return record
 
     @staticmethod
-    def _inside(record, *args, **extra):
+    def inside(record, *args, **extra):
         return git(f"--git-dir={record['git_dir']}", f"--work-tree={record['tree']}", *args, **extra)
 
     # The four steps ---------------------------------------------------------
@@ -126,19 +126,24 @@ class Workspaces:
         record = self.open_record(workspace_id)
         self._refuse_nested_git(Path(record["tree"]))
         self._refuse_unusable(record)
-        self._inside(record, "add", "-A")
-        tree = self._inside(record, "write-tree")
-        if tree != self._inside(record, "rev-parse", f"{record['snapshot']}^{{tree}}"):
-            commit = self._inside(record, "commit-tree", tree, "-p", record["base"], "-m", "Unfinished work")
-            self._inside(record, "update-ref", f"refs/harness/{workspace_id}", commit)
+        self.inside(record, "add", "-A")
+        tree = self.inside(record, "write-tree")
+        if tree != self.inside(record, "rev-parse", f"{record['snapshot']}^{{tree}}"):
+            commit = self.inside(record, "commit-tree", tree, "-p", record["base"], "-m", "Unfinished work")
+            self.inside(record, "update-ref", f"refs/harness/{workspace_id}", commit)
             self._save(record, snapshot=commit)
         # Attributes come from the starting commit, so the agent can't mark its changes as binary to hide them.
         between = [f"--attr-source={record['base']}", *DIFF]
         ends = [record["base"], record["snapshot"]]
-        ignored = self._inside(record, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+        ignored = self.inside(record, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
         return Review(record["snapshot"], self._names(record, *ends),
-                      self._inside(record, *between, "-p", "-M", *ends), self._problems(record, *ends),
+                      self.inside(record, *between, "-p", "-M", *ends), self._problems(record, *ends),
                       [name for name in ignored.split("\0") if name])
+
+    def remember(self, workspace_id, agent, conversation):
+        """Keep the agent's own ID for its conversation in this copy, so a follow-up can carry it on. None forgets it."""
+        record = self.get(workspace_id)
+        self._save(record, conversations={**record.get("conversations", {}), agent: conversation})
 
     def mark_seen(self, workspace_id, snapshot):
         """Remember which snapshot was shown, so accept can insist on that one."""
@@ -157,8 +162,8 @@ class Workspaces:
             raise HarnessError("Write a commit message with no secrets in it.")
         branch = branch or f"harness/{workspace_id}"
         git("check-ref-format", "--branch", branch)
-        commit = self._inside(record, "commit-tree", f"{snapshot}^{{tree}}", "-p", record["base"], "-m", message.strip())
-        self._inside(record, "update-ref", f"refs/heads/{branch}", commit, "0" * len(commit))  # only if it doesn't exist yet
+        commit = self.inside(record, "commit-tree", f"{snapshot}^{{tree}}", "-p", record["base"], "-m", message.strip())
+        self.inside(record, "update-ref", f"refs/heads/{branch}", commit, "0" * len(commit))  # only if it doesn't exist yet
         self._save(record, state="accepted", branch=branch, commit=commit)
         return self._clean(record)
 
@@ -183,7 +188,7 @@ class Workspaces:
         if os.name != "nt":
             return
         found = []
-        for name in self._inside(record, "ls-files", "-z", "--others", "--modified", "--exclude-standard").split("\0"):
+        for name in self.inside(record, "ls-files", "-z", "--others", "--modified", "--exclude-standard").split("\0"):
             if any(BAD_NAME.fullmatch(part) for part in name.split("/") if part):
                 found.append(f"{name} has a name Windows can't use")
                 continue
@@ -198,17 +203,17 @@ class Workspaces:
             raise HarnessError("Windows can't keep these files. Ask the agent to rename or replace them: " + "; ".join(found[:5]) + more)
 
     def _names(self, record, *ends):
-        out = self._inside(record, *DIFF, "--no-renames", "--name-only", "-z", *ends)
+        out = self.inside(record, *DIFF, "--no-renames", "--name-only", "-z", *ends)
         return [name for name in out.split("\0") if name]
 
     def _problems(self, record, *ends):
         """Private files, and added lines that look like secrets. Says where, never what."""
-        kept = self._inside(record, *DIFF, "--no-renames", "--diff-filter=d", "--name-only", "-z", *ends).split("\0")
+        kept = self.inside(record, *DIFF, "--no-renames", "--diff-filter=d", "--name-only", "-z", *ends).split("\0")
         found = [f"{name} is a private file" for name in kept if name and private_path(name)]
         found += [f"the name of a file holds {kind}" for name in kept for kind in secrets_in(name)]
         names = iter(self._names(record, *ends))  # the patch lists files in the same order
         name, line, old, new = "", 0, 0, 0
-        for text in self._inside(record, *DIFF, "--no-renames", "--text", "-U0", "-p", *ends, text=False).split(b"\n"):
+        for text in self.inside(record, *DIFF, "--no-renames", "--text", "-U0", "-p", *ends, text=False).split(b"\n"):
             if old or new:  # inside a changed block, so this can't be a heading
                 if text.startswith(b"+"):
                     found += [f"{name}:{line} looks like it holds {kind}" for kind in secrets_in(text[1:].decode("utf-8", "replace"))]

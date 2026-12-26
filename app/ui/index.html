@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Oranj Harness</title>
+<link rel="stylesheet" href="vendor/xterm.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -19,8 +20,11 @@
    <button id="shut" class="shut" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
   </div>
  </div>
- <div class="main solo" id="main"><p class="empty">Starting the engine…</p></div>
+ <div class="main solo" id="main"><div class="part" id="p-side"></div><div class="part" id="p-mid"><p class="empty">Starting the engine…</p></div><div class="part" id="p-review"></div></div>
 </div>
+<div class="mentions" id="mentions" role="listbox" aria-label="Files" hidden></div>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
 <script src="diff.js"></script>
 <script src="app.js"></script>
 </body>

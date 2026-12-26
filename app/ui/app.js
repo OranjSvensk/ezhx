@@ -3,7 +3,7 @@
 {
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
 const $ = id => document.getElementById(id), main = $('main');
-const ICONS = { plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>' };
+const ICONS = { plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>' };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 // Characters that could hide or reorder text are made visible, so what you approve is what it says.
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
@@ -11,7 +11,7 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, project: null, model: '', closing: false,
-  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set() };
+  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null };
 
 // Talking to the engine -------------------------------------------------------
 const waiting = new Map();
@@ -34,6 +34,8 @@ function hear(line) {
     if (each) 'error' in found ? each.fail(new Error(found.error)) : each.done(found.result);
     return;
   }
+  if (found.event === 'terminal') { if (S.term?.id === found.terminal) S.term.screen.write(found.text); else early.push(found); return; }
+  if (found.event === 'terminal-closed') { closedTerminal(found.terminal, found.problem); return; }
   const live = S.live[found.ticket];
   if (!live) return;
   if (found.event === 'notice') live.notices.push(found.text);
@@ -47,7 +49,7 @@ function hear(line) {
   }
   if (found.event === 'run') {
     (S.logs[live.run] ??= []).push({ kind: found.kind, data: found.data });
-    if (found.kind === 'approval_needed') live.question = found.data;
+    if (found.kind === 'approval_needed') { live.question = found.data; if (!live.rest) nudge(); }
     if (found.kind === 'approval_answered' || found.kind === 'ended') live.question = null;
   }
   if (found.event === 'finished') {
@@ -55,6 +57,8 @@ function hear(line) {
     if (!live.run && S.at === keyOf(live)) { S.fields.draft = live.prompt; go('start'); }  // it never began, so the words come back
     delete S.live[found.ticket];
     delete S.reviews[live.workspace];
+    delete S.files[live.workspace];
+    nudge();
     attempt(refresh());
   }
   draw();
@@ -83,7 +87,9 @@ function load() {
     S.logs[run.id] = [];
     attempt(call('events', { run: run.id }).then(events => { S.logs[run.id] = events; draw(); }));
   }
-  if (group.changes === 'open' && !group.live && !S.reviews[group.workspace]) {
+  if (S.pane === 'files') loadFiles(place(group));
+  // Reading the changes ends a terminal in that box, so it waits until you look at them.
+  if (group.changes === 'open' && !group.live && !S.reviews[group.workspace] && !(S.term?.workspace === group.workspace && S.pane !== 'changes')) {
     const now = S.reviews[group.workspace] = { loading: true };
     call('review', { workspace: group.workspace }).then(found => ({ ...found, parts: Diff.files(found.diff) }), error => ({ error: error.message }))
       .then(found => { if (S.reviews[group.workspace] === now) S.reviews[group.workspace] = found; draw(); });
@@ -128,7 +134,7 @@ function when(stamp) {
 }
 
 // Pieces -----------------------------------------------------------------------
-const rows = list => `<pre class="diff" tabindex="0">${list.map(([kind, number, text]) => `<div class="${kind === '+' ? 'a' : kind === '-' ? 'd' : ''}"><span>${number}</span><span>${kind}</span><span>${esc(text)}</span></div>`).join('')}</pre>`;
+const rows = list => `<pre class="diff" tabindex="0">${list.map(([kind, number, text]) => `<div class="${kind === '+' ? 'a' : kind === '-' ? 'd' : ''}"><span>${number}</span><span>${kind}</span><span>${esc(text.replace(/\r$/, ''))}</span></div>`).join('')}</pre>`;
 const count = (list, kind) => list.filter(row => row[0] === kind).length;
 const sums = list => `<span class="plus mono">+${count(list, '+')}</span>${count(list, '-') ? `<span class="minus mono">−${count(list, '-')}</span>` : ''}`;
 // Plain text with a little formatting: code blocks, code and bold. Everything is escaped first.
@@ -148,10 +154,15 @@ function side() {
 
 const DOING = { Read: ['read', 'Reading', 'Read'], Grep: ['find', 'Searching for', 'Searched for'], Glob: ['find', 'Looking for', 'Looked for'], Search: ['find', 'Searching', 'Searched'], Edit: ['edit', 'Editing', 'Edited'], Write: ['edit', 'Writing', 'Wrote'], Delete: ['no', 'Deleting', 'Deleted'], Move: ['edit', 'Moving', 'Moved'], Bash: ['cmd', 'Running', 'Ran'], Command: ['cmd', 'Running', 'Ran'] };
 const subject = data => data.input?.command ?? ([data.input?.pattern, data.path].filter(Boolean).join(' in ') || data.input?.what || '');
+const FILE = '\n\nAttached file ';
+function mine(text, images) {
+  const [said, ...files] = text.split(FILE), names = files.map(part => /^"(.*?)":\n/.exec(part)?.[1]);
+  return names.every(Boolean) ? `<div class="me">${esc(said)}${files.length || images ? '<br>' : ''}${images ? `<span class="chip">${images} image${images > 1 ? 's' : ''}</span> ` : ''}${names.map(name => `<span class="chip"><span>${esc(name)}</span></span>`).join(' ')}</div>` : `<div class="me">${esc(text)}</div>`;
+}
 function log(run) {
   const out = [], steps = new Map(), questions = new Map();
   for (const { kind, data } of S.logs[run] ?? []) {
-    if (kind === 'prompt') out.push(`<div class="me">${esc(data.text)}</div>`);
+    if (kind === 'prompt') out.push(mine(data.text, data.images));
     if (kind === 'text') out.push(words(data.text));
     if (kind === 'tool_started') {
       const [shape, now, then] = DOING[data.tool] ?? ['info', data.tool, data.tool], what = subject(data);
@@ -181,18 +192,23 @@ function question(data) {
   ${data.input.replace_all ? '<p class="pad">Everywhere it appears in the file.</p>' : ''}
   <footer><button class="go" id="yes">Allow</button><button class="plain" id="all">Allow all in this run</button><button class="plain" id="deny">Don’t allow</button><form id="other"><input id="instead" value="${field('instead')}" aria-label="Tell it what to do instead" placeholder="Or say what to do instead"><button class="plain">Send</button></form></footer></section>`;
 }
-const tabs = group => `<div class="tabs" role="tablist"><button role="tab" data-tab="chat" aria-selected="${S.tab === 'chat'}">Conversation</button><button role="tab" data-tab="changes" aria-selected="${S.tab === 'changes'}">Changes${touched(group).length ? ` (${touched(group).length})` : ''}</button></div>`;
+const PANES = { changes: 'Changes', files: 'Files', terminal: 'Terminal' };
+const tab = (key, text, on, more = '') => `<button role="tab" class="${more}" data-tab="${key}" aria-selected="${on}">${text}</button>`;
+const tabs = group => `<div class="tabs" role="tablist">${tab('chat', 'Conversation', S.tab === 'chat')}${Object.entries(PANES).map(([key, text]) => tab(key, text, S.tab === key)).join('')}</div>`;
+const panes = group => `<div class="panes" role="tablist">${tab('chat', 'Conversation', false, 'narrow')}${Object.entries(PANES).map(([key, text]) => tab(key, text + (key === 'changes' && touched(group).length ? ` ${touched(group).length}` : ''), S.pane === key)).join('')}</div>`;
 const touched = group => S.reviews[group.workspace]?.files ?? [...new Set(group.runs.flatMap(run => S.logs[run.id] ?? []).filter(event => event.kind === 'file_changed').map(event => event.data.path))];
 
 function conversation(group) {
   const { live } = group, open = group.changes === 'open', off = live || S.data.paused;
-  const early = live && !live.run ? `<div class="me">${esc(live.prompt)}</div>` : '';
+  const first = live && !live.run ? mine(live.prompt, live.images) : '';
   return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(AGENTS[group.agent]?.name)}${group.box ? ' in its box' : ', without a box'} · ${esc(folder(group.project))}</p></div>${live ? '<button class="bad" id="stop">Stop</button>' : ''}</header>${tabs(group)}
-  <div class="chat" id="chat">${group.runs.map(run => log(run.id)).join('')}${early}${(live?.notices ?? []).map(text => `<p class="step">${icon('info')}${esc(text)}</p>`).join('')}${live?.question ? question(live.question) : live ? `<p class="step live" role="status"><i class="dot"></i>${live.run ? 'Working' : 'Getting ready'}</p>` : ''}</div>
-  <div class="box"><form class="compose" id="reply"><textarea id="more" rows="1" aria-label="Message" placeholder="${live ? 'You can write once it has finished' : open ? 'Send it back with a note' : 'Start a new run in this project'}" ${off ? 'disabled' : ''}>${field('more')}</textarea><div class="tools"><span class="step">${icon('box')}${{ local: 'No internet' }[group.box] ?? (group.box ? 'Only its own sites' : 'File tools only')}</span><button class="go" ${off ? 'disabled' : ''}>Send</button></div></form></div></section>`;
+  <div class="chat" id="chat">${group.runs.map(run => log(run.id)).join('')}${first}${(live?.notices ?? []).map(text => `<p class="step">${icon('info')}${esc(text)}</p>`).join('')}${live?.question ? question(live.question) : live ? `<p class="step live" role="status"><i class="dot"></i>${live.run ? 'Working' : 'Getting ready'}</p>` : ''}</div>
+  <div class="box"><form class="compose" id="reply">${attached()}<textarea id="more" rows="1" aria-label="Message" placeholder="${live ? 'You can write once it has finished' : open ? 'Carry on, or send it back with a note' : 'Start a new run in this project'}" ${off ? 'disabled' : ''}>${field('more')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files" ${off ? 'disabled' : ''}>${icon('clip')}</button><span class="step">${icon('box')}${{ local: 'No internet' }[group.box] ?? (group.box ? 'Only its own sites' : 'File tools only')}</span><button class="go" ${off ? 'disabled' : ''}>Send</button></div></form></div></section>`;
 }
 
 function changes(group) {
+  if (S.pane === 'files') return browser(group);
+  if (S.pane === 'terminal') return shell(group);
   const open = group.changes === 'open' && !group.live, found = open ? S.reviews[group.workspace] : null, files = touched(group), all = found?.parts?.flatMap(part => part.rows) ?? [];
   const empty = { kept: `Kept on <code>${esc(group.branch)}</code>. Nothing was merged or pushed.`, gone: 'Discarded. Your project is as it was.', read: 'This run only read files.', same: 'Nothing was changed.', failed: 'There is nothing to keep.', stopped: 'There is nothing to keep.' }[group.status];
   const body = found?.error ? `<p class="warn">${esc(found.error)}</p>`
@@ -201,7 +217,7 @@ function changes(group) {
     : open ? '<p class="empty">Reading the changes…</p>'
     : group.live ? files.length ? `${files.map(file => `<p class="pad mono">${esc(file)}</p>`).join('')}<p class="empty">You can read and keep these once it has finished.</p>` : '<p class="empty">Changes appear here as they are made.</p>'
     : `<p class="empty">${empty}</p>`;
-  return `<section class="review" aria-label="Changes"><header class="head"><div><h1>Changes</h1><p>${files.length && (open || group.live) ? `${files.length} file${files.length > 1 ? 's' : ''}, in a separate copy` : 'Your project is untouched'}</p></div>${all.length ? sums(all) : ''}</header>${tabs(group)}<div class="files" id="files">${body}</div>
+  return `<section class="review" aria-label="Changes"><header class="head"><div><h1>Changes</h1><p>${files.length && (open || group.live) ? `${files.length} file${files.length > 1 ? 's' : ''}, in a separate copy` : 'Your project is untouched'}</p></div>${all.length ? sums(all) : ''}</header>${panes(group)}<div class="files" id="files">${body}</div>
   ${open ? `<form class="keep" id="keep"><label>What changed<input id="msg" value="${esc(S.fields['msg' + group.key] ?? group.title.slice(0, 72))}"></label><div class="row"><button class="go" ${!found?.snapshot || found.problems.length || !found.files.length ? 'disabled' : ''}>Keep on a new branch</button><button type="button" class="bad" id="discard">Discard</button></div></form>` : '<span></span>'}</section>`;
 }
 
@@ -209,7 +225,7 @@ const ready = agent => agent === 'claude' || S.data.boxes[agent];
 function start() {
   const agent = S.pick[0], models = S.pick.length === 1 && S.checks[agent]?.models?.filter(model => model !== 'default');
   return `<section class="start"><div><h1>What should be done?</h1>
-  ${S.data.projects.length ? `<form class="compose" id="begin"><textarea id="draft" rows="3" aria-label="What should be done" placeholder="Describe a change, or ask a question about the project">${field('draft')}</textarea><div class="tools"><select id="project" aria-label="Project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === S.project ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select>${models?.length ? `<select id="model" aria-label="Model"><option value="">Default model</option>${models.map(model => `<option ${model === S.model ? 'selected' : ''}>${esc(model)}</option>`).join('')}</select>` : ''}<label class="switch"><input type="checkbox" id="write" ${S.write ? 'checked' : ''}>Can make changes</label><button class="go" ${S.data.paused ? 'disabled' : ''}>${S.pick.length > 1 ? `Start ${S.pick.length} runs` : 'Start'}</button></div></form>`
+  ${S.data.projects.length ? `<form class="compose" id="begin">${attached()}<textarea id="draft" rows="3" aria-label="What should be done" placeholder="Describe a change, or ask a question about the project. Type @ to mention a file">${field('draft')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files">${icon('clip')}</button><select id="project" aria-label="Project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === S.project ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select>${models?.length ? `<select id="model" aria-label="Model"><option value="">Default model</option>${models.map(model => `<option ${model === S.model ? 'selected' : ''}>${esc(model)}</option>`).join('')}</select>` : ''}<label class="switch"><input type="checkbox" id="write" ${S.write ? 'checked' : ''}>Can make changes</label><button class="go" ${S.data.paused ? 'disabled' : ''}>${S.pick.length > 1 ? `Start ${S.pick.length} runs` : 'Start'}</button></div></form>`
     : '<p>Add a project to begin. It has to be a folder that uses Git. Agents only ever work on a copy of it.</p><div class="row"><button class="go" id="add">Add a project</button></div>'}
   <div class="who" role="group" aria-label="Agents">${Object.entries(AGENTS).map(([key, each]) => {
     const all = S.usage[key]?.limits ?? [], week = all.find(limit => /week/i.test(limit.label)) ?? all[0];
@@ -235,27 +251,189 @@ function boxes() {
   }).join('')}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
 }
 
+// Files of a project or a copy, and one file to look at ---------------------------
+const place = group => group.workspace ? { workspace: group.workspace } : { project: group.project };
+const keyFor = where => where.workspace ?? where.project;
+function loadFiles(where) {
+  const key = keyFor(where);
+  if (S.files[key]) return;
+  S.files[key] = { names: [], loading: true };
+  call('files', where).then(names => { S.files[key] = { names }; draw(); }, error => { S.files[key] = { names: [], error: error.message }; draw(); });
+}
+async function look(path) {
+  const group = current();
+  S.look = { path, loading: true };
+  draw();
+  const found = await call('read', { ...place(group), path }).catch(error => ({ note: error.message }));
+  if (S.look?.path === path) S.look = { path, ...found };
+  draw();
+}
+function browser(group) {
+  const found = S.files[keyFor(place(group))] ?? { names: [], loading: true }, wanted = (S.fields.filter ?? '').toLowerCase(), names = found.names.filter(name => name.toLowerCase().includes(wanted)), seen = S.look;
+  return `<section class="review" aria-label="Files"><header class="head"><div><h1>Files</h1><p>${group.changes === 'open' ? 'In the agent’s copy' : 'As they were kept or started from'}</p></div></header>${panes(group)}<div class="browse">${seen
+    ? `<div class="find"><button class="plain" id="back">Back</button><code>${esc(seen.path)}</code></div>${seen.text != null ? `<div class="look" id="files">${rows(seen.text.replace(/\n$/, '').split('\n').map((line, n) => [' ', n + 1, line]))}</div>` : `<p class="empty">${esc(seen.note ?? 'Opening…')}</p>`}`
+    : `<div class="find"><input id="filter" value="${field('filter')}" aria-label="Find a file" placeholder="Find a file"></div><div class="names" id="files">${names.slice(0, 500).map(name => { const cut = name.lastIndexOf('/') + 1; return `<button data-look="${esc(name)}" class="mono"><small>${esc(name.slice(0, cut))}</small>${esc(name.slice(cut))}</button>`; }).join('') || `<p class="empty">${esc(found.error ?? (found.loading ? 'Looking…' : 'No files match.'))}</p>`}${names.length > 500 ? `<p class="empty">${names.length - 500} more. Type to narrow it down.</p>` : ''}</div>`}</div><span></span></section>`;
+}
+
+// A terminal in the agent's box -------------------------------------------------------
+const early = [];
+function shell(group) {
+  const mineNow = S.term?.workspace === group.workspace && group.workspace, can = group.box && group.workspace && (group.changes === 'open');
+  return `<section class="review" aria-label="Terminal"><header class="head"><div><h1>Terminal</h1><p>${group.box ? 'Inside the box, not on your PC' : 'Only for runs in a box'}</p></div>${mineNow ? '<button class="plain" id="hangup">Close</button>' : ''}</header>${panes(group)}${mineNow ? '<div class="shell" id="slot"></div>'
+    : `<div class="empty">${can ? `<p>Try commands on this copy of the project. It closes when an agent finishes there, or when you look at the changes.</p><br><button class="go" id="connect" ${S.data.paused || S.term ? 'disabled' : ''}>Open a terminal</button>` : group.box ? 'This copy is gone, so there is nothing to open.' : 'Set up a box for this agent to get a terminal.'}</div>`}<span></span></section>`;
+}
+async function openTerminal() {
+  const { workspace } = current(), screen = new Terminal({ fontFamily: '"JetBrains Mono","Cascadia Mono",Consolas,monospace', fontSize: 13, cursorBlink: true, scrollback: 5000, theme: { background: '#131313', foreground: '#f0f0ee', cursor: '#f58220' } });
+  const fit = new FitAddon.FitAddon(), host = document.createElement('div');
+  screen.loadAddon(fit);
+  S.term = { workspace, screen, fit, host, id: null, opened: false, queue: '', sending: false };
+  delete S.reviews[workspace];
+  delete S.files[workspace];
+  paint();
+  screen.write('Starting the box\u2026\r\n');
+  try {
+    const { terminal } = await call('terminal_open', { workspace, columns: screen.cols, rows: screen.rows });
+    S.term.id = terminal;
+    for (const each of early.splice(0)) if (each.terminal === terminal) screen.write(each.text);
+    if (early.ended?.[terminal] !== undefined) return closedTerminal(terminal, early.ended[terminal]);
+  } catch (error) { S.term.screen.dispose(); S.term = null; load(); draw(); throw error; }
+  screen.onData(keys => { S.term.queue += keys; sendKeys(); });
+  let settle;
+  screen.onResize(({ cols, rows }) => { clearTimeout(settle); settle = setTimeout(() => S.term?.id && call('terminal_resize', { terminal: S.term.id, columns: cols, rows }).catch(() => {}), 200); });
+  screen.focus();
+}
+// One message at a time, so fast typing can't arrive out of order.
+async function sendKeys() {
+  const term = S.term;
+  if (!term?.id || term.sending) return;
+  term.sending = true;
+  while (term.queue) { const text = term.queue; term.queue = ''; await call('terminal_type', { terminal: term.id, text }).catch(() => {}); }
+  term.sending = false;
+}
+function closedTerminal(id, problem) {
+  if (!S.term?.id || S.term.id !== id) { (early.ended ??= {})[id] = problem; return; }
+  const { workspace, screen } = S.term;
+  screen.dispose();
+  S.term = null;
+  if (!S.reviews[workspace]?.loading) delete S.reviews[workspace];  // one being read now came after the terminal
+  delete S.files[workspace];
+  if (problem) toast(problem);
+  load();
+  draw();
+}
+// The terminal keeps its own element, which is put back whenever its place is drawn again.
+function seat() {
+  const slot = $('slot'), term = S.term;
+  if (!slot || !term) return;
+  if (!slot.contains(term.host)) slot.append(term.host);
+  if (!term.opened) { term.opened = true; term.screen.open(term.host); }
+  if (slot.clientWidth) term.fit.fit();
+}
+addEventListener('resize', () => seat());
+
+// Things sent along with a message ------------------------------------------------------
+const LIMITS = { images: 5, image: 5e6, text: 200000 };
+const attached = () => `<div class="attached">${S.attached.map((each, n) => `<div class="chip">${each.url ? `<img src="${esc(each.url)}" alt="">` : ''}<span>${esc(each.name)}</span><button type="button" data-drop="${n}" aria-label="Remove ${esc(each.name)}">${icon('no')}</button></div>`).join('')}</div>`;
+function choose() {
+  const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
+  input.onchange = () => attempt(attach(input.files));
+  input.click();
+}
+async function attach(files) {
+  for (const file of files) {
+    if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+      if (file.size > LIMITS.image) throw new Error(`${file.name} is over 5 MB.`);
+      if (S.attached.filter(each => each.url).length >= LIMITS.images) throw new Error('Add up to 5 images.');
+      const url = await new Promise((done, fail) => { const reader = new FileReader(); reader.onload = () => done(reader.result); reader.onerror = fail; reader.readAsDataURL(file); });
+      S.attached.push({ name: file.name, url });
+    } else {
+      if (file.size > LIMITS.text) throw new Error(`${file.name} is too large to send along. Put it in the project instead.`);
+      const text = await file.text();
+      if (text.includes('\0') || text.includes('\ufffd')) throw new Error(`${file.name} isn’t text or an image that can be sent.`);
+      S.attached.push({ name: file.name.replace(/["\n]/g, ''), text });
+    }
+  }
+  draw();
+}
+function parcel(words) {
+  const sent = S.attached.splice(0);
+  return { images: sent.filter(each => each.url).map(each => each.url.split(',')[1]), words: words + sent.filter(each => each.text != null).map(each => `${FILE}"${each.name}":\n\`\`\`\n${each.text}\n\`\`\``).join('') };
+}
+document.addEventListener('paste', event => { if (event.target.tagName === 'TEXTAREA' && event.clipboardData.files.length) { event.preventDefault(); attempt(attach(event.clipboardData.files)); } });
+for (const kind of ['dragover', 'dragleave', 'drop']) document.addEventListener(kind, event => {
+  event.preventDefault();
+  const box = main.querySelector('.compose'), ok = box && !box.querySelector('textarea').disabled;
+  box?.classList.toggle('over', kind === 'dragover' && !!ok);
+  if (kind === 'drop' && ok) attempt(attach(event.dataTransfer.files));
+});
+
+// Mentioning a file with @ ------------------------------------------------------------------
+let offer = null;
+const spotOf = area => /(^|\s)@([^\s@]*)$/.exec(area.value.slice(0, area.selectionStart));
+function suggest(area) {
+  const found = spotOf(area), group = S.view === 'run' ? current() : null, where = group ? group.changes === 'open' ? { workspace: group.workspace } : { project: group.project } : { project: S.project };
+  if (!found) return hideMentions();
+  loadFiles(where);
+  const wanted = found[2].toLowerCase(), score = name => { const low = name.toLowerCase(), base = low.slice(low.lastIndexOf('/') + 1); return base.startsWith(wanted) ? 0 : base.includes(wanted) ? 1 : low.includes(wanted) ? 2 : 3; };
+  const names = (S.files[keyFor(where)]?.names ?? []).map(name => [score(name), name]).filter(each => each[0] < 3).sort((a, b) => a[0] - b[0] || a[1].length - b[1].length).slice(0, 8).map(each => each[1]);
+  if (!names.length) return hideMentions();
+  offer = { area: area.id, names, at: 0 };
+  showMentions();
+}
+function showMentions() {
+  const list = $('mentions'), box = $(offer.area).closest('.compose').getBoundingClientRect();
+  list.innerHTML = offer.names.map((name, n) => `<button type="button" role="option" data-mention="${n}" aria-selected="${n === offer.at}">${esc(name)}</button>`).join('');
+  list.hidden = false;
+  Object.assign(list.style, { left: `${box.left}px`, width: `${Math.min(box.width, 560)}px`, ...(box.top > 330 ? { top: '', bottom: `${innerHeight - box.top + 6}px` } : { bottom: '', top: `${box.bottom + 6}px` }) });
+}
+function hideMentions() { offer = null; $('mentions').hidden = true; }
+function mention(n) {
+  const area = $(offer.area), found = spotOf(area), end = area.selectionStart, from = end - found[2].length, name = offer.names[n];
+  area.value = `${area.value.slice(0, from)}${/\s/.test(name) ? `"${name}"` : name} ${area.value.slice(end)}`;
+  S.fields[area.id] = area.value;
+  area.focus();
+  area.selectionStart = area.selectionEnd = from + name.length + (/\s/.test(name) ? 3 : 1);
+  hideMentions();
+}
+function pickMention(event) {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (step) { offer.at = (offer.at + step + offer.names.length) % offer.names.length; showMentions(); }
+  else if (event.key === 'Enter' || event.key === 'Tab') mention(offer.at);
+  else if (event.key === 'Escape') hideMentions();
+  else return false;
+  event.preventDefault();
+  return true;
+}
+
+// Flash the taskbar when something needs you and the window isn't in front.
+function nudge() { if (!document.hasFocus()) window.__TAURI__.window.getCurrentWindow().requestUserAttention(2)?.catch?.(() => {}); }
+
 // Drawing: a moment after something changes, also while the window is hidden, keeping what you were typing and where you had scrolled ----
 let due = false, composing = false, shown = '';
 function draw() { if (!due) { due = true; setTimeout(() => { due = false; composing ? draw() : paint(); }, 16); } }
+const drawn = {};
+function part(name, html) { if (drawn[name] !== html) { drawn[name] = html; $('p-' + name).innerHTML = html; } }
 function paint() {
-  if (!S.ready) { main.className = 'main solo'; main.innerHTML = `<p class="empty">${esc(S.trouble || 'Starting the engine…')}</p>`; return; }
+  if (!S.ready) { main.className = 'main solo'; part('side', ''); part('review', ''); part('mid', `<p class="empty">${esc(S.trouble || 'Starting the engine…')}</p>`); return; }
   const group = S.view === 'run' ? current() : null;
   if (S.view === 'run' && !group) S.view = 'start';
-  const place = `${S.view} ${S.at} ${S.tab}`, same = place === shown, at = document.activeElement, focus = at?.id && main.contains(at) ? { id: at.id, from: at.selectionStart, to: at.selectionEnd } : at?.dataset?.pick ? { pick: at.dataset.pick } : null;
+  const spot = `${S.view} ${S.at} ${S.tab}`, same = spot === shown, at = document.activeElement, focus = at?.id && main.contains(at) ? { id: at.id, from: at.selectionStart, to: at.selectionEnd } : at?.dataset?.pick ? { pick: at.dataset.pick } : null;
   const chat = $('chat'), bottom = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60, tops = ['chat', 'files'].map(id => [id, $(id)?.scrollTop ?? 0]), list = main.querySelector('.list')?.scrollTop ?? 0;
-  main.className = `main ${group ? '' : 'solo'} ${group && S.tab === 'changes' ? 'changes' : ''} ${S.open ? 'open' : ''}`;
-  main.innerHTML = side() + (group ? conversation(group) + changes(group) : `<div class="mid single">${{ start, usage, boxes }[S.view]()}</div>`);
+  main.className = `main ${group ? '' : 'solo'} ${group && S.tab !== 'chat' ? 'changes' : ''} ${S.open ? 'open' : ''}`;
+  part('side', side());
+  part('mid', group ? conversation(group) : `<div class="mid single">${{ start, usage, boxes }[S.view]()}</div>`);
+  part('review', group ? changes(group) : '');
+  seat();
   for (const bar of main.querySelectorAll('[data-width]')) bar.style.width = `${bar.dataset.width}%`;
   main.querySelector('.list').scrollTop = list;
   if (same) for (const [id, top] of tops) if ($(id)) $(id).scrollTop = top;
   if ($('chat') && (!same || bottom)) $('chat').scrollTop = $('chat').scrollHeight;
-  if (same && focus) {
+  if (same && focus && document.activeElement === document.body) {
     const back = focus.id ? $(focus.id) : main.querySelector(`[data-pick="${focus.pick}"]`);
     back?.focus({ preventScroll: true });
     if (focus.from != null && back?.setSelectionRange) back.setSelectionRange(focus.from, focus.to);
   }
-  shown = place;
+  shown = spot;
   $('pause').innerHTML = S.data.paused ? `${icon('play')}<span>Resume</span>` : `${icon('pause')}<span>Pause all</span>`;
   document.querySelector('.paused')?.remove();
   const working = Object.keys(S.live).length, text = S.closing && working ? `${working === 1 ? 'An agent is' : `${working} agents are`} still working. Closing stops ${working === 1 ? 'it' : 'them'}.` : S.data.paused ? 'Everything is paused. Running agents were stopped, and nothing new starts.' : '';
@@ -272,7 +450,9 @@ function toast(text) {
 
 // Doing things ------------------------------------------------------------------
 function go(view, at) {
+  if (at && at !== S.at) S.look = null;
   Object.assign(S, { view, at: at ?? S.at, open: false, tab: 'chat' });
+  if (view === 'start' && S.project) loadFiles({ project: S.project });
   if (view === 'usage' || view === 'start') measure();
   load();
   draw();
@@ -286,11 +466,11 @@ function measure() {
     if (!S.checks[agent]) call('check', { agent }).then(found => { S.checks[agent] = found; draw(); }, () => {});
   }
 }
-async function begin(prompt, agents, project, write, model, into) {
+async function begin(prompt, agents, project, write, model, into, images = []) {
   let first;
   for (const agent of agents) {
-    const { ticket } = await call('start', { agent, prompt, project, write, model: model || null, into: into ?? null });
-    const live = S.live[ticket] = { ticket, agent, prompt, project, into, notices: [], question: null };
+    const { ticket } = await call('start', { agent, prompt, project, write, model: model || null, into: into ?? null, images });
+    const live = S.live[ticket] = { ticket, agent, prompt, project, into, images: images.length, notices: [], question: null };
     first ??= keyOf(live);
   }
   go('run', first);
@@ -300,6 +480,7 @@ function answer(allow, rest = false, note = '') {
   if (!live?.question) return;
   const request = live.question.id;
   live.question = null;
+  live.rest ||= rest;
   delete S.fields.instead;
   attempt(call('answer', { ticket: live.ticket, request, allow, note, rest }));
   draw();
@@ -323,6 +504,7 @@ const CLICKS = {
   yes: () => answer(true), all: () => answer(true, true), deny: () => answer(false), add: () => attempt(add()),
   stop: () => attempt(call('stop', { ticket: current().live.ticket })),
   discard: () => { const { workspace } = current(); attempt(call('reject', { workspace }).then(refresh)); },
+  attach: choose, back: () => { S.look = null; draw(); }, connect: () => attempt(openTerminal()), hangup: () => attempt(call('terminal_close', { terminal: S.term.id })),
   small: () => frame().minimize(), big: () => frame().toggleMaximize(), shut: () => attempt(close()), leave: () => attempt(close()), stay: () => { S.closing = false; draw(); },
 };
 document.addEventListener('click', event => {
@@ -330,7 +512,10 @@ document.addEventListener('click', event => {
   if (!at) return;
   const { run, tab, pick, step, kind, forget } = at.dataset;
   if (run) go('run', run);
-  else if (tab) { S.tab = tab; draw(); }
+  else if (tab) { S.tab = tab; if (tab !== 'chat') S.pane = tab; load(); draw(); }
+  else if (at.dataset.drop) { S.attached.splice(+at.dataset.drop, 1); draw(); }
+  else if (at.dataset.look != null) attempt(look(at.dataset.look));
+  else if (at.dataset.mention != null) mention(+at.dataset.mention);
   else if (pick) { S.pick = S.pick.includes(pick) ? S.pick.filter(each => each !== pick) : [...S.pick, pick]; if (!S.pick.length) S.pick = [pick]; S.model = ''; draw(); }
   else if (step) invoke('open_console', { step, kind, url: kind === 'local' ? $('server').value.trim() : null }).then(() => toast('Finish in the terminal that opened, then come back here.'), toast);
   else if (forget) attempt(call('remove_project', { path: forget }).then(refresh));
@@ -340,23 +525,25 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   const group = current(), text = id => (S.fields[id] ?? '').trim(), done = id => { delete S.fields[id]; if ($(id)) $(id).value = ''; };
   if (event.target.id === 'other' && text('instead')) answer(false, false, text('instead'));
-  if (event.target.id === 'begin' && text('draft')) { const words = text('draft'); done('draft'); attempt(begin(words, S.pick, S.project, S.write, S.pick.length === 1 ? S.model : '')); }
+  if (event.target.id === 'begin' && text('draft')) { const sent = parcel(text('draft')); done('draft'); attempt(begin(sent.words, S.pick, S.project, S.write, S.pick.length === 1 ? S.model : '', undefined, sent.images)); }
   if (event.target.id === 'reply' && text('more')) {
-    const words = text('more'), open = group.changes === 'open';
+    const sent = parcel(text('more')), open = group.changes === 'open';
     done('more');
-    attempt(begin(words, [group.agent], group.project, open || group.runs.at(-1).mode === 'write', '', open ? group.workspace : undefined));
+    attempt(begin(sent.words, [group.agent], group.project, open || group.runs.at(-1).mode === 'write', '', open ? group.workspace : undefined, sent.images));
   }
   if (event.target.id === 'keep') {
     const { snapshot } = S.reviews[group.workspace];
     attempt(call('accept', { workspace: group.workspace, snapshot, message: $('msg').value }).then(refresh, error => { delete S.reviews[group.workspace]; load(); throw error; }));
   }
 });
-document.addEventListener('input', ({ target }) => { if (target.id === 'msg') S.fields['msg' + S.at] = target.value; else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value; });
-document.addEventListener('change', ({ target }) => { if (target.id === 'write') S.write = target.checked; if (target.id === 'project') S.project = target.value; if (target.id === 'model') S.model = target.value; });
+document.addEventListener('input', ({ target }) => { if (target.tagName === 'TEXTAREA') suggest(target); if (target.id === 'filter') { S.fields.filter = target.value; draw(); return; } if (target.id === 'msg') S.fields['msg' + S.at] = target.value; else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value; });
+document.addEventListener('change', ({ target }) => { if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } if (target.id === 'model') S.model = target.value; });
 document.addEventListener('toggle', ({ target }) => { if (target.dataset?.file) target.open ? S.shut.delete(target.dataset.file) : S.shut.add(target.dataset.file); }, true);
 document.addEventListener('compositionstart', () => { composing = true; });
 document.addEventListener('compositionend', () => { composing = false; });
 document.addEventListener('keydown', event => {
+  if (!$('mentions').hidden && pickMention(event)) return;
+  if (event.target.closest?.('.shell')) return;  // the terminal gets its own keys
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.tagName === 'TEXTAREA') { event.preventDefault(); event.target.form.requestSubmit(); }
   if (event.key === 'Escape' && S.open) { S.open = false; draw(); }
   if (event.key.toLowerCase() === 'n' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); go('start'); $('draft')?.focus(); }

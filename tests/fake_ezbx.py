@@ -47,6 +47,22 @@ match args[0]:
         command = args[args.index("--") + 1:]
         if command[0] == "sh":
             raise SystemExit(0)
+        if command[0] == "script":  # a very small shell
+            folder = Path((home / "ezbx.toml").read_text()) / Path(value("--cwd")).relative_to("/workspace")
+            print("ready", flush=True)
+            # Enter arrives as \r, which a real terminal turns into a new line.
+            line = ""
+            while key := os.read(0, 1).decode(errors="replace"):
+                if key not in "\r\n":
+                    line += key
+                    continue
+                if line.strip() == "exit":
+                    break
+                if line.startswith("make "):
+                    (folder / line[5:].strip()).write_text("made here\n")
+                print("did " + line.strip(), flush=True)
+                line = ""
+            raise SystemExit(0)
         where = value("--cwd")
         folder = Path((home / "ezbx.toml").read_text()) / Path(where).relative_to("/workspace")
         fake = [sys.executable, str(Path(__file__).with_name(f"fake_{command[0]}.py")), claude_mode, str(notes.with_name(f"{command[0]}.json")), *command[1:]]

@@ -50,7 +50,7 @@ def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session],
                 over.wait(CHECK_SECONDS)
 
         try:
-            record(Event("prompt", {"text": spec.prompt}))
+            record(Event("prompt", {"text": spec.prompt, **({"images": len(spec.images)} if spec.images else {})}))
             session = open_session(spec)
             watcher = threading.Thread(target=watch, daemon=True)
             watcher.start()

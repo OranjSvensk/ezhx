@@ -16,8 +16,8 @@ use tauri::{AppHandle, Emitter};
 
 /// How long the engine gets to stop its agents and boxes when the window closes.
 const CLOSING: Duration = Duration::from_secs(40);
-/// The longest message the page may send. A prompt fits many times over.
-const LONGEST: usize = 1_000_000;
+/// The longest message the page may send: a prompt with five images of 5 MB fits.
+const LONGEST: usize = 40_000_000;
 
 #[derive(Default)]
 pub struct Engine {

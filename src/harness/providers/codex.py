@@ -126,12 +126,15 @@ class CodexSession:
     def events(self):
         self._talk.hello()
         self._talk.plan()  # checked before the prompt is sent
-        started = self._talk.ask("thread/start", {"cwd": self._spec.seen_as, "sandbox": "danger-full-access", "ephemeral": True, **ASKING,
-                                                  **({"model": self._spec.model} if self._spec.model else {})})
+        settings = {"cwd": self._spec.seen_as, "sandbox": "danger-full-access", **ASKING, **({"model": self._spec.model} if self._spec.model else {})}
+        started = (self._talk.ask("thread/resume", {"threadId": self._spec.conversation, **settings}) if self._spec.conversation
+                   else self._talk.ask("thread/start", settings))
         if any(started.get(name) != wanted for name, wanted in ASKING.items()):
             raise HarnessError(f"{NAME} didn't agree to ask before acting, so it was stopped.")
         self._thread = started["thread"]["id"]
-        turn = self._talk.ask("turn/start", {"threadId": self._thread, "input": [{"type": "text", "text": self._spec.prompt, "text_elements": []}]})
+        yield Event("conversation", {"id": self._thread})
+        pictures = [{"type": "image", "url": f"data:{image.kind};base64,{image.data}"} for image in self._spec.images]
+        turn = self._talk.ask("turn/start", {"threadId": self._thread, "input": [*pictures, {"type": "text", "text": self._spec.prompt, "text_elements": []}]})
         self._turn, tokens = (turn.get("turn") or {}).get("id"), {}
         for found in self._talk.news():
             method, given = found.get("method"), found.get("params") or {}

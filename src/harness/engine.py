@@ -32,7 +32,7 @@ class Engine:
         return PROVIDERS[agent]()
 
     def run(self, agent, prompt, project, approver, *, write=False, model=None, base="HEAD", into=None, no_box=False,
-            show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
+            images=(), show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
         """Run an agent from its prompt to its ending. Returns the run's ID, and its copy's record if there is something to look at."""
         if self.store.paused:
             raise HarnessError("The harness is paused. Resume it first.")
@@ -52,8 +52,21 @@ class Engine:
                 record = self.work.create(project, base, boxed)
                 if record["left_out"]:
                     notice(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
-            spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model)
-            run_id = runner.run(self.store, spec, provider.open, approver, show, began=lambda run_id: began(run_id, record), stop=stop)
+            earlier = record.get("conversations", {}).get(agent)
+            spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, conversation=earlier, images=images)
+            answered = []
+
+            def follow(event):
+                if event.kind == "conversation":
+                    self.work.remember(record["id"], agent, event.data["id"])
+                elif event.kind in ("text", "tool_started"):
+                    answered.append(True)
+                show(event)
+
+            run_id = runner.run(self.store, spec, provider.open, approver, follow, began=lambda run_id: began(run_id, record), stop=stop)
+            if earlier and not answered and self.store.run(run_id)["status"] == "failed":
+                self.work.remember(record["id"], agent, None)
+                notice("The earlier conversation couldn't be carried on. Send your message again to start a new one here.")
         if write or into:
             found = self.work.review(record["id"])
             if found.files or found.ignored or into:
