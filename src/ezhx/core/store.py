@@ -17,7 +17,7 @@ ENDINGS = {"done", "failed", "stopped", "interrupted"}
 
 
 def default_home():
-    return Path(os.environ.get("HARNESS_HOME") or Path.home() / ".oranj-harness")
+    return Path(os.environ.get("EZHX_HOME") or Path.home() / ".ezhx")
 
 
 def now():
@@ -36,7 +36,7 @@ class Store:
 
     @contextmanager
     def _db(self):
-        db = sqlite3.connect(self.home / "harness.sqlite3", timeout=8)
+        db = sqlite3.connect(self.home / "ezhx.sqlite3", timeout=8)
         db.row_factory = sqlite3.Row
         try:
             with db:

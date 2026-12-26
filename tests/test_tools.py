@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from harness import files
-from harness.core.model import HarnessError
-from harness.core.store import Store
-from harness.runtime import ezbx
+from ezhx import files
+from ezhx.core.model import HarnessError
+from ezhx.core.store import Store
+from ezhx.runtime import ezbx
 
 from .test_boxed import FAKE, BoxedTest
 from .test_link import App

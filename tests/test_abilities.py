@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness import skills
-from harness.core.model import HarnessError, RunSpec
-from harness.core.store import Store
+from ezhx import skills
+from ezhx.core.model import HarnessError, RunSpec
+from ezhx.core.store import Store
 
 from .test_tools import InABox
 
@@ -86,10 +86,10 @@ class AbilityTests(InABox):
         self.go(app, "agy", "fine")
         rules = json.loads(self.noted()["laid"][".gemini/config/hooks.json"][0])
         said = {name: json.loads(rule["PreToolUse"][0]["hooks"][0]["command"].removeprefix("echo '").removesuffix("'"))["decision"] for name, rule in rules.items()}
-        self.assertEqual(said, {"harness-web": "deny", "harness-helpers": "deny"})
+        self.assertEqual(said, {"ezhx-web": "deny", "ezhx-helpers": "deny"})
         self.go(app, "agy", "fine", ["search", "helpers"])
         rules = json.loads(self.noted()["laid"][".gemini/config/hooks.json"][0])
-        self.assertEqual((list(rules), "force_ask" in json.dumps(rules)), (["harness-web"], True))
+        self.assertEqual((list(rules), "force_ask" in json.dumps(rules)), (["ezhx-web"], True))
 
     def test_antigravity_is_held_to_it_if_its_rules_fail(self):
         app = self.app("agy")

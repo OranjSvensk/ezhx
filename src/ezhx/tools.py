@@ -212,7 +212,7 @@ class Web:
         self._open = urllib.request.build_opener(_Stay).open
 
     def _post(self, message, seconds):
-        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "User-Agent": f"oranj-harness/{__version__}",
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "User-Agent": f"ezhx/{__version__}",
                    **({"Authorization": f"Bearer {self._key}"} if self._key else {}), **({"Mcp-Session-Id": self._session} if self._session else {}),
                    **({"MCP-Protocol-Version": self._version} if self._version else {})}
         try:
@@ -282,7 +282,7 @@ def connect(each):
     """Start one and read what it offers. Returns it and its tools."""
     server = (Web if each["web"] else Program)(each)
     try:
-        server.ask("initialize", {"protocolVersion": VERSIONS[1], "capabilities": {}, "clientInfo": {"name": "oranj-harness", "version": __version__}}, START_SECONDS)
+        server.ask("initialize", {"protocolVersion": VERSIONS[1], "capabilities": {}, "clientInfo": {"name": "ezhx", "version": __version__}}, START_SECONDS)
         server.tell("notifications/initialized")
         found, cursor = [], None
         while len(found) < MOST:

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ryan Ven
 // SPDX-License-Identifier: Apache-2.0
 
-//! The desktop window for oranj-harness.
+//! The desktop window for ezhx.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod console;

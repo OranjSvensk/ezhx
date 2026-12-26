@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness.core.model import HarnessError, RunSpec
-from harness.providers.codex import Codex, limits_of
+from ezhx.core.model import HarnessError, RunSpec
+from ezhx.providers.codex import Codex, limits_of
 
 from .test_boxed import BoxedTest
 
@@ -20,7 +20,7 @@ class CodexTests(BoxedTest):
     def test_from_prompt_to_commit(self):
         code, out = self.codex("edit")
         self.assertEqual(code, 0, out)
-        for part in ("Running in the codex box", "\nEdit hello.py\nadd hello.py\n+def hello():", "Finished.", "harness accept"):
+        for part in ("Running in the codex box", "\nEdit hello.py\nadd hello.py\n+def hello():", "Finished.", "ezhx accept"):
             self.assertIn(part, out)
         self.assertEqual(self.noted()["state"], "stopped")
         got = {each.get("method"): each.get("params") for each in self.noted("codex")["got"]}

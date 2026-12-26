@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness.core.model import HarnessError, RunSpec
-from harness.providers.agy import Agy
+from ezhx.core.model import HarnessError, RunSpec
+from ezhx.providers.agy import Agy
 
 from .test_boxed import BoxedTest
 
@@ -23,7 +23,7 @@ class AgyTests(BoxedTest):
     def test_from_prompt_to_commit(self):
         code, out = self.agy("edit", "--model", "gemini-a-high")
         self.assertEqual(code, 0, out)
-        for part in ("Running in the agy box", "\nEdit hello.py\nhello.py\n", "\n+def hello():", "harness accept"):
+        for part in ("Running in the agy box", "\nEdit hello.py\nhello.py\n", "\n+def hello():", "ezhx accept"):
             self.assertIn(part, out)
         self.assertEqual(self.noted()["state"], "stopped")
         self.assertEqual(self.noted("agy")["answer"], {"outcome": "selected", "optionId": "once"})

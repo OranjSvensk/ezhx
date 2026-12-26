@@ -32,9 +32,9 @@ def rules(abilities=()):
     def rule(tools, decision, reason):
         said = json.dumps({"decision": decision, "reason": reason})
         return {"PreToolUse": [{"matcher": "|".join(tools), "hooks": [{"type": "command", "command": f"echo '{said}'", "timeout": 10}]}]}
-    found = {"harness-web": rule(WEB, "force_ask", "Web access is asked about each time.") if "search" in abilities else rule(WEB, "deny", "Web search is switched off for this run.")}
+    found = {"ezhx-web": rule(WEB, "force_ask", "Web access is asked about each time.") if "search" in abilities else rule(WEB, "deny", "Web search is switched off for this run.")}
     if "helpers" not in abilities:
-        found["harness-helpers"] = rule(HELPERS, "deny", "Helper agents are switched off for this run.")
+        found["ezhx-helpers"] = rule(HELPERS, "deny", "Helper agents are switched off for this run.")
     return {RULES: (json.dumps(found).encode(), False)}
 
 
@@ -61,7 +61,7 @@ class Talk:
         raise HarnessError(f"{NAME} closed before it was ready. {self._process.last_error()}".strip())
 
     def hello(self):
-        return self.ask("initialize", {"protocolVersion": 1, "clientInfo": {"name": "oranj-harness", "title": "Oranj Harness", "version": __version__},
+        return self.ask("initialize", {"protocolVersion": 1, "clientInfo": {"name": "ezhx", "title": "ezhx", "version": __version__},
                                        "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}})
 
     def session(self, folder, conversation=None, tools=False):
@@ -115,7 +115,7 @@ class Agy:
         return nullcontext()
 
     def open(self, spec: RunSpec):
-        raise HarnessError("Antigravity runs only in its box. Set it up with: harness box agy")
+        raise HarnessError("Antigravity runs only in its box. Set it up with: ezhx box agy")
 
     def check(self):
         """Its version, plan and models. No model is asked anything."""

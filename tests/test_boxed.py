@@ -11,10 +11,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from harness import cli
-from harness.core.model import HarnessError
-from harness.core.store import Store
-from harness.runtime import ezbx
+from ezhx import cli
+from ezhx.core.model import HarnessError
+from ezhx.core.store import Store
+from ezhx.runtime import ezbx
 
 from .test_claude import gone
 
@@ -35,7 +35,7 @@ class BoxedTest(unittest.TestCase):
     def harness(self, *args, mode="edit", reply="y"):
         out = io.StringIO()
         fake = [sys.executable, str(FAKE), str(self.top / "ezbx.json"), mode]
-        with (patch.dict(os.environ, HARNESS_HOME=str(self.home), GITHUB_TOKEN="fake"), patch.object(ezbx, "program", lambda: fake),
+        with (patch.dict(os.environ, EZHX_HOME=str(self.home), GITHUB_TOKEN="fake"), patch.object(ezbx, "program", lambda: fake),
               patch.object(cli, "program", lambda: fake), patch("builtins.input", side_effect=[reply]),
               contextlib.redirect_stdout(out), contextlib.redirect_stderr(out)):
             code = cli.main([str(a) for a in args])
@@ -77,7 +77,7 @@ class BoxedRunTests(BoxedTest):
         seen = Path(self.calls("create")[0][self.calls("create")[0].index("--workspace") + 1])
         record = self.open_copies()[0]
         self.assertEqual(Path(record["tree"]).parent, seen)
-        for private in (self.home / "workspaces", self.home / "runs", self.home / "harness.sqlite3", self.home / "ezbx", Path(record["git_dir"])):
+        for private in (self.home / "workspaces", self.home / "runs", self.home / "ezhx.sqlite3", self.home / "ezbx", Path(record["git_dir"])):
             self.assertTrue(private.exists(), private)
             self.assertFalse(private.is_relative_to(seen), private)
 
@@ -122,7 +122,7 @@ class BoxSafetyTests(BoxedTest):
         self.assertEqual(self.open_copies(), [])
 
     def test_problems_before_a_run_starts(self):
-        self.assertIn("harness box local", self.go(kind="local")[1])
+        self.assertIn("ezhx box local", self.go(kind="local")[1])
         self.assertIn("account-login", self.harness("box", "claude", mode="old-ezbx")[1])
         self.assertEqual(self.harness("box", "claude", mode="no-build")[0], 1)
         self.assertFalse((self.home / "ezbx" / "claude" / "ezbx.toml").exists())
@@ -177,15 +177,15 @@ class BoxSafetyTests(BoxedTest):
             self.assertIn("still working in that box", self.go()[1])
 
     def test_ezbx_must_be_a_real_path(self):
-        with patch.dict(os.environ, HARNESS_EZBX="ezbx"), self.assertRaises(HarnessError):
+        with patch.dict(os.environ, EZHX_EZBX="ezbx"), self.assertRaises(HarnessError):
             ezbx.program()
 
     def test_the_harness_uses_its_own_ezbx_first(self):
         own = self.home / "bin" / ("ezbx.exe" if os.name == "nt" else "ezbx")
         own.parent.mkdir(parents=True)
         own.write_text("")
-        with patch.dict(os.environ, HARNESS_HOME=str(self.home)):
-            os.environ.pop("HARNESS_EZBX", None)
+        with patch.dict(os.environ, EZHX_HOME=str(self.home)):
+            os.environ.pop("EZHX_EZBX", None)
             self.assertEqual(ezbx.program(), [str(own)])
 
 

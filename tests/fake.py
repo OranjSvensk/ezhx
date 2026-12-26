@@ -1,7 +1,7 @@
 """A pretend agent. It needs no sign-in and sends nothing to a model."""
 import queue
 
-from harness.core.model import Decision, Event
+from ezhx.core.model import Decision, Event
 
 
 class FakeSession:

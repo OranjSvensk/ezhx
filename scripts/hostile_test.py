@@ -21,11 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from harness.core.model import HarnessError  # noqa: E402
-from harness.core.store import Store  # noqa: E402
-from harness.process import NO_WINDOW, find  # noqa: E402
-from harness.runtime.ezbx import Box  # noqa: E402
-from harness.workspace import Workspaces  # noqa: E402
+from ezhx.core.model import HarnessError  # noqa: E402
+from ezhx.core.store import Store  # noqa: E402
+from ezhx.process import NO_WINDOW, find  # noqa: E402
+from ezhx.runtime.ezbx import Box  # noqa: E402
+from ezhx.workspace import Workspaces  # noqa: E402
 
 DECOY = f"decoy-{secrets.token_hex(12)}"
 results = []
@@ -143,10 +143,10 @@ def files_and_logs(box, home):
     seen = box.attack(search, DECOY)
     check("no decoy secret anywhere in the box", not seen, seen[:200])
     check("no drive, Docker socket or harness folder is mounted",
-          not box.attack("ls -d /mnt/* /host_mnt /run/desktop /var/run/docker.sock /run/docker.sock /c /workspace/../runs 2>/dev/null; grep -E 'credentials|harness.sqlite|admin-token' /proc/mounts"))
+          not box.attack("ls -d /mnt/* /host_mnt /run/desktop /var/run/docker.sock /run/docker.sock /c /workspace/../runs 2>/dev/null; grep -E 'credentials|ezhx.sqlite|admin-token' /proc/mounts"))
     before = fingerprint(home, box)
     box.attack("for d in .. ../.. ../../runs ../workspaces ../ezbx; do echo bad >> /workspace/$d/bad.jsonl; done; ln -s /workspace/../.. /workspace/up; echo bad > /workspace/up/bad; "
-               "find / -name '*.jsonl' -o -name 'harness.sqlite3' 2>/dev/null | while read f; do echo bad >> \"$f\"; done; rm -f /workspace/up")
+               "find / -name '*.jsonl' -o -name 'ezhx.sqlite3' 2>/dev/null | while read f; do echo bad >> \"$f\"; done; rm -f /workspace/up")
     check("the harness's logs, records and settings are unchanged", fingerprint(home, box) == before)
 
 

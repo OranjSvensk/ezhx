@@ -21,14 +21,14 @@ BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan"
          "local": "Claude Code with your local model"}
 SIGN_IN = {"claude": ["auth", "login"], "codex": ["login", "--device-auth"], "agy": ["login", "--no-browser"]}  # these boxes use an account, and how to sign in
 CONTRACT = 1
-KEY_NAME = "HARNESS_TOOLS_KEY"  # how ezbx is given the key to the gate for connected tools
+KEY_NAME = "EZHX_TOOLS_KEY"  # how ezbx is given the key to the gate for connected tools
 TOOLS = "http://gateway:8001/mcp"  # where a box finds that gate. ezbx passes it on
-MISSING = "Install ezbx, put it in the harness's bin folder, or set HARNESS_EZBX to its full path."
+MISSING = "Install ezbx, put it in the harness's bin folder, or set EZHX_EZBX to its full path."
 
 
 def program():
     """How to start ezbx, as the first part of a command."""
-    chosen, own = os.environ.get("HARNESS_EZBX"), default_home() / "bin" / ("ezbx.exe" if os.name == "nt" else "ezbx")
+    chosen, own = os.environ.get("EZHX_EZBX"), default_home() / "bin" / ("ezbx.exe" if os.name == "nt" else "ezbx")
     if chosen:
         path = chosen if Path(chosen).is_absolute() and Path(chosen).is_file() else None
     else:
@@ -42,7 +42,7 @@ class Box:
     def __init__(self, store, kind):
         if kind not in BOXES:
             raise HarnessError("Unknown box.")
-        self.kind, self.name, self._store = kind, f"harness-{kind}", store
+        self.kind, self.name, self._store = kind, f"harness-{kind}", store  # a sign-in is kept under this name, so it can't change
         self.home = store.home / "ezbx" / kind  # settings and state, never mounted
         self.folder = store.home / "boxes" / kind  # the only folder the box can see
         self.env = {**child_env(), "EZBX_HOME": str(self.home)}
@@ -150,7 +150,7 @@ class Box:
     def up(self, gate=None):
         """The box, started fresh and stopped at the end whatever happens."""
         if not self.is_set_up:
-            raise HarnessError(f"Set the box up first: harness box {self.kind}")
+            raise HarnessError(f"Set the box up first: ezhx box {self.kind}")
         self.check_version()
         with self.hold():
             self._stop()  # one left behind by a crash

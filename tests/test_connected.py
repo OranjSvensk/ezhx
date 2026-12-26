@@ -9,10 +9,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from harness import tools
-from harness.core.model import Decision, Event, HarnessError
-from harness.core.store import Store
-from harness.runtime.ezbx import Box
+from ezhx import tools
+from ezhx.core.model import Decision, Event, HarnessError
+from ezhx.core.store import Store
+from ezhx.runtime.ezbx import Box
 
 from .test_tools import InABox
 
@@ -226,7 +226,7 @@ class ConnectedTests(InABox):
         self.assertEqual((len(self.seen()["calls"]), len([each for each in seen if each.kind == "approval_answered"])), (2, 2))
 
     def test_a_yes_to_everything_else_doesnt_cover_it(self):
-        from harness.link import Asker
+        from ezhx.link import Asker
         asker, edit, tool = Asker(), Event("approval_needed", {"id": "a"}), Event("approval_needed", {"id": "b", "each": "x/y"})
         for event, waits in ((edit, True), (edit, False), (tool, True), (tool, False), (Event("approval_needed", {"id": "c", "each": "x/z"}), True)):
             out = queue.Queue()

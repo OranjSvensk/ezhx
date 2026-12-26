@@ -140,7 +140,7 @@ class Workspaces:
         tree = self.inside(record, "write-tree")
         if tree != self.inside(record, "rev-parse", f"{record['snapshot']}^{{tree}}"):
             commit = self.inside(record, "commit-tree", tree, "-p", record["base"], "-m", "Unfinished work")
-            self.inside(record, "update-ref", f"refs/harness/{workspace_id}", commit)
+            self.inside(record, "update-ref", f"refs/ezhx/{workspace_id}", commit)
             self._save(record, snapshot=commit)
         # Attributes come from the starting commit, so the agent can't mark its changes as binary to hide them.
         between = [f"--attr-source={record['base']}", *DIFF]
@@ -170,7 +170,7 @@ class Workspaces:
             raise HarnessError("These need fixing first: " + "; ".join(found.problems))
         if not message.strip() or secrets_in(message):
             raise HarnessError("Write a commit message with no secrets in it.")
-        branch = branch or f"harness/{workspace_id}"
+        branch = branch or f"ezhx/{workspace_id}"
         git("check-ref-format", "--branch", branch)
         commit = self.inside(record, "commit-tree", f"{snapshot}^{{tree}}", "-p", record["base"], "-m", message.strip())
         self.inside(record, "update-ref", f"refs/heads/{branch}", commit, "0" * len(commit))  # only if it doesn't exist yet
@@ -248,7 +248,7 @@ class Workspaces:
                 shutil.rmtree(raw(tree), onexc=unlock)
             if Path(record["git_dir"]).exists():
                 git("-C", record["repo"], "worktree", "remove", "--force", "--force", record["tree"])
-            git("-C", record["repo"], "update-ref", "-d", f"refs/harness/{record['id']}")
+            git("-C", record["repo"], "update-ref", "-d", f"refs/ezhx/{record['id']}")
         except (OSError, HarnessError):
             return self._save(record, cleaned=False)
         return self._save(record, cleaned=True)

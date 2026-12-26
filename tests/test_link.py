@@ -8,10 +8,10 @@ import time
 import unittest
 from unittest.mock import patch
 
-from harness import engine
-from harness.core.store import Store
-from harness.link import Link
-from harness.providers.claude import Claude
+from ezhx import engine
+from ezhx.core.store import Store
+from ezhx.link import Link
+from ezhx.providers.claude import Claude
 
 from .test_claude import FAKE, ClaudeTest, gone
 
@@ -195,7 +195,7 @@ class ProcessTests(unittest.TestCase):
     def test_the_real_command_speaks_only_json_and_ends_with_its_pipe(self):
         import tempfile
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
-            process = subprocess.Popen([sys.executable, "-m", "harness", "connect"], env={**os.environ, "HARNESS_HOME": home}, text=True, encoding="utf-8",
+            process = subprocess.Popen([sys.executable, "-m", "ezhx", "connect"], env={**os.environ, "EZHX_HOME": home}, text=True, encoding="utf-8",
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             out, errors = process.communicate('{"id": 1, "method": "hello"}\n{"id": 2, "method": "state"}\n', timeout=20)
             self.assertEqual((process.returncode, errors), (0, ""))

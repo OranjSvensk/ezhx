@@ -1,6 +1,6 @@
-# oranj-harness
+# ezhx
 
-One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
+My harness for AI coding agents, and the companion to [ezbx](https://github.com/OranjSvensk/ezbx). One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
 > This is v0.1, and I've only tried it on small edits. It's a desktop app for Windows, and the same things work from the terminal. Claude Code runs with or without a box. Codex, Antigravity and local models run in a box.
@@ -37,45 +37,45 @@ One local place to run the AI coding agents I already pay for, plus models on my
 You need Python 3.12 or later, Git 2.41 or later, and Claude Code signed in with a Claude plan.
 
 ```sh
-git clone https://github.com/OranjSvensk/oranj-harness
-cd oranj-harness
+git clone https://github.com/OranjSvensk/ezhx
+cd ezhx
 pip install .
-harness doctor
-harness run claude "Add a hello function" --write
+ezhx doctor
+ezhx run claude "Add a hello function" --write
 ```
 
 The last command makes a copy of the project you're in, asks before each edit and ends by showing the whole diff.
 
 | To do this | Use |
 |---|---|
-| Check what's installed and signed in | `harness doctor` |
-| Ask a question about a project | `harness run claude "..."` |
-| Have changes made | `harness run claude "..." --write` |
+| Check what's installed and signed in | `ezhx doctor` |
+| Ask a question about a project | `ezhx run claude "..."` |
+| Have changes made | `ezhx run claude "..." --write` |
 | Let it search the web, or use helper agents | add `--search` or `--helpers` |
 | Leave skills or connected tools out | add `--no-skills` or `--no-tools` |
-| Send it back with a note | `harness run claude "..." --write --in ID` |
-| See past runs, or the changes again | `harness runs`, `harness diff` |
-| Keep or discard the changes | `harness accept -m "..."`, `harness reject` |
-| See how much of the plan is used | `harness usage` |
-| Stop everything, or allow it again | `harness pause`, `harness resume` |
+| Send it back with a note | `ezhx run claude "..." --write --in ID` |
+| See past runs, or the changes again | `ezhx runs`, `ezhx diff` |
+| Keep or discard the changes | `ezhx accept -m "..."`, `ezhx reject` |
+| See how much of the plan is used | `ezhx usage` |
+| Stop everything, or allow it again | `ezhx pause`, `ezhx resume` |
 
 ### In a box
 
-You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.0.0 or later. Antigravity's box needs a change that isn't in an ezbx release yet. After an ezbx update, a box may have to be set up again, and its sign-in is kept. The harness looks in `.oranj-harness/bin` first, then on your `PATH`. Set `HARNESS_EZBX` to use another one.
+You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.0.0 or later. Antigravity's box needs a change that isn't in an ezbx release yet. After an ezbx update, a box may have to be set up again, and its sign-in is kept. The harness looks in `.ezhx/bin` first, then on your `PATH`. Set `EZHX_EZBX` to use another one.
 
 | To do this | Use |
 |---|---|
-| Set up a box for Claude, then sign in inside it | `harness box claude`, `harness sign-in` |
-| Set up a box for Codex, then sign in inside it | `harness box codex`, `harness sign-in codex` |
-| Set up a box for Antigravity, then sign in inside it | `harness box agy`, `harness sign-in agy` |
-| Set up a box for a model on this computer | `harness box local --url http://127.0.0.1:8080` |
-| Use Codex or Antigravity | `harness run codex "..." --write`, `harness run agy "..." --write` |
-| Use the local model | `harness run local "..." --write` |
-| Run Claude outside its box | `harness run claude "..." --no-box` |
+| Set up a box for Claude, then sign in inside it | `ezhx box claude`, `ezhx sign-in` |
+| Set up a box for Codex, then sign in inside it | `ezhx box codex`, `ezhx sign-in codex` |
+| Set up a box for Antigravity, then sign in inside it | `ezhx box agy`, `ezhx sign-in agy` |
+| Set up a box for a model on this computer | `ezhx box local --url http://127.0.0.1:8080` |
+| Use Codex or Antigravity | `ezhx run codex "..." --write`, `ezhx run agy "..." --write` |
+| Use the local model | `ezhx run local "..." --write` |
+| Run Claude outside its box | `ezhx run claude "..." --no-box` |
 
-Once Claude's box is set up, `harness run claude` always uses it. If the box can't start, the run doesn't happen. The local box has no internet access, and the others reach only the sites they need.
+Once Claude's box is set up, `ezhx run claude` always uses it. If the box can't start, the run doesn't happen. The local box has no internet access, and the others reach only the sites they need.
 
-Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOME` to move them.
+Runs and logs are kept in `.ezhx` in your home folder. Set `EZHX_HOME` to move them.
 
 ### The desktop app
 
@@ -89,14 +89,14 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 - **Type `@`** in a message to pick a file from the project.
 - **Carry on** by writing under a run. The agent remembers what was said.
 
-To install it on Windows, you need Python 3.12 or later and Git 2.41 or later. From a [release](https://github.com/OranjSvensk/oranj-harness/releases), download `Oranj-Harness.exe` and the `.whl` file. The app is the window, and the `.whl` is the engine. This puts the engine where the app looks for it:
+To install it on Windows, you need Python 3.12 or later and Git 2.41 or later. From a [release](https://github.com/OranjSvensk/ezhx/releases), download `ezhx-app.exe` and the `.whl` file. The app is the window, and the `.whl` is the engine. This puts the engine where the app looks for it:
 
 ```powershell
-py -m venv "$HOME\.oranj-harness\app"
-& "$HOME\.oranj-harness\app\Scripts\python.exe" -m pip install (Get-Item .\oranj_harness-*.whl).FullName
+py -m venv "$HOME\.ezhx\app"
+& "$HOME\.ezhx\app\Scripts\python.exe" -m pip install (Get-Item .\ezhx-*.whl).FullName
 ```
 
-Then open `Oranj-Harness.exe`. It isn't signed, so Windows may warn you the first time. `SHA256SUMS.txt` in the release lets you check that a download arrived intact.
+Then open `ezhx-app.exe`. It isn't signed, so Windows may warn you the first time. `SHA256SUMS.txt` in the release lets you check that a download arrived intact.
 
 To build the app yourself, you need Rust. Install the engine the same way with `.` in place of the `.whl`, then:
 
@@ -105,7 +105,7 @@ cd app
 cargo run --release
 ```
 
-Set `HARNESS_ENGINE` to the full path of another `harness` command to use that engine instead.
+Set `EZHX_ENGINE` to the full path of another `ezhx` command to use that engine instead.
 
 The page inside the window can't open files, run programs or reach the internet. It only sends messages to the engine, which checks them.
 

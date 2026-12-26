@@ -26,7 +26,7 @@ def pick(work, wanted):
     found = [r for r in work.all() if r["state"] == "open" and r["id"].endswith(wanted or "")]
     if len(found) != 1:
         raise HarnessError("Nothing is waiting for you." if not found and not wanted else "No open workspace has that ID." if not found
-                           else "More than one is open. Add an ID from: harness runs")
+                           else "More than one is open. Add an ID from: ezhx runs")
     return found[0]["id"]
 
 
@@ -39,12 +39,12 @@ def show_changes(work, workspace_id):
         print(f"\nBlocked: {plain(problem)}")
     work.mark_seen(workspace_id, found.snapshot)
     if found.files and not found.problems:
-        print(f'\nKeep it:    harness accept {short} -m "What changed"')
-    print(f"Discard it: harness reject {short}")
+        print(f'\nKeep it:    ezhx accept {short} -m "What changed"')
+    print(f"Discard it: ezhx reject {short}")
 
 
 def doctor(args, store, work):
-    print(f"harness {__version__}, files in {store.home}")
+    print(f"ezhx {__version__}, files in {store.home}")
     try:
         print(f"Git: {check_git()}")
         good = True
@@ -52,7 +52,7 @@ def doctor(args, store, work):
         print(plain(error))
         good = False
     if store.paused:
-        print("Paused. Nothing will start until: harness resume")
+        print("Paused. Nothing will start until: ezhx resume")
     for name, provider in PROVIDERS.items():
         try:
             found = provider().check()
@@ -110,7 +110,7 @@ def box(args, store, work):
     chosen.set_up(args.url, args.tools)
     print(f"The {args.kind} box is ready.")
     if args.kind in SIGN_IN:
-        print(f"Sign in inside it once: harness sign-in {args.kind}")
+        print(f"Sign in inside it once: ezhx sign-in {args.kind}")
 
 
 def sign_in(args, store, work):
@@ -143,7 +143,7 @@ def diff(args, store, work):
 def accept(args, store, work):
     record = work.get(pick(work, args.id))
     if not record.get("seen"):
-        raise HarnessError(f"Look at the changes first: harness diff {record['id'][-8:]}")
+        raise HarnessError(f"Look at the changes first: ezhx diff {record['id'][-8:]}")
     done = work.accept(record["id"], record["seen"], args.message, args.branch)
     print(f"Added {done['commit'][:12]} on the new branch {done['branch']}. Nothing was merged or pushed.")
 
@@ -164,7 +164,7 @@ def resume(args, store, work):
 
 
 def parser():
-    top = argparse.ArgumentParser(prog="harness", description="Run coding agents on your own plans, and keep only the changes you approve.")
+    top = argparse.ArgumentParser(prog="ezhx", description="Run coding agents on your own plans, and keep only the changes you approve.")
     top.add_argument("--version", action="version", version=__version__)
     commands = top.add_subparsers(dest="command", required=True)
 
@@ -179,7 +179,7 @@ def parser():
     p.add_argument("--no-box", action="store_true", help="run Claude outside its box, with file tools only")
     p.add_argument("prompt")
     p.add_argument("--write", action="store_true", help="let it suggest edits. Without this it can only read")
-    p.add_argument("--model", help="a model from harness doctor")
+    p.add_argument("--model", help="a model from ezhx doctor")
     where = p.add_mutually_exclusive_group()
     where.add_argument("--repo", default=".", help="the project (default: this folder)")
     where.add_argument("--in", dest="into", metavar="ID", help="carry on in a copy that is waiting for you")
@@ -192,7 +192,7 @@ def parser():
     for action, text in ((diff, "Show what an agent changed"), (accept, "Keep the changes you looked at, as one commit on a new branch"),
                          (reject, "Throw an agent's changes away")):
         p = add(action, text)
-        p.add_argument("id", nargs="?", help="from harness runs. Not needed when only one is waiting")
+        p.add_argument("id", nargs="?", help="from ezhx runs. Not needed when only one is waiting")
         if action is accept:
             p.add_argument("-m", "--message", required=True)
             p.add_argument("--branch")

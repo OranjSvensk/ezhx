@@ -60,7 +60,7 @@ class Talk:
         raise HarnessError(f"{NAME} closed before it was ready. {self._process.last_error()}".strip())
 
     def hello(self):
-        found = self.ask("initialize", {"clientInfo": {"name": "oranj-harness", "title": "Oranj Harness", "version": __version__},
+        found = self.ask("initialize", {"clientInfo": {"name": "ezhx", "title": "ezhx", "version": __version__},
                                         "capabilities": {"experimentalApi": False, "requestAttestation": False}})
         self.send(method="initialized")
         return found
@@ -105,7 +105,7 @@ class Codex:
         return nullcontext()
 
     def open(self, spec: RunSpec):
-        raise HarnessError("Codex runs only in its box. Set it up with: harness box codex")
+        raise HarnessError("Codex runs only in its box. Set it up with: ezhx box codex")
 
     def check(self):
         """Its version, plan and models. No model is asked anything."""

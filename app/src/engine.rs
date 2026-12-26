@@ -25,16 +25,16 @@ pub struct Engine {
     child: Mutex<Option<Child>>,
 }
 
-/// The installed harness command: HARNESS_ENGINE, or the one in the harness's own folder.
+/// The installed harness command: EZHX_ENGINE, or the one in the harness's own folder.
 pub fn program() -> Result<PathBuf, String> {
-    let path = match env::var_os("HARNESS_ENGINE") {
+    let path = match env::var_os("EZHX_ENGINE") {
         Some(chosen) => PathBuf::from(chosen),
         None => {
-            let home = env::var_os("HARNESS_HOME")
+            let home = env::var_os("EZHX_HOME")
                 .map(PathBuf::from)
-                .or_else(|| env::home_dir().map(|home| home.join(".oranj-harness")))
+                .or_else(|| env::home_dir().map(|home| home.join(".ezhx")))
                 .ok_or("Your home folder couldn't be found.")?;
-            home.join("app").join(if cfg!(windows) { "Scripts/harness.exe" } else { "bin/harness" })
+            home.join("app").join(if cfg!(windows) { "Scripts/ezhx.exe" } else { "bin/ezhx" })
         }
     };
     if path.is_absolute() && path.is_file() {

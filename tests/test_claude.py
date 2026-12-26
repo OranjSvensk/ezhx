@@ -11,13 +11,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from harness import cli
-from harness.core import runner
-from harness.core.model import Decision, Event, HarnessError, RunSpec
-from harness.core.store import Store
-from harness.process import child_env, find
-from harness.providers.claude import Claude, ClaudeSession
-from harness.terminal import TerminalApprover, plain, proposed
+from ezhx import cli
+from ezhx.core import runner
+from ezhx.core.model import Decision, Event, HarnessError, RunSpec
+from ezhx.core.store import Store
+from ezhx.process import child_env, find
+from ezhx.providers.claude import Claude, ClaudeSession
+from ezhx.terminal import TerminalApprover, plain, proposed
 
 from .fake import FakeApprover
 
@@ -173,7 +173,7 @@ class CommandTests(ClaudeTest):
 
     def harness(self, *args, mode="edit", reply="y"):
         out = io.StringIO()
-        with (patch.dict(os.environ, HARNESS_HOME=str(self.top / "home")), patch.dict(cli.PROVIDERS, {"claude": lambda: self.claude(mode)}, clear=True),
+        with (patch.dict(os.environ, EZHX_HOME=str(self.top / "home")), patch.dict(cli.PROVIDERS, {"claude": lambda: self.claude(mode)}, clear=True),
               patch("builtins.input", side_effect=[reply] if isinstance(reply, str) else reply),
               contextlib.redirect_stdout(out), contextlib.redirect_stderr(out)):
             code = cli.main([str(a) for a in args])
@@ -185,7 +185,7 @@ class CommandTests(ClaudeTest):
     def test_from_prompt_to_commit(self):
         code, out = self.start()
         self.assertEqual(code, 0, out)
-        for part in ("I'll add it.", "Run done.", "+def hello():", "harness accept"):
+        for part in ("I'll add it.", "Run done.", "+def hello():", "ezhx accept"):
             self.assertIn(part, out)
         self.assertNotIn("\x1b", out)
         self.assertIn("\nWrite hello.py\n", out)  # the short path, not the full one

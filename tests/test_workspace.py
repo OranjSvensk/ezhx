@@ -6,12 +6,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from harness import workspace
-from harness.core import runner
-from harness.core.model import Event, HarnessError, RunSpec
-from harness.core.safety import private_path, redact, secrets_in
-from harness.core.store import Store
-from harness.workspace import LINK_FROM_LINUX, Workspaces, raw
+from ezhx import workspace
+from ezhx.core import runner
+from ezhx.core.model import Event, HarnessError, RunSpec
+from ezhx.core.safety import private_path, redact, secrets_in
+from ezhx.core.store import Store
+from ezhx.workspace import LINK_FROM_LINUX, Workspaces, raw
 
 from .fake import DONE, FakeApprover, FakeSession
 
@@ -131,7 +131,7 @@ class WorkspaceTest(unittest.TestCase):
         self.work.reject(self.id)
 
     def test_a_folder_still_in_use_is_removed_later(self):
-        with patch("harness.workspace.shutil.rmtree", side_effect=PermissionError):
+        with patch("ezhx.workspace.shutil.rmtree", side_effect=PermissionError):
             self.assertFalse(self.work.reject(self.id)["cleaned"])
         self.assertEqual([r["cleaned"] for r in self.work.tidy()], [True])
         self.assertEqual(self.state(), self.before)
@@ -151,7 +151,7 @@ class WorkspaceTest(unittest.TestCase):
     def test_a_linux_link_is_named_unless_git_ignores_it(self):
         (self.tree / "build").mkdir()
         (self.tree / "build" / "link").write_text("x")
-        with patch("harness.workspace.os.lstat", return_value=SimpleNamespace(st_reparse_tag=LINK_FROM_LINUX)):
+        with patch("ezhx.workspace.os.lstat", return_value=SimpleNamespace(st_reparse_tag=LINK_FROM_LINUX)):
             self.assertEqual(self.work.review(self.id).ignored, ["build/"])
             (self.tree / "link").write_text("x")
             with self.assertRaisesRegex(HarnessError, "link is a link made in Linux"):

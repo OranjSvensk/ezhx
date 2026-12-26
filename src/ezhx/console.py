@@ -22,7 +22,7 @@ class Console:
     def __init__(self, box, workspace_id, columns, rows, said, ended):
         self.id, self.box, self.workspace, self._said, self._ended = secrets.token_hex(6), box, workspace_id, said, ended
         self._columns, self._rows = self._size(columns, rows)
-        self._note, self._process, self._stop, self._ready = f"/tmp/harness-{self.id}", None, threading.Event(), threading.Event()
+        self._note, self._process, self._stop, self._ready = f"/tmp/ezhx-{self.id}", None, threading.Event(), threading.Event()
         self.thread, self.holds = None, False
 
     @staticmethod

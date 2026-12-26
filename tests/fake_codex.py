@@ -50,7 +50,7 @@ while True:
     method = asked.get("method")
     if method == "initialize":
         say(method="remoteControl/status/changed", params={})  # news can arrive before an answer
-        say(id=asked["id"], result={"userAgent": "oranj-harness/0.172.0 (Linux)"})
+        say(id=asked["id"], result={"userAgent": "ezhx/0.172.0 (Linux)"})
     elif method == "account/read":
         account = {"type": "apiKey"} if mode == "api-key" else {"type": "chatgpt", "email": None, "planType": "plus"}
         say(id=asked["id"], result={"account": account, "requiresOpenaiAuth": True})

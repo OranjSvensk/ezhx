@@ -1,7 +1,7 @@
 [package]
-name = "oranj-harness-app"
+name = "ezhx-app"
 version = "0.1.0"
-description = "The desktop window for oranj-harness."
+description = "The desktop window for ezhx."
 authors = ["Ryan Ven"]
 license = "Apache-2.0"
 edition = "2024"

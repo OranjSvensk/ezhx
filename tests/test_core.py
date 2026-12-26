@@ -6,10 +6,10 @@ import threading
 import unittest
 from pathlib import Path
 
-import harness.core
-from harness.core import runner
-from harness.core.model import Decision, Event, HarnessError, RunSpec
-from harness.core.store import Store
+import ezhx.core
+from ezhx.core import runner
+from ezhx.core.model import Decision, Event, HarnessError, RunSpec
+from ezhx.core.store import Store
 
 from .fake import ASK, DONE, FakeApprover, FakeSession
 
@@ -125,7 +125,7 @@ class PauseTests(CoreTest):
 
 
 class StoreTests(CoreTest):
-    CRASH = ("import os, sys; from pathlib import Path; from harness.core.model import *; from harness.core.store import Store\n"
+    CRASH = ("import os, sys; from pathlib import Path; from ezhx.core.model import *; from ezhx.core.store import Store\n"
              "store = Store(sys.argv[1])\n"
              "with store.running(RunSpec('fake', 'x', Path('.'))) as run_id:\n"
              "    store.log(run_id, Event('text', {'text': 'kept'})); print(run_id, flush=True); sys.stdin.readline(); os._exit(1)")
@@ -166,7 +166,7 @@ class StoreTests(CoreTest):
 class BoundaryTests(unittest.TestCase):
     def test_core_only_uses_the_standard_library_and_itself(self):
         windows_only = {"ctypes", "msvcrt", "winreg", "_winapi", "winsound"}
-        for path in Path(harness.core.__file__).parent.glob("*.py"):
+        for path in Path(ezhx.core.__file__).parent.glob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 names = [a.name for a in node.names] if isinstance(node, ast.Import) else []
                 if isinstance(node, ast.ImportFrom):
