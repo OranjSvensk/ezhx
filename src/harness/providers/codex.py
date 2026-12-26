@@ -1,0 +1,224 @@
+"""Codex, run as its own unmodified program with the ChatGPT plan it is signed in to.
+
+It works only in a box. Its own sandbox needs powers a box takes away, so that is
+switched off and the box is the boundary. It still asks before edits and commands.
+"""
+
+import json
+import posixpath
+import re
+import tempfile
+from contextlib import nullcontext
+from datetime import datetime, timezone
+from pathlib import PurePosixPath
+
+from .. import __version__
+from ..core.model import Event, HarnessError, RunSpec
+from ..process import Process, find
+from .claude import ANSWER_SECONDS, KEPT, check_model, messages
+
+NAME, TESTED = "Codex", (0, 172, 0)
+COMMAND, EDIT = "item/commandExecution/requestApproval", "item/fileChange/requestApproval"
+ASKING = {"approvalPolicy": "untrusted", "approvalsReviewer": "user"}  # ask before anything it doesn't know to be harmless
+PAID = "Your plan's limit ran out and paid credits began, so the run was stopped."
+
+
+class Talk:
+    """Requests and replies with Codex's app server."""
+
+    def __init__(self, process):
+        self._process, self._last, self.waiting = process, 0, []
+
+    def send(self, **message):
+        self._process.send(json.dumps(message))
+
+    def ask(self, method, params=None):
+        self._last += 1
+        self.send(id=self._last, method=method, params=params)
+        for found in messages(self._process, ANSWER_SECONDS):
+            if found.get("id") == self._last and "method" not in found:
+                if "error" in found:
+                    raise HarnessError(f"{NAME}: {str(found['error'].get('message'))[:300]}")
+                return found.get("result") or {}
+            self.waiting.append(found)  # news that arrived first, kept in order
+        raise HarnessError(f"{NAME} closed before it was ready. {self._process.last_error()}".strip())
+
+    def hello(self):
+        found = self.ask("initialize", {"clientInfo": {"name": "oranj-harness", "title": "Oranj Harness", "version": __version__},
+                                        "capabilities": {"experimentalApi": False, "requestAttestation": False}})
+        self.send(method="initialized")
+        return found
+
+    def plan(self):
+        """The plan it is signed in with. Refuses anything that could be billed by use."""
+        account = self.ask("account/read", {}).get("account") or {}
+        if account.get("type") != "chatgpt" or not account.get("planType"):
+            raise HarnessError(f"{NAME} isn't signed in with a ChatGPT plan, so this could cost extra.")
+        return f"ChatGPT {str(account['planType']).title()}"
+
+    def news(self):
+        while self.waiting:
+            yield self.waiting.pop(0)
+        yield from messages(self._process)
+
+
+def limits_of(found):
+    rows = []
+    for part in (found.get("primary"), found.get("secondary")):
+        if part:
+            minutes, resets = part.get("windowDurationMins") or 0, part.get("resetsAt")
+            rows.append({"label": "Week" if minutes >= 10000 else f"{round(minutes / 60)} hours", "used": part["usedPercent"],
+                         "resets": datetime.fromtimestamp(resets, timezone.utc).isoformat() if resets else None})
+    credits = found.get("credits") or {}
+    return {"limits": rows, "extra": bool(credits.get("hasCredits") or credits.get("unlimited"))}
+
+
+class Codex:
+    id = "codex"
+
+    def __init__(self, program=None):
+        self._program = program
+
+    def _start(self, folder=None):
+        program = self._program or [find("codex")]
+        if not program[0]:
+            raise HarnessError(f"{NAME} isn't installed.")
+        return Process([*program, "app-server"], folder or tempfile.gettempdir())
+
+    def ready(self):
+        return nullcontext()
+
+    def open(self, spec: RunSpec):
+        raise HarnessError("Codex runs only in its box. Set it up with: harness box codex")
+
+    def check(self):
+        """Its version, plan and models. No model is asked anything."""
+        process = self._start()
+        try:
+            talk = Talk(process)
+            version = re.search(r"/(\d+\.\d+\.\d+)", str(talk.hello().get("userAgent")))
+            plan = talk.plan()
+            models = [m["model"] for m in talk.ask("model/list", {}).get("data", []) if m.get("model") and not m.get("hidden")]
+        finally:
+            process.stop()
+        numbers = tuple(map(int, version[1].split("."))) if version else ()
+        return {"name": NAME, "version": version[1] if version else "unknown", "plan": plan, "newer_than_tested": not numbers or numbers > TESTED,
+                "models": models}
+
+    def usage(self):
+        """How much of the plan is used. No model is asked anything."""
+        process = self._start()
+        try:
+            talk = Talk(process)
+            talk.hello()
+            return limits_of(talk.ask("account/rateLimits/read").get("rateLimits") or {})
+        finally:
+            process.stop()
+
+
+class CodexSession:
+    def __init__(self, process, spec):
+        self._process, self._spec, self._talk = process, spec, Talk(process)
+        self._requests, self._items, self._thread, self._turn = {}, {}, None, None
+
+    def events(self):
+        self._talk.hello()
+        self._talk.plan()  # checked before the prompt is sent
+        started = self._talk.ask("thread/start", {"cwd": self._spec.seen_as, "sandbox": "danger-full-access", "ephemeral": True, **ASKING,
+                                                  **({"model": self._spec.model} if self._spec.model else {})})
+        if any(started.get(name) != wanted for name, wanted in ASKING.items()):
+            raise HarnessError(f"{NAME} didn't agree to ask before acting, so it was stopped.")
+        self._thread = started["thread"]["id"]
+        turn = self._talk.ask("turn/start", {"threadId": self._thread, "input": [{"type": "text", "text": self._spec.prompt, "text_elements": []}]})
+        self._turn, tokens = (turn.get("turn") or {}).get("id"), {}
+        for found in self._talk.news():
+            method, given = found.get("method"), found.get("params") or {}
+            if "id" in found and method:
+                yield from self._request(found["id"], method, given)
+            elif method == "item/started":
+                yield from self._began(given.get("item") or {})
+            elif method == "item/completed":
+                yield from self._finished(given.get("item") or {})
+            elif method == "thread/tokenUsage/updated":
+                tokens = (given.get("tokenUsage") or {}).get("total") or {}
+            elif method == "account/rateLimits/updated":
+                now = limits_of(given.get("rateLimits") or {})
+                if now["extra"] and any(each["used"] >= 100 for each in now["limits"]):
+                    raise HarnessError(PAID)
+            elif method == "turn/completed" and given.get("threadId", self._thread) == self._thread:
+                yield Event("usage", {"input_tokens": tokens.get("inputTokens", 0), "output_tokens": tokens.get("outputTokens", 0),
+                                      "cache_read_input_tokens": tokens.get("cachedInputTokens", 0)})
+                ended = given.get("turn") or {}
+                if ended.get("status") == "completed":
+                    yield Event("done")
+                else:
+                    yield Event("failed", {"detail": str((ended.get("error") or {}).get("message") or ended.get("status"))[:300]})
+                return
+        yield Event("failed", {"detail": f"{NAME} closed early. {self._process.last_error()}".strip()})
+
+    # What it does ----------------------------------------------------------------
+    def _began(self, item):
+        if item.get("type") == "commandExecution":
+            yield Event("tool_started", {"id": item["id"], "tool": "Command", "input": {"command": item.get("command")}, "path": ""})
+        elif item.get("type") == "fileChange":
+            self._items[item["id"]] = item
+            yield Event("tool_started", {"id": item["id"], "tool": "Edit", "input": self._changes(item), "path": self._paths(item)})
+
+    def _finished(self, item):
+        kind, worked = item.get("type"), item.get("status") == "completed"
+        if kind == "agentMessage" and str(item.get("text") or "").strip():
+            yield Event("text", {"text": item["text"]})
+        elif kind == "commandExecution":
+            result = item.get("aggregatedOutput") or ("" if worked else item.get("status"))
+            yield Event("tool_finished", {"id": item["id"], "worked": worked and not item.get("exitCode"), "result": str(result)[-KEPT:]})
+        elif kind == "fileChange":
+            yield Event("tool_finished", {"id": item["id"], "worked": worked, "result": "" if worked else str(item.get("status"))})
+            if worked:
+                for change in item.get("changes") or []:
+                    yield Event("file_changed", {"path": self._short(change["path"])})
+
+    # What it asks ------------------------------------------------------------------
+    def _request(self, request_id, method, given):
+        if method == COMMAND:
+            asked = {"command": given.get("command"), **({"reason": given["reason"]} if given.get("reason") else {})}
+            yield self._ask(request_id, "Command", asked, "")
+        elif method == EDIT:
+            item = self._items.get(given.get("itemId"))
+            if not item or given.get("grantRoot") or not all(self._within(change["path"]) for change in item.get("changes") or [{"path": "/"}]):
+                self._talk.send(id=request_id, result={"decision": "decline"})
+                yield Event("tool_finished", {"id": given.get("itemId"), "worked": False, "result": "Refused an edit outside the run's folder."})
+            else:
+                yield self._ask(request_id, "Edit", self._changes(item), self._paths(item))
+        else:
+            self._talk.send(id=request_id, error={"code": -32601, "message": "Not available here."})
+
+    def _ask(self, request_id, tool, given, path):
+        self._requests[str(request_id)] = request_id
+        return Event("approval_needed", {"id": str(request_id), "tool": tool, "input": given, "path": path})
+
+    def answer(self, request_id, decision):
+        self._talk.send(id=self._requests.pop(request_id), result={"decision": "accept" if decision.allow else "decline"})
+        if not decision.allow and decision.note and self._turn:
+            # Codex's "no" carries no reason, so it goes in as a message.
+            self._talk.send(id=f"note-{request_id}", method="turn/steer", params={
+                "threadId": self._thread, "expectedTurnId": self._turn, "input": [{"type": "text", "text": decision.note, "text_elements": []}]})
+
+    # Paths ---------------------------------------------------------------------------
+    def _within(self, name):
+        """A file's path from the top of the workspace, or None if it's outside or belongs to Git."""
+        top = PurePosixPath(self._spec.seen_as)
+        target = PurePosixPath(posixpath.normpath(top / str(name)))
+        inside = target.relative_to(top) if target.is_relative_to(top) else None
+        return None if inside is None or ".git" in (part.casefold() for part in inside.parts) else inside
+
+    def _short(self, name):
+        return str(self._within(name) or name)
+
+    def _paths(self, item):
+        return ", ".join(self._short(change["path"]) for change in item.get("changes") or [])
+
+    def _changes(self, item):
+        return {"changes": [{"path": self._short(c["path"]), "kind": (c.get("kind") or {}).get("type"), "diff": c.get("diff", "")} for c in item.get("changes") or []]}
+
+    def stop(self):
+        self._process.stop()

@@ -49,5 +49,5 @@ match args[0]:
             raise SystemExit(0)
         where = value("--cwd")
         folder = Path((home / "ezbx.toml").read_text()) / Path(where).relative_to("/workspace")
-        fake = [sys.executable, str(Path(__file__).with_name("fake_claude.py")), claude_mode, str(notes.with_name("claude.json")), *command[1:]]
+        fake = [sys.executable, str(Path(__file__).with_name(f"fake_{command[0]}.py")), claude_mode, str(notes.with_name(f"{command[0]}.json")), *command[1:]]
         raise SystemExit(subprocess.run(fake, cwd=folder, env={**os.environ, "FAKE_BOX_PATH": where}).returncode)

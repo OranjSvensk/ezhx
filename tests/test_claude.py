@@ -173,7 +173,7 @@ class CommandTests(ClaudeTest):
 
     def harness(self, *args, mode="edit", reply="y"):
         out = io.StringIO()
-        with (patch.dict(os.environ, HARNESS_HOME=str(self.top / "home")), patch.dict(cli.PROVIDERS, claude=lambda: self.claude(mode)),
+        with (patch.dict(os.environ, HARNESS_HOME=str(self.top / "home")), patch.dict(cli.PROVIDERS, {"claude": lambda: self.claude(mode)}, clear=True),
               patch("builtins.input", side_effect=[reply] if isinstance(reply, str) else reply),
               contextlib.redirect_stdout(out), contextlib.redirect_stderr(out)):
             code = cli.main([str(a) for a in args])

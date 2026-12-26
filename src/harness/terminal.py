@@ -12,13 +12,19 @@ def plain(text):
                    for c in str(text).replace("\r\n", "\n"))
 
 
+def added(text):
+    return "\n".join(f"+{line}" for line in str(text).splitlines())
+
+
 def proposed(tool, given):
     """What an edit would do, as lines to read."""
+    if "changes" in given:
+        return "\n".join(f"{each['kind']} {each['path']}\n{added(each['diff']) if each['kind'] == 'add' else each['diff']}" for each in given["changes"])
     if tool == "Edit":
         lines = difflib.unified_diff(str(given.get("old_string", "")).splitlines(), str(given.get("new_string", "")).splitlines(), lineterm="", n=2)
         return "\n".join(list(lines)[2:]) + ("\n(everywhere it appears)" if given.get("replace_all") else "")
     if tool == "Write":
-        return "\n".join(f"+{line}" for line in str(given.get("content", "")).splitlines())
+        return added(given.get("content", ""))
     return "\n".join(f"{name}: {value}" for name, value in given.items())
 
 

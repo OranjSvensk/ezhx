@@ -3,7 +3,7 @@
 One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is early work. Claude Code runs from the terminal, with or without a box. The other agents come later.
+> This is early work. Claude Code runs from the terminal, with or without a box. Codex and local models run in a box. Antigravity comes later.
 
 ## The idea
 
@@ -20,7 +20,8 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Workspace: a separate copy per run, diff, accept and reject | Built |
 | Claude adapter and terminal commands | Built, not yet tried on real work |
 | Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
-| Codex and Antigravity | Planned |
+| Codex, in a box | Built, waiting for a first real run |
+| Antigravity | Planned |
 | Local web page and GitHub features | Planned |
 
 ## Use it
@@ -53,18 +54,20 @@ You also need Docker and a version of ezbx with the `account-login` feature. Set
 | To do this | Use |
 |---|---|
 | Set up a box for Claude, then sign in inside it | `harness box claude`, `harness sign-in` |
+| Set up a box for Codex, then sign in inside it | `harness box codex`, `harness sign-in codex` |
 | Set up a box for a model on this computer | `harness box local --url http://127.0.0.1:8080` |
+| Use Codex | `harness run codex "..." --write` |
 | Use the local model | `harness run local "..." --write` |
 | Run Claude outside its box | `harness run claude "..." --no-box` |
 
-Once Claude's box is set up, `harness run claude` always uses it. If the box can't start, the run doesn't happen. The local box has no internet access, and Claude's box reaches only the sites it needs.
+Once Claude's box is set up, `harness run claude` always uses it. If the box can't start, the run doesn't happen. The local box has no internet access, and the others reach only the sites they need.
 
 Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOME` to move them.
 
 ## Limits for now
 
 - Outside a box, Claude gets file tools only, with no terminal or web access. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
-- In a box, an agent can also run commands. Claude Code asks before most of them, but not before ones it considers read-only, such as `grep`. They all show on screen. The agent can read the sign-in kept in that box, so the box can only reach that maker's sites.
+- In a box, an agent can also run commands. Claude Code and Codex ask before most of them, but not before ones they consider harmless, such as `grep`. They all show on screen. The agent can read the sign-in kept in that box, so the box can only reach that maker's sites.
 - A box does one thing at a time. Changes waiting in it have to be accepted or rejected before a new run starts there.
 - `--in` shows the agent the files as they are now, but not the earlier conversation.
 - The harness won't start a run when a plan limit is full. If paid extra usage is on in your Claude account, a run that crosses the limit partway is stopped only once Claude Code reports it.

@@ -12,7 +12,8 @@ from contextlib import contextmanager
 from ..core.model import HarnessError
 from ..process import NO_WINDOW, child_env, find
 
-BOXES = {"claude": "Claude Code with your plan", "local": "Claude Code with your local model"}
+BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan", "local": "Claude Code with your local model"}
+SIGN_IN = {"claude": ["auth", "login"], "codex": ["login", "--device-auth"]}  # these boxes use an account, and how to sign in
 CONTRACT = 1
 MISSING = "Install ezbx, or set HARNESS_EZBX to the full path of the ezbx program."
 
@@ -57,7 +58,7 @@ class Box:
 
     def check_version(self):
         found = self._ask("version")
-        needed = {"lifecycle-v1"} | ({"account-login"} if self.kind == "claude" else set())
+        needed = {"lifecycle-v1"} | ({"account-login"} if self.kind in SIGN_IN else set())
         lacking = needed - set(found.get("features") or [])
         if found.get("contractVersion") != CONTRACT or lacking:
             raise HarnessError(f"This ezbx ({found.get('version')}) can't run this box yet. It needs a version with: {', '.join(sorted(needed))}.")
@@ -74,8 +75,8 @@ class Box:
             self.home.mkdir(parents=True, exist_ok=True)
             self.folder.mkdir(parents=True, exist_ok=True)
             (self.home / "ezbx.toml").unlink(missing_ok=True)  # only the settings. A sign-in is kept in the box's own storage
-            using = (["--network", "allow", "--account", "claude"] if self.kind == "claude" else ["--network", "off", "--url", url])
-            self._ask("create", "--box", self.name, "--workspace", str(self.folder), "--harness", "claude", "--tools", tools, *using)
+            using = (["--network", "allow", "--account", self.kind] if self.kind in SIGN_IN else ["--network", "off", "--url", url])
+            self._ask("create", "--box", self.name, "--workspace", str(self.folder), "--harness", self.kind if self.kind in SIGN_IN else "claude", "--tools", tools, *using)
         built = subprocess.run([*program(), "build", "--box", self.name], env=self.env, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
         if built.returncode:
             (self.home / "ezbx.toml").unlink(missing_ok=True)

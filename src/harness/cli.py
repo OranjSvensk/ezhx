@@ -13,8 +13,8 @@ from .core.model import HarnessError, RunSpec
 from .core.store import Store
 from .process import find
 from .providers import PROVIDERS
-from .providers.boxed import BoxedClaude
-from .runtime.ezbx import BOXES, Box, program, set_up_boxes
+from .providers.boxed import boxed as in_box
+from .runtime.ezbx import BOXES, SIGN_IN, Box, program, set_up_boxes
 from .terminal import TerminalApprover, plain, show
 from .workspace import Workspaces
 
@@ -28,9 +28,11 @@ def when(stamp):
 
 
 def provider_for(args, store):
-    """Claude runs in its box once that is set up. It never falls back to running outside it by itself."""
-    if args.provider == "local" or (Box(store, args.provider).is_set_up and not args.no_box):
-        return BoxedClaude(Box(store, args.provider))
+    """Claude runs in its box once that is set up, and the others always do. Nothing falls back to running outside by itself."""
+    if args.no_box and args.provider != "claude":
+        raise HarnessError("Only Claude can run without a box.")
+    if args.provider != "claude" or (Box(store, args.provider).is_set_up and not args.no_box):
+        return in_box(Box(store, args.provider))
     return PROVIDERS[args.provider]()
 
 
@@ -70,7 +72,7 @@ def doctor(args, store, work):
                 print("  Newer than the version I tested, so watch the first run closely.")
             print(f"  Models: {plain(', '.join(found['models']))}")
         except HarnessError as error:
-            good = False
+            good = good and name != "claude"  # the others are optional here
             print(f"{name}: {plain(error)}")
     for each in set_up_boxes(store):
         try:
@@ -93,7 +95,10 @@ def show_usage(name, found):
 
 def usage(args, store, work):
     for name, provider in PROVIDERS.items():
-        show_usage(name, provider().usage())
+        try:
+            show_usage(name, provider().usage())
+        except HarnessError as error:
+            print(f"{name}: {plain(error)}")
 
 
 def run(args, store, work):
@@ -102,7 +107,7 @@ def run(args, store, work):
     if not args.prompt.strip():
         raise HarnessError("Write what you want done first.")
     provider = provider_for(args, store)
-    boxed = provider.box.kind if isinstance(provider, BoxedClaude) else None
+    boxed = provider.box.kind if hasattr(provider, "box") else None
     record = work.open_record(pick(work, args.into)) if args.into else None
     if record and record.get("box") != boxed:
         raise HarnessError("That copy belongs to a different place to run. Use the same agent as before.")
@@ -143,15 +148,15 @@ def box(args, store, work):
     chosen = Box(store, args.kind)
     chosen.set_up(args.url, args.tools)
     print(f"The {args.kind} box is ready.")
-    if args.kind == "claude":
-        print("Sign in inside it once: harness sign-in")
+    if args.kind in SIGN_IN:
+        print(f"Sign in inside it once: harness sign-in {args.kind}")
 
 
 def sign_in(args, store, work):
-    chosen = Box(store, "claude")
+    chosen = Box(store, args.kind)
     with chosen.up():
         # You type into the box directly, so the harness never sees the sign-in.
-        code = subprocess.run([*program(), "shell", "claude", "--box", chosen.name, "--no-snapshot", "--", "auth", "login"], env=chosen.env).returncode
+        code = subprocess.run([*program(), "shell", args.kind, "--box", chosen.name, "--no-snapshot", "--", *SIGN_IN[args.kind]], env=chosen.env).returncode
     return code
 
 
@@ -235,7 +240,7 @@ def parser():
     p.add_argument("kind", choices=BOXES, help="; ".join(f"{kind}: {text}" for kind, text in BOXES.items()))
     p.add_argument("--url", help="your model server's address, for the local box")
     p.add_argument("--tools", default="none", help="extra programs for the box, such as pack:coding (see ezbx tools list)")
-    add(sign_in, "Sign in to Claude inside its box", "sign-in")
+    add(sign_in, "Sign in to an agent inside its box", "sign-in").add_argument("kind", nargs="?", choices=SIGN_IN, default="claude")
     add(usage, "Show how much of each plan is used")
     add(pause, "Stop every running agent and start nothing new")
     add(resume, "Allow runs again")

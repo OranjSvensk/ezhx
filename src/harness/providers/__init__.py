@@ -1,5 +1,6 @@
 """The agents the harness can run. Each one has open(), check() and usage()."""
 
 from .claude import Claude
+from .codex import Codex
 
-PROVIDERS = {"claude": Claude}
+PROVIDERS = {"claude": Claude, "codex": Codex}
