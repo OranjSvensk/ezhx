@@ -57,7 +57,7 @@ The last command makes a copy of the project you're in, asks before each edit an
 
 ### In a box
 
-You also need Docker and a version of ezbx with the `account-login` feature, which isn't in a release yet. The harness looks in `.oranj-harness/bin` first, then on your `PATH`. Set `HARNESS_EZBX` to use another one.
+You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.0.0 or later. Antigravity's box needs a change that isn't in an ezbx release yet. After an ezbx update, a box may have to be set up again, and its sign-in is kept. The harness looks in `.oranj-harness/bin` first, then on your `PATH`. Set `HARNESS_EZBX` to use another one.
 
 | To do this | Use |
 |---|---|
@@ -79,6 +79,7 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 
 - **Files** shows what's in the agent's copy, or in the project once the run is over.
 - **Terminal** opens inside the agent's box, not on my PC. Looking at the changes closes it, so nothing can change them after I've read them.
+- **Boxes and projects** sets a box up, finds the model servers running on my PC and checks that a box works.
 - **Attach** images or text files with the paperclip, by pasting or by dropping them in.
 - **Type `@`** in a message to pick a file from the project.
 - **Carry on** by writing under a run. The agent remembers what was said.

@@ -24,7 +24,7 @@ class App:
         back, out = os.pipe()
         self._to, self._from = os.fdopen(write, "w", encoding="utf-8"), os.fdopen(back, encoding="utf-8")
         self._ends = os.fdopen(read, encoding="utf-8"), os.fdopen(out, "w", encoding="utf-8")
-        self.replies, self.news, self._count = {}, queue.Queue(), 0
+        self.replies, self.news, self._count, self._asking = {}, queue.Queue(), 0, threading.Lock()
         self._link = Link(store, *self._ends)
         self.served = threading.Thread(target=self._link.serve, daemon=True)
         self.served.start()
@@ -44,14 +44,16 @@ class App:
         self._to.flush()
 
     def ask(self, method, **params):
-        self._count += 1
-        self.write(json.dumps({"id": self._count, "method": method, "params": params}))
+        with self._asking:
+            self._count += 1
+            mine = self._count
+        self.write(json.dumps({"id": mine, "method": method, "params": params}))
         end = time.monotonic() + 20
-        while self._count not in self.replies:
+        while mine not in self.replies:
             if time.monotonic() > end:
                 raise AssertionError(f"no reply to {method}")
             time.sleep(0.01)
-        return self.replies[self._count]
+        return self.replies[mine]
 
     def get(self, method, **params):
         found = self.ask(method, **params)

@@ -11,7 +11,7 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, project: null, model: '', closing: false,
-  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null };
+  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null };
 
 // Talking to the engine -------------------------------------------------------
 const waiting = new Map();
@@ -36,6 +36,7 @@ function hear(line) {
   }
   if (found.event === 'terminal') { if (S.term?.id === found.terminal) S.term.screen.write(found.text); else early.push(found); return; }
   if (found.event === 'terminal-closed') { closedTerminal(found.terminal, found.problem); return; }
+  if (found.event === 'box') { const now = S.work[found.kind]; if (now?.busy) { now.lines = [...now.lines, found.text].slice(-12); draw(); } return; }
   const live = S.live[found.ticket];
   if (!live) return;
   if (found.event === 'notice') live.notices.push(found.text);
@@ -246,9 +247,28 @@ function usage() {
 
 function boxes() {
   return `<section class="page"><div><h1>Boxes and projects</h1><p>An agent in a box sees its own sign-in and its copy of the project, but none of your other files, keys or logs.</p>${Object.entries(AGENTS).map(([key, each]) => {
-    const set = S.data.boxes[key];
-    return `<div class="plan"><h2>${mark(key)}${each.name}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" value="${esc(S.fields.server ?? 'http://127.0.0.1:8080')}" size="24"></label>` : ''}<button class="plain end" data-step="box" data-kind="${key}">${set ? 'Set up again' : 'Set up box'}</button>${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}">Sign in</button>` : ''}</div></div>`;
+    const set = S.data.boxes[key], now = S.work[key] ?? {}, off = now.busy || S.data.paused ? 'disabled' : '';
+    return `<div class="plan"><h2>${mark(key)}${each.name}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${now.busy}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
   }).join('')}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
+}
+const server = () => S.fields.server ?? S.servers?.[0]?.url ?? 'http://127.0.0.1:8080';
+const findServers = () => call('servers').then(found => { S.servers = found; draw(); }, () => {});
+async function tend(what, kind) {
+  const now = S.work[kind] = { busy: what === 'check' ? 'Starting the box and checking it' : 'Setting up. This can download programs and take a few minutes', lines: [] };
+  draw();
+  try {
+    if (what === 'check') {
+      now.problems = await call('box_check', { kind });
+      if (!now.problems.length) now.good = 'The box works.';
+    } else {
+      await call('box_set_up', { kind, ...(kind === 'local' ? { url: server().trim() } : {}) });
+      Object.assign(now, { lines: [], good: kind === 'local' ? 'The box is ready.' : 'The box is ready. Sign in if you haven’t yet.' });
+    }
+  } catch (error) { now.error = error.message; }
+  now.busy = '';
+  attempt(refresh());
+  draw();
+  nudge();
 }
 
 // Files of a project or a copy, and one file to look at ---------------------------
@@ -499,7 +519,7 @@ async function close() {
 }
 const frame = () => window.__TAURI__.window.getCurrentWindow();
 const CLICKS = {
-  new: () => go('start'), usage: () => go('usage'), boxes: () => { attempt(refresh()); go('boxes'); }, menu: () => { S.open = !S.open; draw(); }, shade: () => { S.open = false; draw(); },
+  new: () => go('start'), usage: () => go('usage'), boxes: () => { attempt(refresh()); findServers(); go('boxes'); }, menu: () => { S.open = !S.open; draw(); }, shade: () => { S.open = false; draw(); },
   pause: () => attempt(call(S.data.paused ? 'resume' : 'pause').then(refresh)), unpause: () => attempt(call('resume').then(refresh)),
   yes: () => answer(true), all: () => answer(true, true), deny: () => answer(false), add: () => attempt(add()),
   stop: () => attempt(call('stop', { ticket: current().live.ticket })),
@@ -517,7 +537,8 @@ document.addEventListener('click', event => {
   else if (at.dataset.look != null) attempt(look(at.dataset.look));
   else if (at.dataset.mention != null) mention(+at.dataset.mention);
   else if (pick) { S.pick = S.pick.includes(pick) ? S.pick.filter(each => each !== pick) : [...S.pick, pick]; if (!S.pick.length) S.pick = [pick]; S.model = ''; draw(); }
-  else if (step) invoke('open_console', { step, kind, url: kind === 'local' ? $('server').value.trim() : null }).then(() => toast('Finish in the terminal that opened, then come back here.'), toast);
+  else if (at.dataset.box) attempt(tend(at.dataset.box, kind));
+  else if (step) invoke('open_console', { step, kind }).then(() => toast('Finish in the terminal that opened, then come back here.'), toast);
   else if (forget) attempt(call('remove_project', { path: forget }).then(refresh));
   else CLICKS[at.id]?.();
 });

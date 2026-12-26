@@ -33,6 +33,17 @@ def find(name):
     return path if path and os.path.isabs(path) else None
 
 
+def stop_tree(process):
+    """End a program and everything it started. Elsewhere than Windows, it needs a session of its own."""
+    if os.name == "nt":
+        subprocess.run([find("taskkill") or "taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 class Process:
     """A program that talks in lines of text."""
 
@@ -91,14 +102,7 @@ class Process:
         """End the program and everything it started."""
         with self._stopping:
             if self._process.poll() is None:
-                if os.name == "nt":
-                    subprocess.run([find("taskkill") or "taskkill", "/T", "/F", "/PID", str(self._process.pid)],
-                                   capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-                else:
-                    try:
-                        os.killpg(self._process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                stop_tree(self._process)
                 try:
                     self._process.wait(10)
                 except subprocess.TimeoutExpired as error:

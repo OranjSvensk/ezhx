@@ -59,6 +59,8 @@ class Box:
             raise HarnessError("ezbx didn't answer as expected. Check it with: ezbx doctor") from None
         if not found.get("ok"):
             error = found.get("error") or {}
+            if error.get("code") == "image_mismatch":  # what goes into a box can change with an ezbx update
+                raise HarnessError("This box has to be set up again, because ezbx was updated. Your sign-in is kept.")
             raise HarnessError(f"ezbx: {error.get('message') or 'something went wrong'}")
         return found
 
@@ -71,8 +73,10 @@ class Box:
         return found["version"]
 
     # Setting up -----------------------------------------------------------------
-    def set_up(self, url=None, tools="none"):
-        """Write the box's settings and build it. Building may download programs."""
+    def set_up(self, url=None, tools="none", said=None, began=lambda process: None):
+        """Write the box's settings and build it. Building may download programs.
+
+        "said" gets each line of the build. Without it, they go to the terminal."""
         self.check_version()
         if self.kind == "local" and not url:
             raise HarnessError("Add your model server's address, such as --url http://127.0.0.1:8080")
@@ -80,13 +84,39 @@ class Box:
             self._stop()
             self.home.mkdir(parents=True, exist_ok=True)
             self.folder.mkdir(parents=True, exist_ok=True)
-            (self.home / "ezbx.toml").unlink(missing_ok=True)  # only the settings. A sign-in is kept in the box's own storage
+            settings, before = self.home / "ezbx.toml", self.home / "before.toml"
+            if settings.is_file():
+                settings.replace(before)  # only the settings. A sign-in is kept in the box's own storage
             using = (["--network", "allow", "--account", self.kind] if self.kind in SIGN_IN else ["--network", "off", "--url", url])
-            self._ask("create", "--box", self.name, "--workspace", str(self.folder), "--harness", self.kind if self.kind in SIGN_IN else "claude", "--tools", tools, *using)
-        built = subprocess.run([*program(), "build", "--box", self.name], env=self.env, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
-        if built.returncode:
-            (self.home / "ezbx.toml").unlink(missing_ok=True)
+            try:
+                self._ask("create", "--box", self.name, "--workspace", str(self.folder), "--harness", self.kind if self.kind in SIGN_IN else "claude", "--tools", tools, *using)
+                self._build(said, began)
+            except BaseException:
+                settings.unlink(missing_ok=True)
+                if before.is_file():
+                    before.replace(settings)
+                raise
+            before.unlink(missing_ok=True)
+
+    def _build(self, said, began):
+        with subprocess.Popen([*program(), "build", "--box", self.name], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if said else None,
+                              stderr=subprocess.STDOUT if said else None, text=True, encoding="utf-8", errors="replace", start_new_session=bool(said), creationflags=NO_WINDOW) as process:
+            began(process)
+            for line in process.stdout or ():
+                said(line.rstrip())
+        if process.returncode:
             raise HarnessError("The box couldn't be built.")
+
+    def problems(self):
+        """Start the box, have ezbx check it, and stop it again. Returns what needs attention."""
+        with self.up():
+            try:
+                done = subprocess.run([*program(), "doctor", "--box", self.name, "--json"], env=self.env, capture_output=True, text=True, encoding="utf-8",
+                                      errors="replace", stdin=subprocess.DEVNULL, timeout=300, creationflags=NO_WINDOW)
+                checks = json.loads(done.stdout)["checks"]
+                return [{name: str(each.get(name) or "") for name in ("status", "name", "detail", "fix")} for each in checks if each["status"] in ("warn", "fail")]
+            except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+                raise HarnessError("ezbx couldn't check the box.") from None
 
     # Using it -------------------------------------------------------------------
     @contextmanager
@@ -139,6 +169,17 @@ class Box:
                               stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
         if done.returncode:
             raise HarnessError("The box couldn't read the copy of the project.")
+
+
+def servers():
+    """Model servers running on this computer. It only asks each one for its list of models."""
+    try:
+        done = subprocess.run([*program(), "engine", "detect", "--json"], env=child_env(), capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", stdin=subprocess.DEVNULL, timeout=30, creationflags=NO_WINDOW)
+        found = json.loads(done.stdout).get("engines") or []
+        return [{"name": str(each["name"]), "url": str(each["url"])} for each in found]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
+        raise HarnessError("ezbx couldn't look for model servers.") from None
 
 
 def git_env(where):

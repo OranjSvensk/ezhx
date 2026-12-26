@@ -23,8 +23,8 @@ fn engine_send(line: &str, engine: State<'_, Engine>) -> Result<(), String> {
 
 /// Open a terminal for the steps you do yourself: setting up a box and signing in.
 #[tauri::command]
-fn open_console(step: &str, kind: &str, url: Option<&str>) -> Result<(), String> {
-    console::open(step, kind, url)
+fn open_console(step: &str, kind: &str) -> Result<(), String> {
+    console::open(step, kind)
 }
 
 fn main() {

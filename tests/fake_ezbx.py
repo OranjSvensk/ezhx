@@ -3,17 +3,18 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 notes, claude_mode, args = Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
-home = Path(os.environ["EZBX_HOME"])
+home = Path(os.environ.get("EZBX_HOME", "none"))
 known = json.loads(notes.read_text()) if notes.exists() else {"calls": [], "state": "stopped"}
 known["calls"].append(args)
 
 
-def answer(data=None, error=None, **extra):
+def answer(data=None, error=None, code="x", **extra):
     notes.write_text(json.dumps(known))
-    print(json.dumps({"ok": not error, "data": data, "error": error and {"code": "x", "message": error}, **extra}))
+    print(json.dumps({"ok": not error, "data": data, "error": error and {"code": code, "message": error}, **extra}))
     raise SystemExit(bool(error))
 
 
@@ -30,10 +31,21 @@ match args[0]:
         answer({})
     case "build":
         notes.write_text(json.dumps(known))
+        print("built <b>one</b>", flush=True)
+        if claude_mode == "slow-build":
+            time.sleep(60)
         raise SystemExit(claude_mode == "no-build")
+    case "engine":
+        print(json.dumps({"engines": [{"name": "llama.cpp", "url": "http://127.0.0.1:8084"}] if claude_mode != "no-model" else None}, indent=2))
+    case "doctor":
+        assert known["state"] == "running", "the doctor needs a running box"
+        print(json.dumps({"checks": [{"group": "g", "name": "Docker", "status": "pass"}, {"group": "g", "name": "Memory", "status": "warn", "detail": "low", "fix": "Add more"}]}, indent=2))
+        raise SystemExit(0)
     case "start":
         if claude_mode == "no-start" or known["state"] == "running":
             answer(error="Docker isn't running")
+        if claude_mode == "updated-ezbx":
+            answer(error="the image x isn't built yet", code="image_mismatch")
         known["state"] = "running"
         answer({})
     case "stop":

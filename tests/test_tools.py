@@ -49,6 +49,45 @@ class InABoxTests(BoxedTest):
     def sent(self, name, method):
         return [each["params"] for each in self.noted(name)["got"] if each.get("method") == method]
 
+    # Boxes ------------------------------------------------------------------------------
+    def test_a_box_is_set_up_and_checked_from_the_window(self):
+        app = self.app()
+        app.get("box_set_up", kind="codex")
+        self.assertEqual(app.until("box"), {"event": "box", "kind": "codex", "text": "built <b>one</b>"})
+        self.assertTrue(app.get("state")["boxes"]["codex"])
+        self.assertEqual([each["name"] for each in app.get("box_check", kind="codex")], ["Memory"])
+        self.assertEqual(self.noted("ezbx")["state"], "stopped")
+        self.assertEqual(app.get("servers")[0]["url"], "http://127.0.0.1:8084")
+        self.mode = "no-model"
+        self.assertEqual(app.get("servers"), [])
+        for url in ("http://example.com:80", "http://127.0.0.1:80 --network on", "http://127.0.0.1:80\n"):
+            self.assertIn("this computer", app.ask("box_set_up", kind="local", url=url)["error"])
+        self.assertIn("error", app.ask("box_set_up", kind="../claude"))
+
+    def test_a_failed_update_leaves_the_old_box(self):
+        app = self.app()
+        settings = self.home / "ezbx" / "claude" / "ezbx.toml"
+        before = settings.read_text()
+        self.mode = "no-build"
+        self.assertIn("built", app.ask("box_set_up", kind="claude")["error"])
+        self.assertEqual(settings.read_text(), before)
+        self.mode = "updated-ezbx"
+        self.assertIn("set up again", app.ask("box_check", kind="claude")["error"])
+        self.mode = "no-build"
+        self.assertIn("error", app.ask("box_set_up", kind="codex"))
+        self.assertFalse(app.get("state")["boxes"]["codex"])
+
+    def test_pause_ends_a_build(self):
+        app = self.app()
+        self.mode = "slow-build"
+        replies = []
+        asking = threading.Thread(target=lambda: replies.append(app.ask("box_set_up", kind="codex")))
+        asking.start()
+        app.until("box")
+        app.get("pause")
+        asking.join(15)
+        self.assertIn("error", replies[0])
+
     # Follow-ups and pictures ------------------------------------------------------------
     def test_a_follow_up_carries_on_the_same_conversation(self):
         app = self.app()

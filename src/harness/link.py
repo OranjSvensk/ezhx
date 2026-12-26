@@ -6,6 +6,7 @@ The app sends {"id", "method", "params"} and gets {"id", "result"} or {"id", "er
 
 import json
 import queue
+import re
 import sys
 import threading
 
@@ -13,11 +14,13 @@ from . import __version__, files
 from .console import Console
 from .core.model import Decision, HarnessError
 from .engine import AGENTS, Engine
+from .process import stop_tree
 from .providers import PROVIDERS
-from .runtime.ezbx import BOXES, Box
+from .runtime.ezbx import BOXES, Box, servers
 from .workspace import git
 
 CLOSING_SECONDS = 30
+LOCAL = re.compile(r"http://(127\.0\.0\.1|localhost):\d{2,5}")
 REPLY_SECONDS = 5
 
 
@@ -59,7 +62,9 @@ class Link:
         self._writing, self._lock, self._live, self._count, self._asked = threading.Lock(), threading.Lock(), {}, 0, []
         self._methods = {name: getattr(self, f"do_{name}") for name in
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
-                          "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close")}
+                          "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
+                          "box_set_up", "box_check", "servers")}
+        self._builds = {}
         self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
 
     # The pipe --------------------------------------------------------------------
@@ -104,6 +109,7 @@ class Link:
             self._send(id=request_id, error=f"Something went wrong ({type(error).__name__}).")
 
     def close(self):
+        self._stop_builds()
         for each in self._asked:
             each.join(REPLY_SECONDS)  # let a request that just arrived finish
         with self._lock:
@@ -256,6 +262,7 @@ class Link:
     def do_pause(self):
         with self._lock:
             live = list(self._live.values())
+        self._stop_builds()
         self._close_consoles()
         self.engine.pause()
         for each in live:
@@ -307,6 +314,33 @@ class Link:
 
     def do_terminal_close(self, terminal):
         self._console(terminal).close()
+
+    # Boxes -----------------------------------------------------------------------------------
+    def do_box_set_up(self, kind, url=None):
+        """Set a box up, or again after an update. Each line of the build is sent as it comes."""
+        self._free(kind)
+        if url is not None and not LOCAL.fullmatch(str(url)):
+            raise HarnessError("Use a model server on this computer, such as http://127.0.0.1:8080")
+        try:
+            Box(self.store, kind).set_up(url, said=lambda line: self._send(event="box", kind=kind, text=line), began=lambda process: self._builds.__setitem__(kind, process))
+        finally:
+            self._builds.pop(kind, None)
+
+    def do_box_check(self, kind):
+        self._free(kind)
+        return Box(self.store, kind).problems()
+
+    def do_servers(self):
+        return servers()
+
+    def _free(self, kind):
+        if self.store.paused:
+            raise HarnessError("The harness is paused. Resume it first.")
+        self._close_consoles(kind)
+
+    def _stop_builds(self):
+        for process in list(self._builds.values()):
+            stop_tree(process)
 
     def do_resume(self):
         self.store.resume()
