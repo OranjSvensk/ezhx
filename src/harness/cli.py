@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +13,8 @@ from .core.model import HarnessError, RunSpec
 from .core.store import Store
 from .process import find
 from .providers import PROVIDERS
+from .providers.boxed import BoxedClaude
+from .runtime.ezbx import BOXES, Box, program, set_up_boxes
 from .terminal import TerminalApprover, plain, show
 from .workspace import Workspaces
 
@@ -22,6 +25,13 @@ def home():
 
 def when(stamp):
     return datetime.fromisoformat(stamp).astimezone().strftime("%a %b %d, %H:%M") if stamp else "unknown"
+
+
+def provider_for(args, store):
+    """Claude runs in its box once that is set up. It never falls back to running outside it by itself."""
+    if args.provider == "local" or (Box(store, args.provider).is_set_up and not args.no_box):
+        return BoxedClaude(Box(store, args.provider))
+    return PROVIDERS[args.provider]()
 
 
 def pick(work, wanted):
@@ -62,6 +72,12 @@ def doctor(args, store, work):
         except HarnessError as error:
             good = False
             print(f"{name}: {plain(error)}")
+    for each in set_up_boxes(store):
+        try:
+            print(f"{each.kind} box: set up, using ezbx {each.check_version()}, {each.state()}")
+        except HarnessError as error:
+            good = False
+            print(f"{each.kind} box: {plain(error)}")
     return 0 if good else 1
 
 
@@ -85,21 +101,14 @@ def run(args, store, work):
         raise HarnessError("The harness is paused. Resume it first.")
     if not args.prompt.strip():
         raise HarnessError("Write what you want done first.")
-    provider = PROVIDERS[args.provider]()
-    found = provider.usage()
-    if not found or not found["limits"]:
-        print("Your plan's usage couldn't be checked, so watch for extra charges.")
-    elif any(each["used"] >= 100 for each in found["limits"]):
-        show_usage(args.provider, found)
-        raise HarnessError("Your plan's limit is used up, so nothing was started.")
-    if args.into:
-        record = work.open_record(pick(work, args.into))
-    else:
-        record = work.create(args.repo, args.base)
-        if record["left_out"]:
-            print(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
-    spec = RunSpec(args.provider, args.prompt, Path(record["tree"]), "write" if args.write else "read", args.model)
-    run_id = runner.run(store, spec, provider.open, TerminalApprover(), show)
+    provider = provider_for(args, store)
+    boxed = provider.box.kind if isinstance(provider, BoxedClaude) else None
+    record = work.open_record(pick(work, args.into)) if args.into else None
+    if record and record.get("box") != boxed:
+        raise HarnessError("That copy belongs to a different place to run. Use the same agent as before.")
+    print(f"Running in the {boxed} box, where it may ask to run commands." if boxed else "Running without a box, so it gets file tools only.")
+    with provider.ready():
+        record, run_id = start(args, store, work, provider, boxed, record)
     if args.write or args.into:
         found = work.review(record["id"])
         if found.files or found.ignored or args.into:
@@ -110,6 +119,40 @@ def run(args, store, work):
     else:
         work.reject(record["id"])  # a read-only run has nothing to keep
     return 0 if store.run(run_id)["status"] == "done" else 1
+
+
+def start(args, store, work, provider, boxed, record):
+    """Check the plan, make the copy and run the agent. Returns the copy's record and the run's ID."""
+    found = provider.usage()
+    if boxed == "local":
+        pass  # nothing to pay for
+    elif not found or not found["limits"]:
+        print("Your plan's usage couldn't be checked, so watch for extra charges.")
+    elif any(each["used"] >= 100 for each in found["limits"]):
+        show_usage(args.provider, found)
+        raise HarnessError("Your plan's limit is used up, so nothing was started.")
+    if not record:
+        record = work.create(args.repo, args.base, boxed)
+        if record["left_out"]:
+            print(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
+    spec = RunSpec(args.provider, args.prompt, Path(record["tree"]), "write" if args.write else "read", args.model)
+    return record, runner.run(store, spec, provider.open, TerminalApprover(), show)
+
+
+def box(args, store, work):
+    chosen = Box(store, args.kind)
+    chosen.set_up(args.url, args.tools)
+    print(f"The {args.kind} box is ready.")
+    if args.kind == "claude":
+        print("Sign in inside it once: harness sign-in")
+
+
+def sign_in(args, store, work):
+    chosen = Box(store, "claude")
+    with chosen.up():
+        # You type into the box directly, so the harness never sees the sign-in.
+        code = subprocess.run([*program(), "shell", "claude", "--box", chosen.name, "--no-snapshot", "--", "auth", "login"], env=chosen.env).returncode
+    return code
 
 
 def runs(args, store, work):
@@ -146,6 +189,11 @@ def reject(args, store, work):
 
 def pause(args, store, work):
     store.pause()
+    for each in set_up_boxes(store):
+        try:
+            each.ensure_stopped()  # one left running by a crash. A live run stops its own
+        except HarnessError:
+            pass
     print("Paused. Running agents stop within a second or so, and nothing new starts.")
 
 
@@ -166,7 +214,8 @@ def parser():
 
     add(doctor, "Check what is installed and signed in")
     p = add(run, "Give an agent something to do in its own copy of a project")
-    p.add_argument("provider", choices=PROVIDERS)
+    p.add_argument("provider", choices=[*PROVIDERS, "local"])
+    p.add_argument("--no-box", action="store_true", help="run Claude outside its box, with file tools only")
     p.add_argument("prompt")
     p.add_argument("--write", action="store_true", help="let it suggest edits. Without this it can only read")
     p.add_argument("--model", help="a model from harness doctor")
@@ -182,6 +231,11 @@ def parser():
         if action is accept:
             p.add_argument("-m", "--message", required=True)
             p.add_argument("--branch")
+    p = add(box, "Set up a box for agents to run in. This may download programs")
+    p.add_argument("kind", choices=BOXES, help="; ".join(f"{kind}: {text}" for kind, text in BOXES.items()))
+    p.add_argument("--url", help="your model server's address, for the local box")
+    p.add_argument("--tools", default="none", help="extra programs for the box, such as pack:coding (see ezbx tools list)")
+    add(sign_in, "Sign in to Claude inside its box", "sign-in")
     add(usage, "Show how much of each plan is used")
     add(pause, "Stop every running agent and start nothing new")
     add(resume, "Allow runs again")

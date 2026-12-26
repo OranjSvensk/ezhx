@@ -19,6 +19,9 @@ PASSED_ON = {
 }
 
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def child_env():
     return {name: value for name, value in os.environ.items() if name.upper() in PASSED_ON}
 
@@ -33,10 +36,10 @@ def find(name):
 class Process:
     """A program that talks in lines of text."""
 
-    def __init__(self, command, folder):
+    def __init__(self, command, folder, env=None):
         own_group = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
         try:
-            self._process = subprocess.Popen(command, cwd=folder, env=child_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            self._process = subprocess.Popen(command, cwd=folder, env=env or child_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **own_group)
         except OSError as error:
             raise HarnessError(f"{os.path.basename(command[0])} couldn't start.") from error

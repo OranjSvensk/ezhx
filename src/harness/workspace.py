@@ -19,6 +19,7 @@ from .core.model import HarnessError
 from .core.safety import private_path, secrets_in
 from .core.store import Store
 from .process import find
+from .runtime.ezbx import Box
 
 WORKSPACE_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
 # Names that Windows reserves, or can't hold. Files made in a box with : or \\ arrive with stand-ins from U+F001 to U+F0FF.
@@ -90,6 +91,8 @@ class Workspaces:
         record = self.get(workspace_id)
         if record["state"] != "open":
             raise HarnessError(f"That workspace was already {record['state']}.")
+        if record.get("box"):
+            Box(self.store, record["box"]).ensure_stopped()
         self.store.recover()
         if any(run["status"] == "running" and run["workspace"] == record["tree"] for run in self.store.runs()):
             raise HarnessError("An agent is still working there. Wait for it, or stop it first.")
@@ -100,14 +103,21 @@ class Workspaces:
         return git(f"--git-dir={record['git_dir']}", f"--work-tree={record['tree']}", *args, **extra)
 
     # The four steps ---------------------------------------------------------
-    def create(self, repo, base="HEAD"):
+    def _tree(self, workspace_id, box):
+        """Where the copy goes. A box sees only its own folder, never the records here."""
+        return (Box(self.store, box).folder / self._path(workspace_id).name if box else self._path(workspace_id)).resolve()
+
+    def create(self, repo, base="HEAD", box=None):
         """Copy one commit into a new folder. Changes that aren't committed stay behind; "left_out" counts them."""
+        if box and any(r["state"] == "open" and r.get("box") == box for r in self.all()):
+            raise HarnessError("That box still holds changes waiting for you, which a new agent there could alter. Accept or reject them first.")
         repo = git("-C", repo, "rev-parse", "--show-toplevel")
         commit = git("-C", repo, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
         workspace_id = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
-        tree = self._path(workspace_id).resolve()
+        tree = self._tree(workspace_id, box)
+        tree.parent.mkdir(parents=True, exist_ok=True)
         git("-C", repo, "worktree", "add", "--quiet", "--detach", "--lock", tree, commit)
-        return self._save({"id": workspace_id, "repo": repo, "tree": str(tree), "base": commit, "snapshot": commit, "state": "open",
+        return self._save({"id": workspace_id, "repo": repo, "tree": str(tree), "base": commit, "snapshot": commit, "state": "open", "box": box,
                            "git_dir": git("-C", tree, "rev-parse", "--absolute-git-dir"),
                            "left_out": len(git("-C", repo, "status", "--porcelain").splitlines())})
 
@@ -217,7 +227,7 @@ class Workspaces:
             os.chmod(path, stat.S_IWRITE)  # Windows won't delete a read-only file
             remove(path)
 
-        tree = self._path(record["id"])
+        tree = self._tree(record["id"], record.get("box"))
         try:
             if tree.exists():
                 shutil.rmtree(raw(tree), onexc=unlock)

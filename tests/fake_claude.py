@@ -67,8 +67,15 @@ elif mode == "overage":
     result()
 elif mode == "fails":
     result(subtype="error_during_execution", is_error=True, result="Limit reached")
+elif mode == "command":
+    say(type="control_request", request_id="r1", request={"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t1", "input": {"command": "npm test"}})
+    note(answer=hear()["response"])
+    result()
 elif mode in ("edit", "outside"):
-    path = str(Path("hello.py" if mode == "edit" else "../../../outside.py").resolve())
+    top = os.environ.get("FAKE_BOX_PATH")  # what a box calls this folder
+    path = f"{top}/hello.py" if top else str(Path("hello.py").resolve())
+    if mode == "outside":
+        path = f"{top}/../other/hello.py" if top else str(Path("../../../outside.py").resolve())
     edit = {"file_path": path, "content": "def hello():\n    return 'hi'\n"}
     say(type="assistant", message={"content": [{"type": "text", "text": "I'll add it.\x1b[2J"}, {"type": "tool_use", "id": "t1", "name": "Write", "input": edit}]})
     say(type="control_request", request_id="r1", request={"subtype": "can_use_tool", "tool_name": "Write", "tool_use_id": "t1", "input": edit})
@@ -76,7 +83,7 @@ elif mode in ("edit", "outside"):
     note(answer=answer)
     allowed = answer["response"]["behavior"] == "allow"
     if allowed:
-        Path(answer["response"]["updatedInput"]["file_path"]).write_text(edit["content"], encoding="utf-8")
+        (Path("hello.py") if top else Path(answer["response"]["updatedInput"]["file_path"])).write_text(edit["content"], encoding="utf-8")
     say(type="user", message={"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": not allowed, "content": "done" if allowed else "refused"}]})
     result()
     hear()  # stays open, as the real one does

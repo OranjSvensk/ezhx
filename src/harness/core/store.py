@@ -65,7 +65,16 @@ class Store:
     @contextmanager
     def _alive(self, run_id):
         """Hold a lock that the operating system lets go of if this program dies. Yields False if another program has it."""
-        path = self._file(run_id, ".lock")
+        with self._lock(self._file(run_id, ".lock")) as held:
+            yield held
+
+    def lock(self, name):
+        """The same kind of lock for something other than a run."""
+        return self._lock(self.home / f"{name}.lock")
+
+    @staticmethod
+    @contextmanager
+    def _lock(path):
         lock = sqlite3.connect(path, timeout=0, isolation_level=None)
         try:
             try:

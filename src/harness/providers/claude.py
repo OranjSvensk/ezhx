@@ -7,6 +7,7 @@ import json
 import posixpath
 import re
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
 
 from ..core.model import Event, HarnessError, RunSpec
@@ -53,6 +54,11 @@ def plan_of(hello):
     return plan
 
 
+def check_model(spec):
+    if spec.model and not MODEL.fullmatch(spec.model):
+        raise HarnessError("That isn't a model name.")
+
+
 class Claude:
     id = "claude"
 
@@ -67,14 +73,20 @@ class Claude:
 
     def open(self, spec: RunSpec):
         tools = READ + WRITE if spec.mode == "write" else READ
-        if spec.model and not MODEL.fullmatch(spec.model):
-            raise HarnessError("That isn't a model name.")
+        check_model(spec)
         command = self._command(*talk(tools), *(["--model", spec.model] if spec.model else []))
-        return ClaudeSession(Process(command, spec.workspace), spec, set(tools))
+        return ClaudeSession(self._start(command, spec.workspace), spec, set(tools))
+
+    def _start(self, command, folder=None):
+        return Process(command, folder or tempfile.gettempdir())
+
+    def ready(self):
+        """Whatever has to be running first. Nothing, outside a box."""
+        return nullcontext()
 
     def check(self):
         """Its version, plan and models. No model is asked anything."""
-        process = Process(self._command(*talk(())), tempfile.gettempdir())
+        process = self._start(self._command(*talk(())))
         try:
             hello = connect(process)
         finally:
@@ -86,8 +98,8 @@ class Claude:
 
     def usage(self):
         """How much of the plan is used, or None if it can't say. No model is asked anything."""
-        process = Process(self._command("-p", "/usage", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", "",
-                                        "--strict-mcp-config", "--no-session-persistence"), tempfile.gettempdir())
+        process = self._start(self._command("-p", "/usage", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", "",
+                                        "--strict-mcp-config", "--no-session-persistence"))
         try:
             process.close_input()
             for found in messages(process, ANSWER_SECONDS):
@@ -102,18 +114,20 @@ class Claude:
 
 
 class ClaudeSession:
-    def __init__(self, process, spec, tools):
-        self._process, self._spec, self._tools = process, spec, tools
+    def __init__(self, process, spec, tools, check_sign_in=plan_of):
+        self._process, self._spec, self._tools, self._check_sign_in = process, spec, tools, check_sign_in
         self._requests, self._started = {}, {}
 
     def events(self):
-        plan_of(connect(self._process))  # checked before the prompt is sent
+        hello = connect(self._process)
+        if self._check_sign_in:  # a local model has no sign-in
+            self._check_sign_in(hello)  # before the prompt is sent
         self._process.send(json.dumps({"type": "user", "message": {"role": "user", "content": self._spec.prompt}}))
         for found in messages(self._process):
             kind = found.get("type")
             if kind == "system" and found.get("subtype") == "init":
                 extra = set(found.get("tools") or []) - self._tools
-                if extra or found.get("apiKeySource") not in (None, "none"):
+                if extra or (self._check_sign_in and found.get("apiKeySource") not in (None, "none")):
                     raise HarnessError(f"{NAME} started with tools or a sign-in this run doesn't allow, so it was stopped.")
             elif kind == "rate_limit_event" and (found.get("rate_limit_info") or {}).get("isUsingOverage"):
                 raise HarnessError("Your plan's limit ran out and paid extra usage began, so the run was stopped.")

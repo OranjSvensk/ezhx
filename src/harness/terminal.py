@@ -28,7 +28,7 @@ def show(event):
         print(f"\n{plain(data['text'])}")
     elif event.kind == "tool_started":
         given = data["input"]
-        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('pattern') or ''), data.get('path', '')) if part))}")
+        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('command') or given.get('pattern') or ''), data.get('path', '')) if part))}")
     elif event.kind == "tool_finished" and not data["worked"]:
         print(f"  ! {plain(data['result'])[:300]}")
     elif event.kind == "ended":
@@ -46,7 +46,7 @@ class TerminalApprover:
             print("Allowed, as you chose for this run.")
             return Decision(True)
         try:
-            reply = input("Allow this? [y]es, [n]o, [a]ll edits in this run, or type what to do instead: ").strip()
+            reply = input("Allow this? [y]es, [n]o, [a]ll in this run, or type what to do instead: ").strip()
         except EOFError:
             return Decision(False, "Nobody was there to answer.")
         if reply.casefold() in ("a", "all"):

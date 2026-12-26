@@ -3,14 +3,14 @@
 One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is early work. Claude Code runs from the terminal. The other agents and the sandbox come later.
+> This is early work. Claude Code runs from the terminal, with or without a box. The other agents come later.
 
 ## The idea
 
 - **My own plans.** The harness runs the official Claude Code, Codex and Antigravity command-line apps with my own sign-in. It never handles their login tokens.
 - **Each run gets its own copy of the code.** My real checkout stays as it is until I accept a change.
 - **Two approvals.** I answer when an agent asks to do something, then review the full diff at the end.
-- **Boxed agents.** Agents will run inside [ezbx](https://github.com/OranjSvensk/ezbx), away from my keys and logs.
+- **Boxed agents.** Agents can run inside [ezbx](https://github.com/OranjSvensk/ezbx), away from my keys and logs.
 
 ## Status
 
@@ -19,7 +19,8 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Core: runs, saved logs, approvals, pause | Built |
 | Workspace: a separate copy per run, diff, accept and reject | Built |
 | Claude adapter and terminal commands | Built, not yet tried on real work |
-| ezbx, Codex, Antigravity and local models | Planned |
+| Boxed runs with ezbx, for Claude and a local model | Built, waiting for a first real run |
+| Codex and Antigravity | Planned |
 | Local web page and GitHub features | Planned |
 
 ## Use it
@@ -45,11 +46,26 @@ The last command makes a copy of the project you're in, asks before each edit an
 | See how much of the plan is used | `harness usage` |
 | Stop everything, or allow it again | `harness pause`, `harness resume` |
 
+### In a box
+
+You also need Docker and a version of ezbx with the `account-login` feature. Set `HARNESS_EZBX` to its full path if it isn't the `ezbx` on your `PATH`.
+
+| To do this | Use |
+|---|---|
+| Set up a box for Claude, then sign in inside it | `harness box claude`, `harness sign-in` |
+| Set up a box for a model on this computer | `harness box local --url http://127.0.0.1:8080` |
+| Use the local model | `harness run local "..." --write` |
+| Run Claude outside its box | `harness run claude "..." --no-box` |
+
+Once Claude's box is set up, `harness run claude` always uses it. If the box can't start, the run doesn't happen. The local box has no internet access, and Claude's box reaches only the sites it needs.
+
 Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOME` to move them.
 
 ## Limits for now
 
-- Claude gets file tools only, with no terminal or web access. Claude Code itself keeps it inside the run's folder. The sandbox will make that a hard boundary.
+- Outside a box, Claude gets file tools only, with no terminal or web access. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
+- In a box, an agent may also ask to run commands. It can read the sign-in kept in that box, so the box can only reach that maker's sites.
+- A box does one thing at a time. Changes waiting in it have to be accepted or rejected before a new run starts there.
 - `--in` shows the agent the files as they are now, but not the earlier conversation.
 - The harness won't start a run when a plan limit is full. If paid extra usage is on in your Claude account, a run that crosses the limit partway is stopped only once Claude Code reports it.
 - On Windows, a review stops if an agent made a Linux link or used a name Windows can't keep. It names the files. A new script also loses its "can be run" mark, because Windows doesn't record it.
@@ -63,6 +79,8 @@ Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOM
 - **A run that loses its program is marked interrupted,** and everything logged up to then is kept.
 - **Accept keeps exactly what I reviewed.** If a file changes after the review, I have to look again.
 - **Secrets block accept.** The scan covers added lines and private file names, and saved logs are screened too. It catches common shapes of secret, not every one.
+- **A box sees only its own copies.** The harness's records, logs and settings are kept where no box can reach them.
+- **A box is stopped before its changes are shown,** so nothing left running in it can change them.
 - **An agent's folder is never trusted.** Hooks don't run, and a swapped or nested Git folder can't make Git run a program.
 
 ## Tests
