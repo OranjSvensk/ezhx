@@ -3,31 +3,97 @@
 One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is early work. There is nothing to run yet.
+> This is v0.1, and I've only tried it on small edits. Claude Code runs from the terminal, with or without a box. Codex, Antigravity and local models run in a box.
 
 ## The idea
 
 - **My own plans.** The harness runs the official Claude Code, Codex and Antigravity command-line apps with my own sign-in. It never handles their login tokens.
 - **Each run gets its own copy of the code.** My real checkout stays as it is until I accept a change.
 - **Two approvals.** I answer when an agent asks to do something, then review the full diff at the end.
-- **Boxed agents.** Agents will run inside [ezbx](https://github.com/OranjSvensk/ezbx), away from my keys and logs.
+- **Boxed agents.** Agents can run inside [ezbx](https://github.com/OranjSvensk/ezbx), away from my keys and logs.
 
 ## Status
 
 | Part | State |
 |---|---|
-| Core: runs, saved logs, approvals, pause | Next |
-| Workspace: a separate copy per run, diff, accept and reject | Planned for v0.1 |
-| Claude adapter and terminal commands | Planned for v0.1 |
-| ezbx, Codex, Antigravity and local models | Planned |
+| Core: runs, saved logs, approvals, pause | Built |
+| Workspace: a separate copy per run, diff, accept and reject | Built |
+| Claude adapter and terminal commands | Built, not yet tried on real work |
+| Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
+| Codex and Antigravity, in a box | Built, tried on small edits |
 | Local web page and GitHub features | Planned |
+
+## Before you use it
+
+- **Bring your own sign-in.** The harness starts the official, unmodified apps, and you sign in to each one yourself. It never reads, copies or shares a login. Each provider's own terms apply to how you use its app and plan, so read them first.
+- **It isn't made or endorsed by** Anthropic, OpenAI or Google.
+- **Read every diff before you accept it.** What you accept runs on your computer later.
+
+## Use it
+
+You need Python 3.12 or later, Git, and Claude Code signed in with a Claude plan.
+
+```sh
+git clone https://github.com/OranjSvensk/oranj-harness
+cd oranj-harness
+pip install .
+harness doctor
+harness run claude "Add a hello function" --write
+```
+
+The last command makes a copy of the project you're in, asks before each edit and ends by showing the whole diff.
+
+| To do this | Use |
+|---|---|
+| Check what's installed and signed in | `harness doctor` |
+| Ask a question about a project | `harness run claude "..."` |
+| Have changes made | `harness run claude "..." --write` |
+| Send it back with a note | `harness run claude "..." --write --in ID` |
+| See past runs, or the changes again | `harness runs`, `harness diff` |
+| Keep or discard the changes | `harness accept -m "..."`, `harness reject` |
+| See how much of the plan is used | `harness usage` |
+| Stop everything, or allow it again | `harness pause`, `harness resume` |
+
+### In a box
+
+You also need Docker and a version of ezbx with the `account-login` feature, which isn't in a release yet. The harness looks in `.oranj-harness/bin` first, then on your `PATH`. Set `HARNESS_EZBX` to use another one.
+
+| To do this | Use |
+|---|---|
+| Set up a box for Claude, then sign in inside it | `harness box claude`, `harness sign-in` |
+| Set up a box for Codex, then sign in inside it | `harness box codex`, `harness sign-in codex` |
+| Set up a box for Antigravity, then sign in inside it | `harness box agy`, `harness sign-in agy` |
+| Set up a box for a model on this computer | `harness box local --url http://127.0.0.1:8080` |
+| Use Codex or Antigravity | `harness run codex "..." --write`, `harness run agy "..." --write` |
+| Use the local model | `harness run local "..." --write` |
+| Run Claude outside its box | `harness run claude "..." --no-box` |
+
+Once Claude's box is set up, `harness run claude` always uses it. If the box can't start, the run doesn't happen. The local box has no internet access, and the others reach only the sites they need.
+
+Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOME` to move them.
+
+## Limits for now
+
+- Outside a box, Claude gets file tools only, with no terminal or web access. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
+- In a box, an agent can also run commands. Claude Code and Codex ask before most of them, but not before ones they consider harmless, such as `grep`. They all show on screen. The agent can read the sign-in kept in that box, so the box can only reach that maker's sites.
+- A box does one thing at a time. Changes waiting in it have to be accepted or rejected before a new run starts there.
+- Antigravity's box can reach `www.googleapis.com`, which other Google services share. Its plan usage can't be read without it.
+- `--in` shows the agent the files as they are now, but not the earlier conversation.
+- The harness won't start a run when a plan limit is full. If paid extra usage is on in your Claude account, a run that crosses the limit partway is stopped only once Claude Code reports it.
+- On Windows, a review stops if an agent made a Linux link or used a name Windows can't keep. It names the files. A new script also loses its "can be run" mark, because Windows doesn't record it.
 
 ## Decisions
 
-- **Python 3.12 with no extra packages.** Much of this builds on my [Workforce](https://github.com/OranjSvensk/workforce) project, which is also Python.
+- **Python 3.12 with no extra packages.** Much of this builds on an earlier project of mine, which is also Python.
 - **The core stands alone.** It doesn't import the web page, GitHub features or Windows-only code, and a test checks that.
+- **Plans only.** API keys and other tokens aren't passed on to an agent, and a run stops before its prompt is sent if Claude Code isn't signed in with a plan.
 - **Pause stops running agents,** not just new ones.
 - **A run that loses its program is marked interrupted,** and everything logged up to then is kept.
+- **Accept keeps exactly what I reviewed.** If a file changes after the review, I have to look again.
+- **Secrets block accept.** The scan covers added lines and private file names, and saved logs are screened too. It catches common shapes of secret, not every one.
+- **A box sees only its own copies.** The harness's records, logs and settings are kept where no box can reach them.
+- **A box is stopped before its changes are shown,** so nothing left running in it can change them.
+- **An agent's folder is never trusted.** Hooks don't run, and a swapped or nested Git folder can't make Git run a program.
 
 ## Tests
 
@@ -37,6 +103,14 @@ The tests use a pretend agent. They need no sign-in and send nothing to a model.
 pip install -e .
 python -m unittest discover -s tests -t .
 ```
+
+There is also a hostile-agent test. It plays a misbehaving agent inside a real box and checks from outside what it managed to do. It needs Docker and ezbx, but no model or sign-in, and it's worth running again after updating either one.
+
+```sh
+python scripts/hostile_test.py
+```
+
+It tries to find planted secrets, change logs, gain power, reach my PC and home network, and trick Git into running a program. It can't cover a flaw in Docker or Linux itself. It also doesn't cover what a box allows on purpose: an agent can read the sign-in kept in its own box, and can send what it sees to the sites that box may reach.
 
 ## License
 

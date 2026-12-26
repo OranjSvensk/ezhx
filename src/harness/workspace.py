@@ -1,0 +1,239 @@
+"""A separate copy of a project for an agent to work in, and what happens to its changes.
+
+The agent's folder is never trusted. Git is always told where its own data is, so
+nothing the agent writes, such as a swapped .git file, can make Git run a program.
+"""
+
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .core.model import HarnessError
+from .core.safety import private_path, secrets_in
+from .core.store import Store
+from .process import find
+from .runtime.ezbx import Box
+
+WORKSPACE_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
+# Names that Windows reserves, or can't hold. Files made in a box with : or \\ arrive with stand-ins from U+F001 to U+F0FF.
+BAD_NAME = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?|.*[. ]|.*[\uf001-\uf0ff].*", re.S)
+LINK_FROM_LINUX = 0xA000001D  # how a link made in a box looks to Windows, which can't follow it
+HUNK = re.compile(rb"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+SAFE = ["-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", "-c", "core.longpaths=true", "-c", "core.quotePath=false"]
+DIFF = ["diff-tree", "-r", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short"]
+
+
+@dataclass(frozen=True)
+class Review:
+    """The exact changes that accept() would keep."""
+    snapshot: str
+    files: list[str]
+    diff: str
+    problems: list[str]
+    ignored: list[str]  # files that .gitignore leaves out, so they would be lost
+
+
+def git(*args, text=True):
+    program = find("git")
+    if not program:
+        raise HarnessError("Git isn't installed.")
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1")
+    done = subprocess.run([program, *SAFE, *map(str, args)], env=env, capture_output=True, stdin=subprocess.DEVNULL)
+    if done.returncode:
+        reason = done.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise HarnessError(f"Git had a problem: {reason[-1][:300] if reason else 'no reason given'}")
+    return done.stdout.decode("utf-8", "replace").strip() if text else done.stdout
+
+
+def raw(path):
+    """A path Windows uses exactly as written. Otherwise it drops a dot at the end of a name."""
+    return f"\\\\?\\{path}" if os.name == "nt" else str(path)
+
+
+class Workspaces:
+    def __init__(self, store: Store):
+        self.store, self.folder = store, store.home / "workspaces"
+        self.folder.mkdir(exist_ok=True)
+
+    # Records ----------------------------------------------------------------
+    def _path(self, workspace_id, suffix=""):
+        if not WORKSPACE_ID.fullmatch(workspace_id):
+            raise HarnessError("Unknown workspace.")
+        return self.folder / f"{workspace_id}{suffix}"
+
+    def get(self, workspace_id):
+        try:
+            return json.loads(self._path(workspace_id, ".json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise HarnessError("Unknown workspace.") from None
+
+    def all(self):
+        return [self.get(path.stem) for path in sorted(self.folder.glob("*.json"), reverse=True)]
+
+    def _save(self, record, **changes):
+        record.update(changes)
+        path = self._path(record["id"], ".json")
+        staged = path.with_suffix(".tmp")
+        staged.write_text(json.dumps(record), encoding="utf-8")
+        staged.replace(path)
+        return record
+
+    def open_record(self, workspace_id):
+        """The record, once it's safe to look at or change."""
+        record = self.get(workspace_id)
+        if record["state"] != "open":
+            raise HarnessError(f"That workspace was already {record['state']}.")
+        if record.get("box"):
+            Box(self.store, record["box"]).ensure_stopped()
+        self.store.recover()
+        if any(run["status"] == "running" and run["workspace"] == record["tree"] for run in self.store.runs()):
+            raise HarnessError("An agent is still working there. Wait for it, or stop it first.")
+        return record
+
+    @staticmethod
+    def _inside(record, *args, **extra):
+        return git(f"--git-dir={record['git_dir']}", f"--work-tree={record['tree']}", *args, **extra)
+
+    # The four steps ---------------------------------------------------------
+    def _tree(self, workspace_id, box):
+        """Where the copy goes. A box sees only its own folder, never the records here."""
+        return (Box(self.store, box).folder / self._path(workspace_id).name if box else self._path(workspace_id)).resolve()
+
+    def create(self, repo, base="HEAD", box=None):
+        """Copy one commit into a new folder. Changes that aren't committed stay behind; "left_out" counts them."""
+        if box and any(r["state"] == "open" and r.get("box") == box for r in self.all()):
+            raise HarnessError("That box still holds changes waiting for you, which a new agent there could alter. Accept or reject them first.")
+        repo = git("-C", repo, "rev-parse", "--show-toplevel")
+        commit = git("-C", repo, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
+        workspace_id = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
+        tree = self._tree(workspace_id, box)
+        tree.parent.mkdir(parents=True, exist_ok=True)
+        git("-C", repo, "worktree", "add", "--quiet", "--detach", "--lock", tree, commit)
+        return self._save({"id": workspace_id, "repo": repo, "tree": str(tree), "base": commit, "snapshot": commit, "state": "open", "box": box,
+                           "git_dir": git("-C", tree, "rev-parse", "--absolute-git-dir"),
+                           "left_out": len(git("-C", repo, "status", "--porcelain").splitlines())})
+
+    def review(self, workspace_id):
+        """Save the folder as it is now, and show how it differs from where it started."""
+        record = self.open_record(workspace_id)
+        self._refuse_nested_git(Path(record["tree"]))
+        self._refuse_unusable(record)
+        self._inside(record, "add", "-A")
+        tree = self._inside(record, "write-tree")
+        if tree != self._inside(record, "rev-parse", f"{record['snapshot']}^{{tree}}"):
+            commit = self._inside(record, "commit-tree", tree, "-p", record["base"], "-m", "Unfinished work")
+            self._inside(record, "update-ref", f"refs/harness/{workspace_id}", commit)
+            self._save(record, snapshot=commit)
+        # Attributes come from the starting commit, so the agent can't mark its changes as binary to hide them.
+        between = [f"--attr-source={record['base']}", *DIFF]
+        ends = [record["base"], record["snapshot"]]
+        ignored = self._inside(record, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+        return Review(record["snapshot"], self._names(record, *ends),
+                      self._inside(record, *between, "-p", "-M", *ends), self._problems(record, *ends),
+                      [name for name in ignored.split("\0") if name])
+
+    def mark_seen(self, workspace_id, snapshot):
+        """Remember which snapshot was shown, so accept can insist on that one."""
+        self._save(self.get(workspace_id), seen=snapshot)
+
+    def accept(self, workspace_id, snapshot, message, branch=None):
+        """Put the reviewed changes on a new branch as one commit. Nothing else in the project moves."""
+        found, record = self.review(workspace_id), self.get(workspace_id)
+        if found.snapshot != snapshot:
+            raise HarnessError("The files changed since that review. Look at the changes again.")
+        if found.snapshot == record["base"] or not found.files:
+            raise HarnessError("There are no changes to accept.")
+        if found.problems:
+            raise HarnessError("These need fixing first: " + "; ".join(found.problems))
+        if not message.strip() or secrets_in(message):
+            raise HarnessError("Write a commit message with no secrets in it.")
+        branch = branch or f"harness/{workspace_id}"
+        git("check-ref-format", "--branch", branch)
+        commit = self._inside(record, "commit-tree", f"{snapshot}^{{tree}}", "-p", record["base"], "-m", message.strip())
+        self._inside(record, "update-ref", f"refs/heads/{branch}", commit, "0" * len(commit))  # only if it doesn't exist yet
+        self._save(record, state="accepted", branch=branch, commit=commit)
+        return self._clean(record)
+
+    def reject(self, workspace_id):
+        """Throw the changes away."""
+        return self._clean(self._save(self.open_record(workspace_id), state="rejected"))
+
+    def tidy(self):
+        """Try again to remove finished folders that were still in use."""
+        return [self._clean(record) for record in self.all() if record["state"] != "open" and not record.get("cleaned")]
+
+    # Checks -----------------------------------------------------------------
+    @staticmethod
+    def _refuse_nested_git(tree):
+        # Git runs inside nested projects while checking them, using settings the agent could have written.
+        for folder, folders, files in os.walk(tree):
+            if Path(folder) != tree and any(name.casefold() == ".git" for name in folders + files):
+                raise HarnessError(f"There is another Git project inside: {Path(folder).relative_to(tree).as_posix()}. Remove its .git first.")
+
+    def _refuse_unusable(self, record):
+        """Name the files Windows can't keep, which would otherwise stop Git with an unclear message."""
+        if os.name != "nt":
+            return
+        found = []
+        for name in self._inside(record, "ls-files", "-z", "--others", "--modified", "--exclude-standard").split("\0"):
+            if any(BAD_NAME.fullmatch(part) for part in name.split("/") if part):
+                found.append(f"{name} has a name Windows can't use")
+                continue
+            try:
+                kind = os.lstat(raw(Path(record["tree"]) / name)).st_reparse_tag if name else 0
+            except FileNotFoundError:
+                continue  # the agent deleted it
+            if kind == LINK_FROM_LINUX:
+                found.append(f"{name} is a link made in Linux")
+        if found:
+            more = f"; and {len(found) - 5} more" if len(found) > 5 else ""
+            raise HarnessError("Windows can't keep these files. Ask the agent to rename or replace them: " + "; ".join(found[:5]) + more)
+
+    def _names(self, record, *ends):
+        out = self._inside(record, *DIFF, "--no-renames", "--name-only", "-z", *ends)
+        return [name for name in out.split("\0") if name]
+
+    def _problems(self, record, *ends):
+        """Private files, and added lines that look like secrets. Says where, never what."""
+        kept = self._inside(record, *DIFF, "--no-renames", "--diff-filter=d", "--name-only", "-z", *ends).split("\0")
+        found = [f"{name} is a private file" for name in kept if name and private_path(name)]
+        found += [f"the name of a file holds {kind}" for name in kept for kind in secrets_in(name)]
+        names = iter(self._names(record, *ends))  # the patch lists files in the same order
+        name, line, old, new = "", 0, 0, 0
+        for text in self._inside(record, *DIFF, "--no-renames", "--text", "-U0", "-p", *ends, text=False).split(b"\n"):
+            if old or new:  # inside a changed block, so this can't be a heading
+                if text.startswith(b"+"):
+                    found += [f"{name}:{line} looks like it holds {kind}" for kind in secrets_in(text[1:].decode("utf-8", "replace"))]
+                    line, new = line + 1, new - 1
+                elif text.startswith(b"-"):
+                    old -= 1
+            elif text.startswith(b"diff --git "):
+                name = next(names)
+            elif block := HUNK.match(text):
+                old, line, new = int(block[1] or 1), int(block[2]), int(block[3] or 1)
+        return found
+
+    def _clean(self, record):
+        """Remove the folder and its saved snapshot. If a file is still in use, tidy() can finish later."""
+        def unlock(remove, path, _):
+            os.chmod(path, stat.S_IWRITE)  # Windows won't delete a read-only file
+            remove(path)
+
+        tree = self._tree(record["id"], record.get("box"))
+        try:
+            if tree.exists():
+                shutil.rmtree(raw(tree), onexc=unlock)
+            if Path(record["git_dir"]).exists():
+                git("-C", record["repo"], "worktree", "remove", "--force", "--force", record["tree"])
+            git("-C", record["repo"], "update-ref", "-d", f"refs/harness/{record['id']}")
+        except (OSError, HarnessError):
+            return self._save(record, cleaned=False)
+        return self._save(record, cleaned=True)

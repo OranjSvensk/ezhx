@@ -1,0 +1,210 @@
+"""Claude Code, run as its own unmodified program with whatever plan it is signed in to.
+
+It gets file tools only. It has no terminal, no web access and no extra tool servers.
+"""
+
+import json
+import posixpath
+import re
+import tempfile
+from contextlib import nullcontext
+from pathlib import Path, PurePosixPath
+
+from ..core.model import Event, HarnessError, RunSpec
+from ..process import Process, find
+
+NAME, TESTED = "Claude Code", (2, 1, 325)
+READ, WRITE = ("Read", "Grep", "Glob"), ("Edit", "Write")
+MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
+ANSWER_SECONDS = 45
+KEPT = 2000  # characters of each tool result kept in the log
+LIMITS = {"session": "5 hours", "weekly_all": "Week"}
+
+
+def talk(tools):
+    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", ",".join(tools),
+            "--strict-mcp-config", "--permission-mode", "manual", "--permission-prompt-tool", "stdio", "--no-session-persistence"]
+
+
+def messages(process, seconds=None):
+    for line in process.lines(seconds):
+        try:
+            found = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(found, dict):
+            yield found
+
+
+def connect(process):
+    """Say hello. No model is asked anything. Returns what the program says about itself."""
+    process.send(json.dumps({"type": "control_request", "request_id": "hello", "request": {"subtype": "initialize"}}))
+    for found in messages(process, ANSWER_SECONDS):
+        if found.get("type") == "control_response":
+            return found["response"].get("response") or {}
+    raise HarnessError(f"{NAME} closed before it was ready. {process.last_error()}".strip())
+
+
+def plan_of(hello):
+    """The plan it is signed in with. Refuses anything that could be billed by use."""
+    account = hello.get("account") or {}
+    plan = account.get("subscriptionType")
+    if not plan or account.get("apiKeySource") not in (None, "none") or account.get("apiProvider") not in (None, "firstParty"):
+        raise HarnessError(f"{NAME} isn't signed in with a plan, so this could cost extra. Run: claude auth login")
+    return plan
+
+
+def check_model(spec):
+    if spec.model and not MODEL.fullmatch(spec.model):
+        raise HarnessError("That isn't a model name.")
+
+
+class Claude:
+    id = "claude"
+
+    def __init__(self, program=None):
+        self._program = program
+
+    def _command(self, *args):
+        program = self._program or [find("claude")]
+        if not program[0]:
+            raise HarnessError(f"{NAME} isn't installed.")
+        return [*program, *args]
+
+    def open(self, spec: RunSpec):
+        tools = READ + WRITE if spec.mode == "write" else READ
+        check_model(spec)
+        command = self._command(*talk(tools), *(["--model", spec.model] if spec.model else []))
+        return ClaudeSession(self._start(command, spec.workspace), spec, set(tools))
+
+    def _start(self, command, folder=None):
+        return Process(command, folder or tempfile.gettempdir())
+
+    def ready(self):
+        """Whatever has to be running first. Nothing, outside a box."""
+        return nullcontext()
+
+    def check(self):
+        """Its version, plan and models. No model is asked anything."""
+        process = self._start(self._command(*talk(())))
+        try:
+            hello = connect(process)
+        finally:
+            process.stop()
+        version = str(hello.get("claude_code_version") or "unknown")
+        numbers = tuple(int(part) for part in re.findall(r"\d+", version)[:3])
+        return {"name": NAME, "version": version, "plan": plan_of(hello), "newer_than_tested": not numbers or numbers > TESTED,
+                "models": [m["value"] for m in hello.get("models", []) if m.get("value")]}
+
+    def usage(self):
+        """How much of the plan is used, or None if it can't say. No model is asked anything."""
+        process = self._start(self._command("-p", "/usage", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", "",
+                                        "--strict-mcp-config", "--no-session-persistence"))
+        try:
+            process.close_input()
+            for found in messages(process, ANSWER_SECONDS):
+                limits = (found.get("usage_report") or {}).get("rate_limits")
+                if limits:
+                    return {"limits": [{"label": LIMITS[each["kind"]], "used": each["percent"], "resets": each.get("resets_at")}
+                                       for each in limits.get("limits", []) if each.get("kind") in LIMITS],
+                            "extra": bool((limits.get("extra_usage") or {}).get("is_enabled"))}
+        finally:
+            process.stop()
+        return None
+
+
+class ClaudeSession:
+    def __init__(self, process, spec, tools, check_sign_in=plan_of):
+        self._process, self._spec, self._tools, self._check_sign_in = process, spec, tools, check_sign_in
+        self._requests, self._started = {}, {}
+
+    def events(self):
+        hello = connect(self._process)
+        if self._check_sign_in:  # a local model has no sign-in
+            self._check_sign_in(hello)  # before the prompt is sent
+        self._process.send(json.dumps({"type": "user", "message": {"role": "user", "content": self._spec.prompt}}))
+        for found in messages(self._process):
+            kind = found.get("type")
+            if kind == "system" and found.get("subtype") == "init":
+                extra = set(found.get("tools") or []) - self._tools
+                if extra or (self._check_sign_in and found.get("apiKeySource") not in (None, "none")):
+                    raise HarnessError(f"{NAME} started with tools or a sign-in this run doesn't allow, so it was stopped.")
+            elif kind == "rate_limit_event" and (found.get("rate_limit_info") or {}).get("isUsingOverage"):
+                raise HarnessError("Your plan's limit ran out and paid extra usage began, so the run was stopped.")
+            elif kind == "control_request":
+                yield from self._request(found)
+            elif kind in ("assistant", "user"):
+                yield from self._message(kind, found.get("message") or {})
+            elif kind == "result":
+                yield Event("usage", {name: (found.get("usage") or {}).get(name, 0) for name in
+                                      ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")})
+                if found.get("is_error") or found.get("subtype") != "success":
+                    yield Event("failed", {"detail": str(found.get("result") or found.get("subtype"))[:300]})
+                else:
+                    yield Event("done")
+                return
+        yield Event("failed", {"detail": f"{NAME} closed early. {self._process.last_error()}".strip()})
+
+    def _message(self, kind, message):
+        content = message.get("content")
+        for block in content if isinstance(content, list) else []:
+            if kind == "assistant" and block.get("type") == "text" and block.get("text", "").strip():
+                yield Event("text", {"text": block["text"]})
+            elif kind == "assistant" and block.get("type") == "tool_use":
+                self._started[block["id"]] = block
+                given = block.get("input") or {}
+                yield Event("tool_started", {"id": block["id"], "tool": block["name"], "input": given, "path": self._shown(given)})
+            elif kind == "user" and block.get("type") == "tool_result":
+                worked, started = not block.get("is_error"), self._started.pop(block.get("tool_use_id"), {})
+                result = block.get("content")
+                if isinstance(result, list):
+                    result = "\n".join(str(part.get("text", "")) for part in result if isinstance(part, dict))
+                yield Event("tool_finished", {"id": block.get("tool_use_id"), "worked": worked, "result": str(result or "")[:KEPT]})
+                if worked and started.get("name") in WRITE:
+                    yield Event("file_changed", {"path": self._shown(started.get("input") or {})})
+
+    def _request(self, found):
+        request, request_id = found.get("request") or {}, found.get("request_id")
+        if request.get("subtype") != "can_use_tool":
+            self._respond({"subtype": "error", "request_id": request_id, "error": "Not supported."})
+            return
+        tool, given = request.get("tool_name"), request.get("input") or {}
+        if tool not in self._tools or not self._inside(given):
+            self._allow(request_id, given, False, "That is outside what this run may do.")
+            yield Event("tool_finished", {"id": request.get("tool_use_id"), "worked": False, "result": f"Refused {tool} outside the run's folder or tools."})
+            return
+        self._requests[request_id] = given
+        yield Event("approval_needed", {"id": request_id, "tool": tool, "input": given, "path": self._shown(given)})
+
+    def _within(self, name):
+        """A file's path from the top of the workspace, or None if it's outside."""
+        if self._spec.seen_as:  # the agent is in a box, so its paths are the box's
+            top = PurePosixPath(self._spec.seen_as)
+            target = PurePosixPath(posixpath.normpath(top / str(name)))
+        else:
+            top = Path(self._spec.workspace).resolve()
+            target = (top / str(name)).resolve()
+        return target.relative_to(top) if target.is_relative_to(top) else None
+
+    def _inside(self, given):
+        found = [self._within(given[name]) for name in ("file_path", "path") if given.get(name)]
+        return all(path is not None and ".git" not in (part.casefold() for part in path.parts) for path in found)
+
+    def _shown(self, given):
+        """The short path to show, or the full one when it's outside the workspace."""
+        name = given.get("file_path") or given.get("path") or ""
+        path = self._within(name) if name else None
+        return path.as_posix() if path is not None else str(name)
+
+    def answer(self, request_id, decision):
+        self._allow(request_id, self._requests.pop(request_id), decision.allow, decision.note or "The answer was no.")
+
+    def _allow(self, request_id, given, allow, note):
+        answer = {"behavior": "allow", "updatedInput": given} if allow else {"behavior": "deny", "message": note}
+        self._respond({"subtype": "success", "request_id": request_id, "response": answer})
+
+    def _respond(self, response):
+        self._process.send(json.dumps({"type": "control_response", "response": response}))
+
+    def stop(self):
+        self._process.stop()
