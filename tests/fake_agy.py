@@ -69,8 +69,10 @@ if mode in ("edit", "outside", "always-only"):
     path = f"{top}/../other/hello.py" if mode == "outside" else f"{top}/hello.py"
     tool = {"toolCallId": "t1", "title": "Create hello.py", "kind": "edit", "content": [{"type": "diff", "path": path, "oldText": None, "newText": "def hello():\n    return 'hi'\n"}]}
     update(sessionUpdate="tool_call", status="pending", **tool)
-elif mode == "search":
-    update(sessionUpdate="tool_call", status="completed", toolCallId="t1", title="tauri news", kind="fetch")
+elif mode in ("search", "helper", "refused"):  # as version 1.6.4 sent them for real
+    what = {"name": "invoke_subagent", "kind": "other", "rawInput": {"Prompt": "Say hello", "Role": "Greeter"}} if mode == "helper" else {"name": "search_web", "kind": "search", "rawInput": {"query": "tauri news"}}
+    update(sessionUpdate="tool_call", status="in_progress", toolCallId="t1", title="A step", **what)
+    update(sessionUpdate="tool_call_update", status="failed" if mode == "refused" else "completed", toolCallId="t1", **what)
 elif mode == "command":
     tool = {"toolCallId": "t1", "title": "Run npm test", "kind": "execute", "rawInput": {"CommandLine": "npm test"}}
     update(sessionUpdate="tool_call", status="pending", **tool)

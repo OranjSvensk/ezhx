@@ -19,7 +19,8 @@ from .claude import ANSWER_SECONDS, KEPT, messages
 NAME, TESTED = "Antigravity", (1, 6, 4)
 PLANS = ("g1-", "free")  # how Google's personal plans are named. Business ones can bill by use
 RULES = ".gemini/config/hooks.json"  # its own rules file, in the box's home folder
-WEB, HELPERS = "search_web|read_url_content|execute_url|browser_subagent|invoke_browser_subagent", "invoke_subagent|define_subagent"
+WEB = ("search_web", "read_url_content", "execute_url", "browser_subagent", "invoke_browser_subagent")
+HELPERS = ("invoke_subagent", "define_subagent")
 ASKING = "default"  # its mode that asks before edits and commands
 
 
@@ -27,9 +28,9 @@ def rules(abilities=()):
     """Its own way to stop a tool before it is used. A search is asked about each time, or refused when it's off.
 
     It has no single switch for these. This works as a setting, not as a wall: the box is the wall."""
-    def rule(matcher, decision, reason):
+    def rule(tools, decision, reason):
         said = json.dumps({"decision": decision, "reason": reason})
-        return {"PreToolUse": [{"matcher": matcher, "hooks": [{"type": "command", "command": f"echo '{said}'", "timeout": 10}]}]}
+        return {"PreToolUse": [{"matcher": "|".join(tools), "hooks": [{"type": "command", "command": f"echo '{said}'", "timeout": 10}]}]}
     found = {"harness-web": rule(WEB, "force_ask", "Web access is asked about each time.") if "search" in abilities else rule(WEB, "deny", "Web search is switched off for this run.")}
     if "helpers" not in abilities:
         found["harness-helpers"] = rule(HELPERS, "deny", "Helper agents are switched off for this run.")
@@ -193,8 +194,10 @@ class AgySession:
         elif kind in ("tool_call", "tool_call_update"):
             yield from self._said()
             tool, new = self._merge(update), update.get("toolCallId") not in self._done
-            if tool.get("kind") == "fetch" and "search" not in self._spec.abilities:
-                raise HarnessError(f"{NAME} went to the web while that is switched off, so it was stopped.")
+            # A second lock, for if its rules didn't load. A refused step is fine, and one that worked isn't.
+            for tools, ability in ((WEB, "search"), (HELPERS, "helpers")):
+                if tool.get("name") in tools and tool.get("status") == "completed" and ability not in self._spec.abilities:
+                    raise HarnessError(f"{NAME} used something that is switched off for this run, so it was stopped.")
             if kind == "tool_call":
                 yield Event("tool_started", {"id": tool["toolCallId"], "tool": self._name(tool), "input": self._given(tool), "path": self._paths(tool)})
             if new and tool.get("status") in ("completed", "failed"):
@@ -213,7 +216,9 @@ class AgySession:
 
     @staticmethod
     def _name(tool):
-        return {"edit": "Edit", "delete": "Delete", "move": "Move", "execute": "Command", "read": "Read", "search": "Search", "fetch": "WebSearch"}.get(tool.get("kind"), "Tool")
+        if tool.get("name") in WEB + HELPERS:
+            return "WebSearch" if tool["name"] in WEB else "Agent"
+        return {"edit": "Edit", "delete": "Delete", "move": "Move", "execute": "Command", "read": "Read", "search": "Search"}.get(tool.get("kind"), "Tool")
 
     @staticmethod
     def _diffs(tool):
@@ -224,6 +229,9 @@ class AgySession:
         diffs = [{"path": self._short(d["path"]), "old": d.get("oldText") or "", "new": d.get("newText") or ""} for d in self._diffs(tool)]
         raw = tool.get("rawInput") if isinstance(tool.get("rawInput"), dict) else {}
         command = next((str(value) for name, value in raw.items() if name.casefold() in ("command", "commandline", "cmd")), None)
+        if tool.get("name") in WEB + HELPERS:
+            wanted = raw.get("query") or raw.get("Url") or raw.get("url") or raw.get("Prompt") or tool.get("title") or ""
+            return {"query" if tool["name"] in WEB else "description": str(wanted)[:KEPT]}
         given = {"command": command} if command else {"what": str(tool.get("title") or "")}
         if not command and not diffs and raw:
             given["details"] = json.dumps(raw)[:KEPT]
@@ -244,7 +252,7 @@ class AgySession:
             return
         self._requests[str(request_id)] = (request_id, options)
         yield Event("approval_needed", {"id": str(request_id), "tool": self._name(tool), "input": self._given(tool), "path": self._paths(tool),
-                                       **({"reads": True} if tool.get("kind") in ("fetch", "search") else {})})
+                                       **({"reads": True} if tool.get("name") in WEB + HELPERS else {})})
 
     def answer(self, request_id, decision):
         self._reply(*self._requests.pop(request_id), decision.allow)

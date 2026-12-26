@@ -21,7 +21,7 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Claude adapter and terminal commands | Built, not yet tried on real work |
 | Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
 | Codex and Antigravity, in a box | Built, tried on small edits |
-| Web search, helper agents and skills | Built, not yet tried with a real prompt |
+| Web search, helper agents and skills | Built, tried with real prompts only for switching them off in Antigravity |
 | Desktop app in Rust | Built with a terminal, files and attachments, Windows only so far |
 | GitHub features | Planned |
 
@@ -117,7 +117,7 @@ What an agent searches for is sent to its maker, so a search can carry something
 - Outside a box, Claude gets file tools, and web search and helpers if I switch them on. It has no terminal. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
 - In a box, an agent can also run commands. Claude Code and Codex ask before most of them, but not before ones they consider harmless, such as `grep`. They all show on screen. The agent can read the sign-in kept in that box, so the box can only reach that maker's sites.
 - A box does one thing at a time. Changes waiting in it have to be accepted or rejected before a new run starts there.
-- Antigravity has no real off switch for web search and helpers. The harness gives it a rule that refuses them, and stops the run if it sees it open a web page anyway.
+- Antigravity has no off switch of its own for web search and helpers. The harness gives it a rule that refuses them, and stops the run if one gets through anyway.
 - Antigravity's box can reach `www.googleapis.com`, which other Google services share. Its plan usage can't be read without it.
 - `--in` carries on the same conversation when the agent still has it. If it doesn't, the harness says so, and the next note starts a new one with the files as they are.
 - An image can be up to 5 MB, with five to a message. Text files are sent as part of the message.

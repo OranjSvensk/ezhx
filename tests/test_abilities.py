@@ -91,11 +91,15 @@ class AbilityTests(InABox):
         rules = json.loads(self.noted()["laid"][".gemini/config/hooks.json"][0])
         self.assertEqual((list(rules), "force_ask" in json.dumps(rules)), (["harness-web"], True))
 
-    def test_antigravity_is_stopped_if_it_goes_to_the_web_anyway(self):
+    def test_antigravity_is_held_to_it_if_its_rules_fail(self):
         app = self.app("agy")
-        self.assertEqual(self.go(app, "agy", "search", ["search"])[0]["status"], "done")
-        ended, seen = self.go(app, "agy", "search")
-        self.assertEqual((ended["status"], "switched off" in seen[-1][1]["detail"]), ("failed", True))
+        for mode, ability, shown in (("search", "search", ("WebSearch", {"query": "tauri news"})), ("helper", "helpers", ("Agent", {"description": "Say hello"}))):
+            with self.subTest(mode):
+                ended, seen = self.go(app, "agy", mode, [ability])
+                self.assertEqual((ended["status"], [(d["tool"], d["input"]) for kind, d in seen if kind == "tool_started"]), ("done", [shown]))
+                ended, seen = self.go(app, "agy", mode)
+                self.assertEqual((ended["status"], "switched off" in seen[-1][1]["detail"]), ("failed", True))
+        self.assertEqual(self.go(app, "agy", "refused")[0]["status"], "done")  # its rules did their job
 
     def test_bad_requests(self):
         app = self.app("local")
