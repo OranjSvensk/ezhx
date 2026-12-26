@@ -106,7 +106,7 @@ def run(args, store, work):
     record = work.open_record(pick(work, args.into)) if args.into else None
     if record and record.get("box") != boxed:
         raise HarnessError("That copy belongs to a different place to run. Use the same agent as before.")
-    print(f"Running in the {boxed} box, where it may ask to run commands." if boxed else "Running without a box, so it gets file tools only.")
+    print(f"Running in the {boxed} box, where it can also run commands." if boxed else "Running without a box, so it gets file tools only.")
     with provider.ready():
         record, run_id = start(args, store, work, provider, boxed, record)
     if args.write or args.into:

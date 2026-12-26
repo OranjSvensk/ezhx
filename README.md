@@ -19,7 +19,7 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Core: runs, saved logs, approvals, pause | Built |
 | Workspace: a separate copy per run, diff, accept and reject | Built |
 | Claude adapter and terminal commands | Built, not yet tried on real work |
-| Boxed runs with ezbx, for Claude and a local model | Built, waiting for a first real run |
+| Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
 | Codex and Antigravity | Planned |
 | Local web page and GitHub features | Planned |
 
@@ -64,7 +64,7 @@ Runs and logs are kept in `.oranj-harness` in your home folder. Set `HARNESS_HOM
 ## Limits for now
 
 - Outside a box, Claude gets file tools only, with no terminal or web access. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
-- In a box, an agent may also ask to run commands. It can read the sign-in kept in that box, so the box can only reach that maker's sites.
+- In a box, an agent can also run commands. Claude Code asks before most of them, but not before ones it considers read-only, such as `grep`. They all show on screen. The agent can read the sign-in kept in that box, so the box can only reach that maker's sites.
 - A box does one thing at a time. Changes waiting in it have to be accepted or rejected before a new run starts there.
 - `--in` shows the agent the files as they are now, but not the earlier conversation.
 - The harness won't start a run when a plan limit is full. If paid extra usage is on in your Claude account, a run that crosses the limit partway is stopped only once Claude Code reports it.
