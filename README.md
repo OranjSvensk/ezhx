@@ -92,6 +92,14 @@ pip install -e .
 python -m unittest discover -s tests -t .
 ```
 
+There is also a hostile-agent test. It plays a misbehaving agent inside a real box and checks from outside what it managed to do. It needs Docker and ezbx, but no model or sign-in, and it's worth running again after updating either one.
+
+```sh
+python scripts/hostile_test.py
+```
+
+It tries to find planted secrets, change logs, gain power, reach my PC and home network, and trick Git into running a program. It can't cover a flaw in Docker or Linux itself. It also doesn't cover what a box allows on purpose: an agent can read the sign-in kept in its own box, and can send what it sees to the sites that box may reach.
+
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Ryan Ven.
