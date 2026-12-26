@@ -14,6 +14,7 @@ from pathlib import PurePosixPath
 from .. import __version__
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import NO_WINDOW, Process, child_env, find
+from ..runtime.ezbx import TOOLS
 from .claude import ANSWER_SECONDS, KEPT, messages
 
 NAME, TESTED = "Antigravity", (1, 6, 4)
@@ -63,10 +64,10 @@ class Talk:
         return self.ask("initialize", {"protocolVersion": 1, "clientInfo": {"name": "oranj-harness", "title": "Oranj Harness", "version": __version__},
                                        "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}})
 
-    def session(self, folder, conversation=None):
+    def session(self, folder, conversation=None, tools=False):
         """Open a conversation, a new one or an earlier one. Refuses anything but a personal plan."""
         found = self.ask("session/resume" if conversation else "session/new",
-                         {"cwd": folder, "mcpServers": [], **({"sessionId": conversation} if conversation else {})})
+                         {"cwd": folder, "mcpServers": [{"type": "http", "name": "tools", "url": TOOLS, "headers": []}] if tools else [], **({"sessionId": conversation} if conversation else {})})
         tier = ((found.get("_meta") or {}).get("antigravity") or {}).get("tier") or {}
         if not str(tier.get("id")).startswith(PLANS):
             raise HarnessError(f"{NAME} isn't signed in with a personal Google AI plan, so this could cost extra.")
@@ -146,7 +147,7 @@ class AgySession:
 
     def events(self):
         self._talk.hello()
-        found, _ = self._talk.session(self._spec.seen_as, self._spec.conversation)  # the plan is checked before the prompt is sent
+        found, _ = self._talk.session(self._spec.seen_as, self._spec.conversation, "tools" in self._spec.abilities)  # the plan is checked before the prompt is sent
         session = found.get("sessionId") or self._spec.conversation
         yield Event("conversation", {"id": session})
         self._talk.ask("session/set_mode", {"sessionId": session, "modeId": ASKING})

@@ -21,6 +21,8 @@ BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan"
          "local": "Claude Code with your local model"}
 SIGN_IN = {"claude": ["auth", "login"], "codex": ["login", "--device-auth"], "agy": ["login", "--no-browser"]}  # these boxes use an account, and how to sign in
 CONTRACT = 1
+KEY_NAME = "HARNESS_TOOLS_KEY"  # how ezbx is given the key to the gate for connected tools
+TOOLS = "http://gateway:8001/mcp"  # where a box finds that gate. ezbx passes it on
 MISSING = "Install ezbx, put it in the harness's bin folder, or set HARNESS_EZBX to its full path."
 
 
@@ -130,8 +132,22 @@ class Box:
                 raise HarnessError("An agent is still working in that box. Wait for it, or stop it first.")
             yield
 
+    def _route(self, gate):
+        """Open the box's one way to the gate for connected tools, or close it. The key goes to ezbx's gateway, not the box."""
+        try:
+            before = tomllib.loads((self.home / "ezbx.toml").read_text(encoding="utf-8"))["box"][self.name].get("board")
+        except (OSError, ValueError, KeyError, TypeError):
+            before = None
+        if gate:
+            if "board-route" not in (self._ask("version").get("features") or []):
+                raise HarnessError("This ezbx can't connect tools. It needs a version with: board-route.")
+            self.env[KEY_NAME] = gate.key
+            self._ask("box", "update", "--box", self.name, "--board-url", gate.url, "--board-key-env", KEY_NAME)
+        elif before:
+            self._ask("box", "update", "--box", self.name, "--clear-board")
+
     @contextmanager
-    def up(self):
+    def up(self, gate=None):
         """The box, started fresh and stopped at the end whatever happens."""
         if not self.is_set_up:
             raise HarnessError(f"Set the box up first: harness box {self.kind}")
@@ -139,6 +155,7 @@ class Box:
         with self.hold():
             self._stop()  # one left behind by a crash
             try:
+                self._route(gate)
                 self._ask("start", "--box", self.name)
                 yield self
             finally:

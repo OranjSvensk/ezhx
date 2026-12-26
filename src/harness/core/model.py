@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 FROM_AGENT = {"conversation", "text", "tool_started", "tool_finished", "approval_needed", "file_changed", "usage", "done", "failed"}
-ABILITIES = ("search", "helpers", "skills")  # what you can switch on for a run: web search, helper agents and skills
+ABILITIES = ("search", "helpers", "skills", "tools")  # what you can switch on for a run: web search, helper agents, skills and connected tools
 FROM_HARNESS = {"prompt", "approval_answered", "ended"}
 
 

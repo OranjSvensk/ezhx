@@ -39,7 +39,7 @@ def show(event):
         print(f"\n{plain(data['text'])}")
     elif event.kind == "tool_started":
         given = data["input"]
-        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('command') or given.get('pattern') or given.get('query') or given.get('skill') or given.get('description') or ('' if data.get('path') else given.get('what', ''))), data.get('path', '')) if part))}")
+        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('command') or given.get('pattern') or given.get('query') or given.get('skill') or given.get('description') or (f"{given.get('server')}: {given.get('name')}" if data['tool'] == 'Connected' else '') or ('' if data.get('path') else given.get('what', ''))), data.get('path', '')) if part))}")
     elif event.kind == "tool_finished" and not data["worked"]:
         print(f"  ! {plain(data['result'])[:300]}")
     elif event.kind == "ended":
@@ -48,20 +48,24 @@ def show(event):
 
 class TerminalApprover:
     def __init__(self):
-        self._all = False
+        self._all, self._each = False, set()
 
     def ask(self, event):
         tool, given = event.data["tool"], event.data["input"]
         print(f"\n{plain(tool)} {plain(event.data.get('path', ''))}\n{plain(proposed(tool, given))}")
-        if self._all:
+        each = event.data.get("each")
+        if each in self._each if each else self._all:
             print("Allowed, as you chose for this run.")
             return Decision(True)
         try:
-            reply = input("Allow this? [y]es, [n]o, [a]ll in this run, or type what to do instead: ").strip()
+            reply = input("Allow this? [y]es, [n]o, [a]ll like this in this run, or type what to do instead: ").strip()
         except EOFError:
             return Decision(False, "Nobody was there to answer.")
         if reply.casefold() in ("a", "all"):
-            self._all = True
+            if each:
+                self._each.add(each)
+            else:
+                self._all = True
         if reply.casefold() in ("y", "yes", "a", "all"):
             return Decision(True)
         return Decision(False, "" if reply.casefold() in ("", "n", "no") else reply)

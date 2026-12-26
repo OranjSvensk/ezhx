@@ -20,7 +20,8 @@ ANSWER_SECONDS = 45
 # The tools behind each ability. The helper tool goes by two names. None of them can change a file by itself.
 ABILITY_TOOLS = {"search": ("WebSearch",), "helpers": ("Agent", "Task"), "skills": ("Skill",)}
 # A helper left working in the background would be cut off when the run ends.
-QUIET = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}
+QUIET = {"MCP_TOOL_TIMEOUT": "86400000", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}
+CONNECTED = "mcp__tools__"  # how it names connected tools. The gate asks about those, so they aren't asked about here too
 KEPT = 2000  # characters of each tool result kept in the log
 LIMITS = {"session": "5 hours", "weekly_all": "Week"}
 
@@ -129,7 +130,7 @@ class Claude:
 class ClaudeSession:
     def __init__(self, process, spec, tools, check_sign_in=plan_of):
         self._process, self._spec, self._tools, self._check_sign_in = process, spec, tools, check_sign_in
-        self._requests, self._started = {}, {}
+        self._requests, self._started, self._quiet = {}, {}, set()
 
     def events(self):
         hello = connect(self._process)
@@ -139,7 +140,7 @@ class ClaudeSession:
         for found in messages(self._process):
             kind = found.get("type")
             if kind == "system" and found.get("subtype") == "init":
-                extra = set(found.get("tools") or []) - self._tools
+                extra = {tool for tool in found.get("tools") or [] if not self._connected(tool)} - self._tools
                 if extra or (self._check_sign_in and found.get("apiKeySource") not in (None, "none")):
                     raise HarnessError(f"{NAME} started with tools or a sign-in this run doesn't allow, so it was stopped.")
                 if found.get("session_id"):
@@ -160,6 +161,9 @@ class ClaudeSession:
                 return
         yield Event("failed", {"detail": f"{NAME} closed early. {self._process.last_error()}".strip()})
 
+    def _connected(self, tool):
+        return "tools" in self._spec.abilities and str(tool).startswith(CONNECTED)
+
     def _content(self):
         pictures = [{"type": "image", "source": {"type": "base64", "media_type": image.kind, "data": image.data}} for image in self._spec.images]
         return [*pictures, {"type": "text", "text": self._spec.prompt}] if pictures else self._spec.prompt
@@ -169,6 +173,10 @@ class ClaudeSession:
         for block in content if isinstance(content, list) else []:
             if kind == "assistant" and block.get("type") == "text" and block.get("text", "").strip():
                 yield Event("text", {"text": block["text"]})
+            elif kind == "assistant" and block.get("type") == "tool_use" and self._connected(block.get("name")):
+                self._quiet.add(block.get("id"))  # the gate reports these
+            elif kind == "user" and block.get("type") == "tool_result" and block.get("tool_use_id") in self._quiet:
+                pass
             elif kind == "assistant" and block.get("type") == "tool_use":
                 self._started[block["id"]] = block
                 given = block.get("input") or {}
@@ -188,6 +196,9 @@ class ClaudeSession:
             self._respond({"subtype": "error", "request_id": request_id, "error": "Not supported."})
             return
         tool, given = request.get("tool_name"), request.get("input") or {}
+        if self._connected(tool):
+            self._allow(request_id, given, True, "")
+            return
         if tool not in self._tools or not self._inside(given):
             self._allow(request_id, given, False, "That is outside what this run may do.")
             yield Event("tool_finished", {"id": request.get("tool_use_id"), "worked": False, "result": f"Refused {tool} outside the run's folder or tools."})

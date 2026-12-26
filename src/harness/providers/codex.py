@@ -15,6 +15,7 @@ from pathlib import PurePosixPath
 from .. import __version__
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, find
+from ..runtime.ezbx import TOOLS
 from .claude import ANSWER_SECONDS, KEPT, check_model, messages
 
 NAME, TESTED = "Codex", (0, 172, 0)
@@ -33,6 +34,8 @@ def switches(abilities=()):
         return "true" if on else "false"
     chosen = {"web_search": '"cached"' if "search" in abilities else '"disabled"', "features.multi_agent": "false", "features.multi_agent_v2": flag("helpers" in abilities),
               "skills.include_instructions": flag("skills" in abilities), "skills.bundled.enabled": "false"}
+    if "tools" in abilities:  # the gate asks about each call, and an answer can take a while
+        chosen |= {"mcp_servers.tools.url": f'"{TOOLS}"', "mcp_servers.tools.tool_timeout_sec": "86400", "mcp_servers.tools.default_tools_approval_mode": '"approve"'}
     return [part for name, value in chosen.items() for part in ("-c", f"{name}={value}")]
 
 

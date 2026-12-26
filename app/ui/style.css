@@ -153,3 +153,4 @@ select,input:not([type=checkbox]){border:1px solid var(--line);border-radius:8px
 .built{margin:0;padding:10px 12px;background:#131313;color:#cfcfcb;border-radius:8px;font-size:12px;overflow-x:auto;white-space:pre}.plan .warn{margin:0}.note{display:block}
 .uses{display:flex;gap:2px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);color:var(--soft)}.uses .switch{font-size:13px;min-height:32px}.uses input:disabled{opacity:.4;cursor:default}
 .skill{flex:1;min-width:200px;display:grid}.skill small{color:var(--soft)}.projects h2 small{flex-basis:auto}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;align-items:end}.form label{display:grid;gap:4px;font-size:13px;color:var(--soft)}

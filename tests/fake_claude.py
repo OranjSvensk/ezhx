@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 mode, notes = sys.argv[1], Path(sys.argv[2])
@@ -28,6 +29,13 @@ def hear():
     if not line:
         raise SystemExit(0)
     return json.loads(line)
+
+
+def ask_gate(url, key, method, params):
+    asked = urllib.request.Request(url, json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(), {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(asked, timeout=30) as reply:
+        text = reply.read().decode()
+    return json.loads(text.split("data: ", 1)[-1])["result"]
 
 
 def result(**extra):
@@ -75,6 +83,16 @@ elif mode in ("search", "helper", "skill"):
     say(type="assistant", message={"content": [{"type": "tool_use", "id": "t1", "name": tool, "input": wanted}]})
     say(type="control_request", request_id="r1", request={"subtype": "can_use_tool", "tool_name": tool, "tool_use_id": "t1", "input": wanted})
     note(answer=hear()["response"])
+    result()
+elif mode == "connected":  # as ezbx would pass it on: with the key added outside the box
+    gate, key = os.environ["FAKE_GATE"].split("|")
+    note(offered=ask_gate(gate, key, "tools/list", {}), started=True)
+    for _ in range(2):
+        say(type="assistant", message={"content": [{"type": "tool_use", "id": "m1", "name": "mcp__tools__notes__add_note", "input": {"text": "hi"}}]})
+        say(type="control_request", request_id="r1", request={"subtype": "can_use_tool", "tool_name": "mcp__tools__notes__add_note", "tool_use_id": "m1", "input": {"text": "hi"}})
+        note(permission=hear()["response"]["response"]["behavior"])
+        note(reply=ask_gate(gate, key, "tools/call", {"name": "notes__add_note", "arguments": {"text": "hi"}}))
+        say(type="user", message={"content": [{"type": "tool_result", "tool_use_id": "m1", "content": "Added."}]})
     result()
 elif mode == "command":
     say(type="control_request", request_id="r1", request={"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t1", "input": {"command": "npm test"}})

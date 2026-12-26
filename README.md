@@ -22,6 +22,7 @@ One local place to run the AI coding agents I already pay for, plus models on my
 | Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
 | Codex and Antigravity, in a box | Built, tried on small edits |
 | Web search, helper agents and skills | Built, tried with real prompts only for switching them off in Antigravity |
+| Connected tools for each project | Built, not yet tried with a real prompt |
 | Desktop app in Rust | Built with a terminal, files and attachments, Windows only so far |
 | GitHub features | Planned |
 
@@ -51,7 +52,7 @@ The last command makes a copy of the project you're in, asks before each edit an
 | Ask a question about a project | `harness run claude "..."` |
 | Have changes made | `harness run claude "..." --write` |
 | Let it search the web, or use helper agents | add `--search` or `--helpers` |
-| Leave skills out | add `--no-skills` |
+| Leave skills or connected tools out | add `--no-skills` or `--no-tools` |
 | Send it back with a note | `harness run claude "..." --write --in ID` |
 | See past runs, or the changes again | `harness runs`, `harness diff` |
 | Keep or discard the changes | `harness accept -m "..."`, `harness reject` |
@@ -111,6 +112,18 @@ A skill is a folder with a `SKILL.md` in it. Adding one in the app copies it to 
 Helpers can only use what the agent itself may use, and their edits and commands are asked about in the same way. They use up a plan faster.
 
 What an agent searches for is sent to its maker, so a search can carry something from the project with it.
+
+### Connected tools
+
+An agent in a box can use outside tools that speak the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), such as one for GitHub. I add them in the app under **Boxes and projects**, as a command or a web address, and switch each one on for the projects that need it.
+
+- **I'm asked before every use,** with everything the agent wants to send. A yes to everything else in a run doesn't cover these. I can keep a yes for one tool until the run ends.
+- **Keys stay out of the box.** The agent calls the harness through ezbx's gateway, and the harness calls the tool. A key goes only to its own tool, and is saved locked to my Windows account.
+- **A tool given as a command runs on my PC, outside any box,** with everything I can reach. Only add ones you trust.
+- **A project can't bring its own.** Settings such as `.mcp.json` in a project are ignored, because whoever wrote them would be choosing what runs on my PC.
+- **What a tool sends back goes to the agent as it is.** A web page or an issue could hold words meant to mislead it, so read what it asks for next.
+
+Tools that need a browser sign-in (OAuth) don't work yet. Neither do connected tools without a box, or saving a key anywhere but Windows.
 
 ## Limits for now
 

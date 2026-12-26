@@ -10,7 +10,7 @@ import re
 import sys
 import threading
 
-from . import __version__, files, skills
+from . import __version__, files, skills, tools
 from .console import Console
 from .core.model import Decision, HarnessError
 from .engine import AGENTS, Engine
@@ -28,20 +28,25 @@ class Asker:
     """Waits for the app's answer to each question."""
 
     def __init__(self):
-        self._answers, self._open, self._all, self._lock = queue.Queue(), None, False, threading.Lock()
+        self._answers, self._open, self._all, self._each, self._lock = queue.Queue(), None, False, set(), threading.Lock()
 
     def ask(self, event):
         with self._lock:
-            if self._all:
+            each = event.data.get("each")  # a connected tool, which a yes to everything else doesn't cover
+            if each in self._each if each else self._all:
                 return Decision(True)
-            self._open = event.data["id"]
+            self._open = event.data["id"], each
         return self._answers.get()
 
     def answer(self, request_id, decision, rest):
         with self._lock:
-            if self._open is None or self._open != request_id:
+            if self._open is None or self._open[0] != request_id:
                 raise HarnessError("That question isn't open any more.")
-            self._open, self._all = None, self._all or (rest and decision.allow)
+            each, self._open = self._open[1], None
+            if rest and decision.allow and each:
+                self._each.add(each)
+            elif rest and decision.allow:
+                self._all = True
         self._answers.put(decision)
 
     def give_up(self):
@@ -63,7 +68,8 @@ class Link:
         self._methods = {name: getattr(self, f"do_{name}") for name in
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
-                          "box_set_up", "box_check", "servers", "skills", "add_skill", "remove_skill")}
+                          "box_set_up", "box_check", "servers", "skills", "add_skill", "remove_skill",
+                          "tools", "add_tools", "remove_tools", "choose_tools")}
         self._builds = {}
         self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
 
@@ -205,6 +211,24 @@ class Link:
 
     def do_remove_skill(self, name):
         return skills.remove(self.store, name)
+
+    # Connected tools --------------------------------------------------------------------
+    def do_tools(self):
+        return tools.listed(self.store)
+
+    def do_add_tools(self, name, where, variable=None, key=None):
+        with self._lock:
+            return tools.add(self.store, name, where, variable, key)
+
+    def do_remove_tools(self, name):
+        with self._lock:
+            return tools.remove(self.store, name)
+
+    def do_choose_tools(self, project, name, on):
+        if project not in self._projects():
+            raise HarnessError("Add that project first.")
+        with self._lock:
+            return tools.choose(self.store, project, name, on)
 
     # Running ---------------------------------------------------------------------------
     def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=()):

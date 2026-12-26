@@ -26,10 +26,17 @@ def value(flag):
 
 match args[0]:
     case "version":
-        answer(version="9.9.9", contractVersion=1, features=["lifecycle-v1"] + ([] if claude_mode == "old-ezbx" else ["account-login"]))
+        answer(version="9.9.9", contractVersion=1, features=["lifecycle-v1"] + ([] if claude_mode == "old-ezbx" else ["account-login"]) + ([] if claude_mode == "no-route" else ["board-route"]))
     case "create":
         home.mkdir(parents=True, exist_ok=True)
         (home / "ezbx.toml").write_text(value("--workspace"))
+        answer({})
+    case "box":  # its one change here: the way to connected tools
+        known["board"] = None if "--clear-board" in args else value("--board-url")
+        settings = home / "ezbx.toml"
+        known["workspace"] = known.get("workspace") or settings.read_text()
+        settings.write_text(known["workspace"] if not known["board"] else f"{known['workspace']}")
+        (home / "board").write_text(known["board"] or "")
         answer({})
     case "build":
         notes.write_text(json.dumps(known))
@@ -89,4 +96,4 @@ match args[0]:
         where = value("--cwd")
         folder = Path((home / "ezbx.toml").read_text()) / Path(where).relative_to("/workspace")
         fake = [sys.executable, str(Path(__file__).with_name(f"fake_{command[0]}.py")), claude_mode, str(notes.with_name(f"{command[0]}.json")), *command[1:]]
-        raise SystemExit(subprocess.run(fake, cwd=folder, env={**os.environ, "FAKE_BOX_PATH": where}).returncode)
+        raise SystemExit(subprocess.run(fake, cwd=folder, env={**os.environ, "FAKE_BOX_PATH": where, "FAKE_GATE": f"{known.get('board') or ''}|{os.environ.get('HARNESS_TOOLS_KEY', '')}"}).returncode)

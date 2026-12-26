@@ -3,11 +3,12 @@
 The box is the boundary, so here an agent may also run commands.
 """
 
+import json
 from dataclasses import replace
 
 from ..core.model import HarnessError, RunSpec
 from ..process import Process
-from ..runtime.ezbx import Box, git_env
+from ..runtime.ezbx import TOOLS, Box, git_env
 from .agy import Agy, AgySession, rules
 from .claude import QUIET, Claude, ClaudeSession, check_model, plan_of, talk, tools_for
 from .codex import Codex, CodexSession, switches
@@ -25,8 +26,8 @@ class BoxedClaude(Claude):
     def _start(self, command, folder=None):
         return Process(command, self.box.folder, self.box.env)
 
-    def ready(self):
-        return self.box.up()
+    def ready(self, gate=None):
+        return self.box.up(gate)
 
     def usage(self):
         return None if self.local else super().usage()
@@ -37,7 +38,8 @@ class BoxedClaude(Claude):
         tools = tools_for(spec, *(["Bash"] if spec.mode == "write" else []))
         self.box.prepare_git(where)
         self.box.lay_out({SKILLS_CARD: (b'{"name": "yours"}', False), **spec.skills})
-        command = self.box.command("claude", *talk(tools, spec.conversation, keep=True, skills="/home/agent/.agents" if "skills" in spec.abilities else None), *(LOCAL_SETTINGS if self.local else []),
+        command = self.box.command("claude", *talk(tools, spec.conversation, keep=True, skills="/home/agent/.agents" if "skills" in spec.abilities else None),
+                                   *(["--mcp-config", json.dumps({"mcpServers": {"tools": {"type": "http", "url": TOOLS}}})] if "tools" in spec.abilities else []), *(LOCAL_SETTINGS if self.local else []),
                                    *(["--model", spec.model] if spec.model else []), cwd=where,
                                    env=[*git_env(where), *(f"{name}={value}" for name, value in QUIET.items())])
         return BoxedSession(self._start(command), replace(spec, seen_as=where), set(tools), self.box, None if self.local else plan_of)
@@ -51,8 +53,8 @@ class BoxedCodex(Codex):
     def _start(self, folder=None):
         return Process([*self._program, *switches(), "app-server"], self.box.folder, self.box.env)
 
-    def ready(self):
-        return self.box.up()
+    def ready(self, gate=None):
+        return self.box.up(gate)
 
     def open(self, spec: RunSpec):
         check_model(spec)
@@ -77,8 +79,8 @@ class BoxedAgy(Agy):
     def _folder(self):
         return "/workspace"
 
-    def ready(self):
-        return self.box.up()
+    def ready(self, gate=None):
+        return self.box.up(gate)
 
     def open(self, spec: RunSpec):
         check_model(spec)

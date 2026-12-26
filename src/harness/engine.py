@@ -1,14 +1,15 @@
 """Start a run and look after its copy. The commands and the desktop app both use this, so they behave the same."""
 
+from contextlib import nullcontext
 from pathlib import Path
 
-from . import skills
+from . import skills, tools
 from .core import runner
 from .core.model import ABILITIES, HarnessError, RunSpec
 from .providers import PROVIDERS
 from .providers.boxed import boxed as in_box
 from .runtime.ezbx import Box, set_up_boxes
-from .workspace import Workspaces
+from .workspace import Workspaces, git
 
 AGENTS = [*PROVIDERS, "local"]
 
@@ -50,7 +51,14 @@ class Engine:
         if record and record.get("box") != boxed:
             raise HarnessError("That copy belongs to a different place to run. Use the same agent as before.")
         notice(f"Running in the {boxed} box, where it can also run commands." if boxed else "Running without a box, so it gets file tools only.")
-        with provider.ready():
+        wanted = {}
+        if "tools" in abilities:
+            wanted = tools.chosen(self.store, record["repo"] if record else git("-C", project, "rev-parse", "--show-toplevel"))
+            if wanted and not boxed:
+                notice("Connected tools need a box, so none are used in this run.")
+            if not wanted or not boxed:
+                abilities, wanted = abilities - {"tools"}, {}
+        with (tools.Gate(wanted, notice) if wanted else nullcontext()) as gate, provider.ready(**({"gate": gate} if boxed else {})):
             self._check_plan(provider, boxed, model, notice)
             if stop and stop.is_set():
                 raise HarnessError("Stopped before it began.")
@@ -78,7 +86,7 @@ class Engine:
                     answered.append(True)
                 show(event)
 
-            run_id = runner.run(self.store, spec, provider.open, approver, follow, began=lambda run_id: began(run_id, record), stop=stop)
+            run_id = runner.run(self.store, spec, (lambda spec: tools.Gated(provider.open(spec), gate)) if gate else provider.open, approver, follow, began=lambda run_id: began(run_id, record), stop=stop)
             if earlier and not answered and self.store.run(run_id)["status"] == "failed":
                 self.work.remember(record["id"], agent, None)
                 notice("The earlier conversation couldn't be carried on. Send your message again to start a new one here.")

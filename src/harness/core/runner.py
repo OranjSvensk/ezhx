@@ -89,7 +89,7 @@ def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session],
 
 
 def _decide(spec, approver, event):
-    if spec.mode == "read" and event.data.get("reads") is not True:  # a web search, a helper or a skill changes no files
+    if spec.mode == "read" and event.data.get("reads") is not True:  # these change none of the project's files, so you decide
         return Decision(False, "This run can only read.")
     decision = approver.ask(event)
     return decision if isinstance(decision, Decision) and decision.allow is True else Decision(False, getattr(decision, "note", ""))
