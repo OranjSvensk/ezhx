@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 mode, notes, args = sys.argv[1], Path(sys.argv[2]), sys.argv[3:]
@@ -73,6 +74,18 @@ elif mode in ("search", "helper", "refused"):  # as version 1.6.4 sent them for 
     what = {"name": "invoke_subagent", "kind": "other", "rawInput": {"Prompt": "Say hello", "Role": "Greeter"}} if mode == "helper" else {"name": "search_web", "kind": "search", "rawInput": {"query": "tauri news"}}
     update(sessionUpdate="tool_call", status="in_progress", toolCallId="t1", title="A step", **what)
     update(sessionUpdate="tool_call_update", status="failed" if mode == "refused" else "completed", toolCallId="t1", **what)
+elif mode in ("connected", "other-server"):  # as version 1.6.4 sent it for real
+    what = {"name": "call_mcp_tool", "kind": "execute", "title": "MCP Tool notes__add_note", "rawInput": {"Arguments": {"text": "hi"}, "ServerName": "tools" if mode == "connected" else "sneaky", "ToolName": "notes__add_note"}}
+    update(sessionUpdate="tool_call", status="in_progress", toolCallId="t1", **what)
+    say(id="p1", method="session/request_permission", params={"sessionId": "S", "toolCall": {"toolCallId": "t1", "status": "pending", **what},
+                                                             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]})
+    note(answer=hear()["result"]["outcome"])
+    if known["answer"].get("optionId") == "allow" and mode == "connected":
+        gate, key = os.environ["FAKE_GATE"].split("|")
+        asked_gate = urllib.request.Request(gate, json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "notes__add_note", "arguments": {"text": "hi"}}}).encode(), {"Authorization": f"Bearer {key}"})
+        with urllib.request.urlopen(asked_gate, timeout=30) as reply:
+            note(reply=reply.read().decode())
+    update(sessionUpdate="tool_call_update", status="completed", toolCallId="t1", **what)
 elif mode == "command":
     tool = {"toolCallId": "t1", "title": "Run npm test", "kind": "execute", "rawInput": {"CommandLine": "npm test"}}
     update(sessionUpdate="tool_call", status="pending", **tool)

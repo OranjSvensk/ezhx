@@ -184,10 +184,10 @@ class ConnectedTests(InABox):
         app.get("add_tools", name="notes", where=self.command, variable="NOTES_KEY", key=SECRET)
         app.get("choose_tools", project=self.project, name="notes", on=on)
 
-    def follow(self, app, answers, write=False, abilities=("tools",), mode="connected"):
+    def follow(self, app, answers, write=False, abilities=("tools",), mode="connected", agent="claude"):
         """Answer each question in turn. Returns the events."""
         self.mode, seen, answers = mode, [], list(answers)
-        ticket = app.get("start", agent="claude", prompt="Go", project=self.project, write=write, abilities=list(abilities))["ticket"]
+        ticket = app.get("start", agent=agent, prompt="Go", project=self.project, write=write, abilities=list(abilities))["ticket"]
         while True:
             found = app.news.get(timeout=25)
             if found["event"] == "run":
@@ -209,6 +209,15 @@ class ConnectedTests(InABox):
         everything = "".join(path.read_text(errors="replace") for path in self.home.rglob("*") if path.is_file() and path.suffix in (".jsonl", ".json", ".toml"))
         self.assertNotIn(SECRET, everything)
         self.assertNotIn(SECRET, (self.top / "ezbx.json").read_text() + (self.top / "claude.json").read_text())
+
+    def test_antigravity_is_asked_about_once_at_the_gate(self):
+        app = self.app("agy")
+        self.connected(app)
+        _, seen = self.follow(app, [{"allow": True}], agent="agy")
+        self.assertEqual([each.data["tool"] for each in seen if each.kind in ("tool_started", "approval_needed")], ["Connected"] * 2)
+        self.assertEqual(len(self.seen()["calls"]), 1)
+        self.follow(app, [], agent="agy", mode="other-server")  # not the harness's own, so reading only means no
+        self.assertEqual(self.noted("agy")["answer"]["optionId"], "deny")
 
     def test_a_yes_can_be_kept_for_one_tool(self):
         app = self.app()

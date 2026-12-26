@@ -195,6 +195,8 @@ class AgySession:
         elif kind in ("tool_call", "tool_call_update"):
             yield from self._said()
             tool, new = self._merge(update), update.get("toolCallId") not in self._done
+            if self._connected(tool):
+                return  # the gate reports these
             # A second lock, for if its rules didn't load. A refused step is fine, and one that worked isn't.
             for tools, ability in ((WEB, "search"), (HELPERS, "helpers")):
                 if tool.get("name") in tools and tool.get("status") == "completed" and ability not in self._spec.abilities:
@@ -214,6 +216,11 @@ class AgySession:
         tool = self._tools.setdefault(update.get("toolCallId"), {"toolCallId": update.get("toolCallId")})
         tool.update({name: value for name, value in update.items() if value is not None})
         return tool
+
+    def _connected(self, tool):
+        """A call to the harness's own gate, which asks about it. Any other server's is asked about here like the rest."""
+        raw = tool.get("rawInput") if isinstance(tool.get("rawInput"), dict) else {}
+        return "tools" in self._spec.abilities and tool.get("name") == "call_mcp_tool" and raw.get("ServerName") == "tools"
 
     @staticmethod
     def _name(tool):
@@ -246,6 +253,9 @@ class AgySession:
         tool = self._merge(given.get("toolCall") or {})
         options = {option.get("kind"): option.get("optionId") for option in given.get("options") or []}
         named = [d["path"] for d in self._diffs(tool)] + [place.get("path") for place in tool.get("locations") or [] if place.get("path")]
+        if self._connected(tool) and "allow_once" in options:
+            self._reply(request_id, options, True)
+            return
         # Only a one-time yes is ever given, and only when it's offered.
         if "allow_once" not in options or not all(self._within(name) for name in named):
             self._reply(request_id, options, False)
