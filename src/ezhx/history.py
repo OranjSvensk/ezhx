@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .core.model import HarnessError
+from .core.store import put
 from .workspace import BAD_NAME
 
 NAMES = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity", "local": "Local model"}
@@ -101,9 +102,7 @@ def text(store, record, agent, runs):
 
 def _write(path, words):
     path.parent.mkdir(parents=True, exist_ok=True)
-    staged = path.with_suffix(".tmp")
-    staged.write_text(words, encoding="utf-8", newline="\n")
-    staged.replace(path)
+    put(path, words, newline="\n")
 
 
 def sync(store, work, workspace=None):

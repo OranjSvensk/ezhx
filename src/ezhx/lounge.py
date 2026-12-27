@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from . import github, tools
 from .core.model import Decision, HarnessError
 from .core.safety import secrets_in
+from .core.store import put, read
 from .process import NO_WINDOW, child_env
 from .runtime.ezbx import Box
 
@@ -27,7 +28,6 @@ MENTION = re.compile(r"```.*?```|`[^`\n]*`|(?<![\w/.])(@[A-Za-z0-9][\w/-]*)", re
 UNDER = re.compile(r"\n\n\*\*(.+?)\*\* \([A-Za-z ]+\), through ezhx\s*\Z")
 PLACES = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]|/(?:home|Users)/[\w.-]+/|/workspace/", re.I)
 SAFE_NAME = re.compile(r"[^\w '.-]")
-FILES = threading.Lock()  # Windows can't replace a file while it is being read
 
 LOOK = """query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){id nameWithOwner isPrivate hasDiscussionsEnabled
 discussionCategories(first:50){nodes{id name}}}}"""
@@ -42,7 +42,7 @@ comments(last:60){nodes{id url body author{__typename login} replies(last:20){no
 def helper(store):
     """The command you chose for posting as the agents' own accounts, or nothing."""
     try:
-        return str(json.loads((store.home / "helper.json").read_text(encoding="utf-8"))["command"])
+        return str(json.loads(read(store.home / "helper.json"))["command"])
     except FileNotFoundError:
         return ""
     except (OSError, ValueError, KeyError, TypeError):
@@ -53,9 +53,7 @@ def set_helper(store, command):
     command = str(command or "").strip()
     if command:
         tools.parts(command)  # it has to be a program that is there
-    staged = store.home / "helper.tmp"
-    staged.write_text(json.dumps({"command": command}), encoding="utf-8")
-    staged.replace(store.home / "helper.json")
+    put(store.home / "helper.json", json.dumps({"command": command}))
     return command
 
 
@@ -99,21 +97,17 @@ def _folder(store):
 def _save(store, meeting):
     folder = _folder(store)
     folder.mkdir(exist_ok=True)
-    staged = folder / f"{meeting['id']}.tmp"
-    with FILES:
-        staged.write_text(json.dumps(meeting), encoding="utf-8")
-        staged.replace(folder / f"{meeting['id']}.json")
+    put(folder / f"{meeting['id']}.json", json.dumps(meeting))
 
 
 def listed(store):
     """Every meeting, newest first."""
     found = []
-    with FILES:
-        for path in _folder(store).glob("*.json"):
-            try:
-                found.append(json.loads(path.read_text(encoding="utf-8")))
-            except (OSError, ValueError):
-                pass  # one damaged file doesn't hide the rest
+    for path in _folder(store).glob("*.json"):
+        try:
+            found.append(json.loads(read(path)))
+        except (OSError, ValueError):
+            pass  # one damaged file doesn't hide the rest
     return sorted(found, key=lambda each: each["started"], reverse=True)
 
 

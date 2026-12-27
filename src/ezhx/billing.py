@@ -5,6 +5,7 @@ from calendar import monthrange
 from datetime import date
 
 from .core.model import HarnessError
+from .core.store import put, read
 from .providers import PROVIDERS
 
 EVERY = {"month": 1, "year": 12}
@@ -12,7 +13,7 @@ EVERY = {"month": 1, "year": 12}
 
 def _load(store):
     try:
-        found = json.loads((store.home / "billing.json").read_text(encoding="utf-8"))
+        found = json.loads(read(store.home / "billing.json"))
         return {agent: each for agent, each in found.items() if agent in PROVIDERS and each.get("every") in EVERY and date.fromisoformat(each["date"])}
     except (OSError, ValueError, AttributeError, KeyError, TypeError):
         return {}
@@ -49,7 +50,5 @@ def choose(store, agent, day, every="month"):
         if every not in EVERY or not 2000 <= when.year <= 2100:
             raise HarnessError("Pick a date, and whether it is monthly or yearly.")
         found[agent] = {"date": when.isoformat(), "every": every}
-    staged = store.home / "billing.tmp"
-    staged.write_text(json.dumps(found), encoding="utf-8")
-    staged.replace(store.home / "billing.json")
+    put(store.home / "billing.json", json.dumps(found))
     return listed(store)

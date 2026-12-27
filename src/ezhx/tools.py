@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 
 from . import __version__
 from .core.model import Decision, Event, HarnessError
+from .core.store import put, read
 from .process import Process, child_env, find
 
 NAME, VARIABLE = re.compile(r"[a-z0-9][a-z0-9-]{0,19}"), re.compile(r"[A-Z_][A-Z0-9_]{0,63}")
@@ -63,7 +64,7 @@ def unlock(text):
 # What is set up --------------------------------------------------------------------------
 def _load(store):
     try:
-        found = json.loads((store.home / "tools.json").read_text(encoding="utf-8"))
+        found = json.loads(read(store.home / "tools.json"))
         return {"servers": dict(found["servers"]), "projects": dict(found["projects"])}
     except FileNotFoundError:
         return {"servers": {}, "projects": {}}
@@ -72,9 +73,7 @@ def _load(store):
 
 
 def _save(store, found):
-    staged = store.home / "tools.tmp"
-    staged.write_text(json.dumps(found), encoding="utf-8")
-    staged.replace(store.home / "tools.json")
+    put(store.home / "tools.json", json.dumps(found))
     return listed(store)
 
 

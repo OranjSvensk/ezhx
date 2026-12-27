@@ -9,7 +9,7 @@ from pathlib import Path
 import ezhx.core
 from ezhx.core import runner
 from ezhx.core.model import Decision, Event, HarnessError, RunSpec
-from ezhx.core.store import Store
+from ezhx.core.store import Store, put, read
 
 from .fake import ASK, DONE, FakeApprover, FakeSession
 
@@ -190,6 +190,35 @@ class StartingProgramsTests(unittest.TestCase):
                 if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in ("run", "Popen") and getattr(call.func.value, "id", "") == "subprocess":
                     given = {each.arg for each in call.keywords}
                     self.assertTrue(given & {"stdin", "input", None}, f"{path.name}:{call.lineno}")
+
+
+
+class SavingTests(unittest.TestCase):
+    def test_a_file_can_be_read_while_it_is_saved(self):
+        """Windows refuses both at once, which made a run fail when the window looked at the same moment."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            path, over, wrong = Path(folder) / "one.json", threading.Event(), []
+            put(path, "0" * 4000)
+
+            def look():
+                while not over.is_set():
+                    try:
+                        if len(set(read(path))) != 1:
+                            wrong.append("half a file")
+                    except OSError as error:
+                        wrong.append(type(error).__name__)
+            looking = [threading.Thread(target=look) for _ in range(4)]
+            for each in looking:
+                each.start()
+            try:
+                for number in range(300):
+                    put(path, str(number % 10) * 4000)
+            finally:
+                over.set()
+                for each in looking:
+                    each.join()
+            self.assertEqual(wrong, [])
+            self.assertEqual([each.name for each in Path(folder).iterdir()], ["one.json"])
 
 
 if __name__ == "__main__":

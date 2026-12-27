@@ -13,6 +13,7 @@ import threading
 from . import __version__, billing, files, github, history, lounge, skills, tools
 from .console import Console
 from .core.model import Decision, HarnessError
+from .core.store import put, read
 from .engine import AGENTS, Engine
 from .process import stop_tree
 from .providers import PROVIDERS
@@ -204,15 +205,13 @@ class Link:
     # Projects ------------------------------------------------------------------------
     def _projects(self):
         try:
-            found = json.loads((self.store.home / "projects.json").read_text(encoding="utf-8"))
+            found = json.loads(read(self.store.home / "projects.json"))
             return [str(path) for path in found]
         except (OSError, ValueError, TypeError):
             return []
 
     def _save_projects(self, paths):
-        staged = self.store.home / "projects.tmp"
-        staged.write_text(json.dumps(paths), encoding="utf-8")
-        staged.replace(self.store.home / "projects.json")
+        put(self.store.home / "projects.json", json.dumps(paths))
         return paths
 
     def do_add_project(self, path):

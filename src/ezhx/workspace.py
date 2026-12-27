@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .core.model import HarnessError
 from .core.safety import private_path, secrets_in
-from .core.store import Store
+from .core.store import Store, put, read
 from .process import find
 from .runtime.ezbx import Box
 
@@ -111,7 +111,7 @@ class Workspaces:
 
     def get(self, workspace_id):
         try:
-            return json.loads(self._path(workspace_id, ".json").read_text(encoding="utf-8"))
+            return json.loads(read(self._path(workspace_id, ".json")))
         except FileNotFoundError:
             raise HarnessError("Unknown workspace.") from None
 
@@ -120,10 +120,7 @@ class Workspaces:
 
     def _save(self, record, **changes):
         record.update(changes)
-        path = self._path(record["id"], ".json")
-        staged = path.with_suffix(".tmp")
-        staged.write_text(json.dumps(record), encoding="utf-8")
-        staged.replace(path)
+        put(self._path(record["id"], ".json"), json.dumps(record))
         return record
 
     def open_record(self, workspace_id):

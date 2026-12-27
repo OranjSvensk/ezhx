@@ -5,6 +5,8 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +24,34 @@ def default_home():
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
+
+PUTTING = threading.Lock()  # inside this program they take turns. Another one, such as the terminal commands, can still be in the way
+PATIENCE = 40  # tries, a twentieth of a second apart
+
+
+def patiently(work):
+    """Windows won't replace a file while something reads it, or read one that is being replaced. Both take a moment, so try again."""
+    for tries in range(PATIENCE):
+        try:
+            return work()
+        except PermissionError:
+            if tries == PATIENCE - 1:
+                raise
+            time.sleep(0.05)
+
+
+def read(path):
+    with PUTTING:
+        return patiently(lambda: path.read_text(encoding="utf-8"))
+
+
+def put(path, text, **how):
+    """Save a small file in one step, so a crash or a reader never sees half of it."""
+    staged = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    with PUTTING:
+        staged.write_text(text, encoding="utf-8", **how)
+        patiently(lambda: staged.replace(path))
 
 
 class Store:
