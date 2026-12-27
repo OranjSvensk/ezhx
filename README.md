@@ -84,6 +84,11 @@ Runs and logs are kept in `.ezhx` in your home folder. Set `EZHX_HOME` to move t
 
 The app is a window over the same engine, built with [Tauri](https://tauri.app). It shows your runs, asks for approvals, shows the changes to keep or discard, and starts new runs. Closing it stops any agent that's still working.
 
+- **A model and effort button** in the message box works for new chats and replies. Each chat keeps its own choice. Ultracode, for Claude, plans bigger jobs across many helpers and uses the plan's limits much faster.
+- **Any chat can go on,** also one that's finished, kept or discarded. A message written while an agent works goes when it's done.
+- **Windows notifications** tell me when an agent is done or needs me and I'm looking at something else. They can be switched off under Crew and look.
+- **Billing dates** show beside each agent once I've typed them in under Usage. The agents' programs don't say when a plan is billed.
+- **Links** in an answer show where they go before they open.
 - **Files** shows what's in the agent's copy, or in the project once the run is over.
 - **Terminal** opens inside the agent's box, not on my PC. Looking at the changes closes it, so nothing can change them after I've read them.
 - **Boxes and projects** sets a box up, finds the model servers running on my PC and checks that a box works.
@@ -206,7 +211,7 @@ The helper gets one line of JSON and answers with one. `{"error": "..."}` stops 
 
 - If Claude has no box yet and I haven't picked **On this PC**, it gets file tools, and web search and helpers if I switch them on, but no terminal. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
 - In a box, an agent can also run commands. Claude Code and Codex ask before most of them, but not before ones they consider harmless, such as `grep`. They all show on screen. The agent can read the sign-in kept in that box, so the box can only reach that maker's sites.
-- A box does one thing at a time. Changes waiting in it have to be accepted or rejected before a new run starts there.
+- A box does one thing at a time, so an agent can't work on two chats at the same moment. Changes that wait for me are moved out of the box while another chat uses it.
 - Antigravity has no off switch of its own for web search and helpers. The harness gives it a rule that refuses them, and stops the run if one gets through anyway.
 - Antigravity's box can reach `www.googleapis.com`, which other Google services share. Its plan usage can't be read without it.
 - `--in` carries on the same conversation when the agent still has it. If it doesn't, the harness says so, and the next note starts a new one with the files as they are.

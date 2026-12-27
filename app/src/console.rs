@@ -43,23 +43,54 @@ fn is_pull(url: &str) -> bool {
     matches!(parts[..], [owner, repo, "pull" | "discussions", number] if word(owner) && word(repo) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Show a pull request or discussion in your browser. The page can't open any other address.
-pub fn open_pull(url: &str) -> Result<(), String> {
-    if !is_pull(url) {
-        return Err("That isn't a pull request or discussion on GitHub.".into());
-    }
-    let program = if cfg!(windows) {
-        "explorer.exe"
+/// Whether an address is an ordinary https one that is safe to hand to Windows.
+fn is_link(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let name = host.split_once(':').map_or(host, |(name, port)| {
+        if !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit()) {
+            name
+        } else {
+            ""
+        }
+    });
+    url.len() <= 2000
+        && !name.is_empty()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.".contains(&b))
+        && url.bytes().all(|b| b.is_ascii_graphic() && !b"\"'<>`^|\\{}".contains(&b))
+}
+
+fn show(url: &str) -> Result<(), String> {
+    // On Windows, explorer.exe would split an address at its commas.
+    let (program, first): (&str, &[&str]) = if cfg!(windows) {
+        ("rundll32.exe", &["url.dll,FileProtocolHandler"])
     } else if cfg!(target_os = "macos") {
-        "open"
+        ("open", &[])
     } else {
-        "xdg-open"
+        ("xdg-open", &[])
     };
     Command::new(program)
+        .args(first)
         .arg(url)
         .spawn()
         .map(|_| ())
         .map_err(|_| "Your browser couldn't be opened.".into())
+}
+
+/// Show a pull request or discussion in your browser.
+pub fn open_pull(url: &str) -> Result<(), String> {
+    if !is_pull(url) {
+        return Err("That isn't a pull request or discussion on GitHub.".into());
+    }
+    show(url)
+}
+
+/// Show a link from a conversation, after the page has shown you where it goes.
+pub fn open_link(url: &str) -> Result<(), String> {
+    if !is_link(url) {
+        return Err("That address can't be opened.".into());
+    }
+    show(url)
 }
 
 #[cfg(test)]
@@ -88,6 +119,30 @@ mod tests {
             "",
         ] {
             assert!(!is_pull(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_plain_https_links_can_be_opened() {
+        for good in ["https://a.example", "https://a.example:8443/x,y?q=1&r=%20#top"] {
+            assert!(is_link(good), "{good}");
+        }
+        let long = format!("https://a.example/{}", "x".repeat(2000));
+        for bad in [
+            "http://a.example",
+            "file:///C:/Windows/System32/calc.exe",
+            "https://",
+            "https://user@evil.example",
+            "https://a.example:99999999/",
+            "https://a.example/a b",
+            "https://a.example/\" calc",
+            "https://a.example/\u{202e}x",
+            "javascript:alert(1)",
+            "https:\\\\server\\share",
+            "",
+            &long,
+        ] {
+            assert!(!is_link(bad), "{bad}");
         }
     }
 }

@@ -6,6 +6,7 @@
 
 mod console;
 mod engine;
+mod notice;
 
 use engine::Engine;
 use tauri::{AppHandle, Manager, RunEvent, State};
@@ -32,11 +33,29 @@ fn open_pull(url: &str) -> Result<(), String> {
     console::open_pull(url)
 }
 
+#[tauri::command]
+fn open_link(url: &str) -> Result<(), String> {
+    console::open_link(url)
+}
+
+/// Say that an agent is done or needs you, when you're looking at something else.
+#[tauri::command]
+fn notify(app: AppHandle, title: &str, body: &str, about: String) -> Result<(), String> {
+    notice::show(app, title, body, about)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Engine::default())
-        .invoke_handler(tauri::generate_handler![engine_start, engine_send, open_console, open_pull])
+        .invoke_handler(tauri::generate_handler![
+            engine_start,
+            engine_send,
+            open_console,
+            open_pull,
+            open_link,
+            notify
+        ])
         .build(tauri::generate_context!())
         .expect("the window couldn't open")
         .run(|app, event| {
