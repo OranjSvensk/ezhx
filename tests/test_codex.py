@@ -40,6 +40,10 @@ class CodexTests(BoxedTest):
         steer = self.noted("codex")["got"][-1]
         self.assertEqual((steer["method"], steer["params"]["input"][0]["text"], steer["params"]["expectedTurnId"]), ("turn/steer", "Use another name", "U"))
 
+    def test_a_read_only_run_can_read_and_nothing_more(self):
+        self.harness("run", "codex", "Look around", "--repo", self.repo, mode="reads")
+        self.assertEqual(self.noted("codex")["answers"], ["accept", "decline"])
+
     def test_a_command_is_shown_with_its_reason_and_its_failure(self):
         _, out = self.codex("command")
         for part in ("command: npm test", "reason: To check it", "1 failed"):

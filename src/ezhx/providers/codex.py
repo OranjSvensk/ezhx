@@ -16,6 +16,7 @@ from ..process import Process, find
 from ..runtime.ezbx import TOOLS
 from .claude import ANSWER_SECONDS, KEPT, check_model, messages
 from .paths import inside
+from .reading import only_reads
 
 NAME, TESTED = "Codex", (0, 172, 0)
 COMMAND, EDIT = "item/commandExecution/requestApproval", "item/fileChange/requestApproval"
@@ -178,6 +179,10 @@ class CodexSession:
     def _settings(self):
         return {"cwd": self._spec.seen_as, "sandbox": "danger-full-access"}  # the box is the boundary
 
+    def _may_read(self, command):
+        """In a box, a read-only run may use commands that only read. It has no other way to open a file."""
+        return self._spec.mode == "read" and bool(self._spec.seen_as) and only_reads(command)
+
     def _ready(self):
         """A last look before the prompt is sent."""
 
@@ -222,6 +227,9 @@ class CodexSession:
     # What it asks ------------------------------------------------------------------
     def _request(self, request_id, method, given):
         if method == COMMAND:
+            if self._may_read(given.get("command")):
+                self._talk.send(id=request_id, result={"decision": "accept"})
+                return
             asked = {"command": given.get("command"), **({"reason": given["reason"]} if given.get("reason") else {})}
             yield self._ask(request_id, "Command", asked, "")
         elif method == EDIT:

@@ -90,6 +90,14 @@ elif mode == "command":
     note(answer=hear()["result"])
     item("completed", type="commandExecution", id="c1", command="npm test", status="completed", exitCode=1, aggregatedOutput="1 failed")
     finish()
+elif mode == "reads":
+    for number, command in enumerate(("/bin/bash -lc 'ls | head -3'", "/bin/bash -lc 'rm -rf src'")):
+        say(id=number, method="item/commandExecution/requestApproval", params={"itemId": f"c{number}", "command": command})
+        while "result" not in (found := hear()):
+            pass
+        known.setdefault("answers", []).append(found["result"]["decision"])
+    note()
+    finish()
 elif mode in ("edit", "outside", "git", "surprise"):
     path = {"outside": f"{top}/../other/hello.py", "git": f"{top}/.git/config"}.get(mode, f"{top}/hello.py")
     change = {"type": "fileChange", "id": "f1", "changes": [{"path": path, "kind": {"type": "add"}, "diff": "def hello():\n    return 'hi'\n"}]}
