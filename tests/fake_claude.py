@@ -68,6 +68,15 @@ if "--resume" in sys.argv and mode == "forgot":
     raise SystemExit(1)
 say(type="system", subtype="init", session_id="c-1", tools=[each for each in tools if not (mode == "no-workflows" and each == "Workflow")] + (["Bash"] if mode == "extra-tool" else []), apiKeySource="none")
 
+if mode == "workflow":  # as version 2.1.325 sent it for real, up to the notice at the end
+    say(type="assistant", message={"content": [{"type": "tool_use", "id": "w1", "name": "Workflow", "input": {"script": "x"}}]})
+    say(type="user", message={"content": [{"type": "tool_result", "tool_use_id": "w1", "content": "Workflow launched in background. Task ID: wsq1\nSummary: x"}]})
+    say(type="assistant", message={"content": [{"type": "text", "text": "They are working."}]})
+    result()
+    say(type="system", subtype="task_notification", task_id="wsq1", status="completed")
+    say(type="assistant", message={"content": [{"type": "text", "text": "All back."}]})
+    result()
+    raise SystemExit(0)
 if mode == "hang":
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     note(child=child.pid)

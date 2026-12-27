@@ -23,6 +23,7 @@ ABILITY_TOOLS = {"search": ("WebSearch",), "helpers": ("Agent", "Task"), "skills
 # A helper left working in the background would be cut off when the run ends.
 QUIET = {"MCP_TOOL_TIMEOUT": "86400000", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}
 CONNECTED = "mcp__tools__"  # how it names connected tools. The gate asks about those, so they aren't asked about here too
+SENT = re.compile(r"launched in background\. Task ID: ([\w-]+)")  # how Claude Code says a workflow has begun
 KEPT = 2000  # characters of each tool result kept in the log
 LIMITS = {"session": "5 hours", "weekly_all": "Week"}
 
@@ -141,7 +142,7 @@ class Claude:
 class ClaudeSession:
     def __init__(self, process, spec, tools, check_sign_in=plan_of):
         self._process, self._spec, self._tools, self._check_sign_in = process, spec, tools, check_sign_in
-        self._requests, self._started, self._quiet = {}, {}, set()
+        self._requests, self._started, self._quiet, self._away = {}, {}, set(), set()
 
     def events(self):
         hello = connect(self._process)
@@ -164,6 +165,10 @@ class ClaudeSession:
                 yield from self._request(found)
             elif kind in ("assistant", "user"):
                 yield from self._message(kind, found.get("message") or {})
+            elif kind == "system" and found.get("subtype") == "task_notification":
+                self._away.discard(str(found.get("task_id")))
+            elif kind == "result" and self._away and found.get("subtype") == "success" and not found.get("is_error"):
+                pass  # helpers it sent off are still working, and it answers again when they are back
             elif kind == "result":
                 yield Event("usage", {name: (found.get("usage") or {}).get(name, 0) for name in
                                       ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")})
@@ -199,6 +204,8 @@ class ClaudeSession:
                 result = block.get("content")
                 if isinstance(result, list):
                     result = "\n".join(str(part.get("text", "")) for part in result if isinstance(part, dict))
+                if worked and started.get("name") == "Workflow" and (sent := SENT.search(str(result))):
+                    self._away.add(sent[1])
                 yield Event("tool_finished", {"id": block.get("tool_use_id"), "worked": worked, "result": str(result or "")[:KEPT]})
                 if worked and started.get("name") in WRITE:
                     yield Event("file_changed", {"path": self._shown(started.get("input") or {})})

@@ -45,6 +45,12 @@ class ChoiceTests(InABox):
             with self.subTest(agent):
                 self.assertIn("effort", self.go(app, agent, **extra)["error"])
 
+    def test_a_chat_waits_for_the_helpers_it_sent_off(self):
+        app = self.app()
+        self.assertEqual(self.go(app, "claude", "workflow", effort="ultracode")["status"], "done")
+        said = [each["data"]["text"] for each in app.get("events", run=app.get("state")["runs"][0]["id"]) if each["kind"] == "text"]
+        self.assertEqual(said, ["They are working.", "All back."])
+
     def test_names(self):
         self.assertEqual([titled(each) for each in ("gpt-6.2-sol", "claude-opus-5-5", "gemini-4-neon", "claude-sonnet-5")], ["GPT 6.2 Sol", "Claude Opus 5.5", "Gemini 4 Neon", "Claude Sonnet 5"])
         found = by_family(["g-4-low", "g-4-high", "plain-one"])

@@ -22,6 +22,11 @@ test('links only go to https, and show where', () => {
   for (const bad of ['javascript:alert(1)', 'http://a.example', 'file:///c:/x', 'https://a.example/"onclick=x', 'https://user@evil.example', 'data:text/html,x']) assert.doesNotMatch(html(`[a](${bad})`), /data-link/, bad);
 });
 
+test('links to files are only names', () => {
+  for (const file of ['file:///workspace/x/app.py', 'src/app.py', '/workspace/app.py:12', 'app.py#L3']) assert.equal(html(`[app.py](${file})`), '<p><code>app.py</code></p>', file);
+  assert.equal(html('[x](javascript:alert)'), '<p>x (javascript:alert)</p>');
+});
+
 test('nothing an agent writes becomes part of the page', () => {
   const tricks = ['<img src=x onerror=alert(1)>', '**<script>x</script>**', '`<b>`', '[<b>x</b>](https://a.example/<b>)', '| <i> |\n|---|\n| <img src=x> |', '# <svg onload=x>', '- <a href=x>', '```\n</code></pre><script>\n```', '> <iframe>', '\ue0000\ue001<b>', '[a](https://a.example/" onmouseover="x)', "[a'b](https://a.example/'x)"];
   const allowed = /<\/?(?:p|br|b|i|s|code|pre|ul|ol|li|h[1-6]|hr|blockquote|table|thead|tbody|tr|th|td|div|button)(?: (?:class|tabindex|start|type|data-link|title|data-copy|aria-label)(?:="[^"<>]*")?)*>/g;

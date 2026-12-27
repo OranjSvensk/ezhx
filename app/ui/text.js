@@ -12,7 +12,7 @@ const Text = (() => {
     const kept = [], keep = html => `\ue000${kept.push(html) - 1}\ue001`;
     let out = String(text).replace(/[\ue000\ue001]/g, '')
       .replace(/(`+)(.+?)\1(?!`)/g, (all, marks, code) => keep(`<code>${esc(code.replace(/^ (.+) $/, '$1'))}</code>`))
-      .replace(/!?\[([^\]\n]{1,300})\]\(\s*<?([^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*)>?(?:\s+"[^"]*")?\s*\)/g, (all, words, url) => keep(LINK.test(url) ? link(esc(url), esc(words)) : esc(`${words} (${url})`)))
+      .replace(/!?\[([^\]\n]{1,300})\]\(\s*<?([^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*)>?(?:\s+"[^"]*")?\s*\)/g, (all, words, url) => keep(LINK.test(url) ? link(esc(url), esc(words)) : /^(?:file:|\/|\.|[\w.-]+(?:\/|\.\w+(?:[#:]|$)))/.test(url) && !/^[a-z]+:(?!\/\/\/)/i.test(url.replace(/^file:/, '')) ? `<code>${esc(words)}</code>` : esc(`${words} (${url})`)))
       .replace(/https:\/\/[^\s<>"'`|\ue000\ue001]+/g, url => {
         const end = /[.,;:!?)\]*_]+$/.exec(url)?.[0] ?? '', closes = end.startsWith(')') && url.includes('(') ? 1 : 0, clean = url.slice(0, url.length - end.length + closes);
         return LINK.test(clean) ? keep(link(esc(clean), esc(clean))) + end.slice(closes) : url;

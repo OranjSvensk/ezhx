@@ -183,8 +183,8 @@ class CodexSession:
         return {"cwd": self._spec.seen_as, "sandbox": "danger-full-access"}  # the box is the boundary
 
     def _may_read(self, command):
-        """In a box, a read-only run may use commands that only read. It has no other way to open a file."""
-        return self._spec.mode == "read" and bool(self._spec.seen_as) and only_reads(command)
+        """In a box, looking at files isn't asked about, as with the other agents. Codex can only do it with commands."""
+        return bool(self._spec.seen_as) and only_reads(command)
 
     def _ready(self):
         """A last look before the prompt is sent."""

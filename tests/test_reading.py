@@ -5,7 +5,7 @@ from ezhx.providers.reading import only_reads
 
 class ReadingTests(unittest.TestCase):
     def test_reading(self):
-        for command in ("ls", "/bin/bash -lc \"cd src/client && cat Focus.luau && grep -nE 'Focus|Size =' Pass.luau\"", "/bin/bash -lc \"sed -n '117,130p;165,179p; 350,375p' src/Pass.luau\"", '/bin/bash -lc ls', "/bin/bash -lc \"git ls-files | grep -Ei 'focus|gamepad' | head -60; rg -l 'SelectedObject' src | head -30\"",
+        for command in ("ls", "/bin/bash -lc \"rg -n '\"'^'\"\\\\s*(async\\\\s+)?def\\\\s+' app.py\"", "/bin/bash -lc \"cd src/client && cat Focus.luau && grep -nE 'Focus|Size =' Pass.luau\"", "/bin/bash -lc \"sed -n '117,130p;165,179p; 350,375p' src/Pass.luau\"", '/bin/bash -lc ls', "/bin/bash -lc \"git ls-files | grep -Ei 'focus|gamepad' | head -60; rg -l 'SelectedObject' src | head -30\"",
                         "/bin/bash -lc \"sed -n '1,240p' README.md && printf '\\\\n---\\\\n' && rg --files ideas | sort\"", "bash -lc 'git diff --check && git status --short'",
                         "bash -lc 'find src -name \"*.luau\" 2>/dev/null | wc -l'", "bash -lc 'rg -n \"foo\\(\" src'", "bash -lc 'git --no-pager log --oneline -5'", "bash -lc \"cut -d: -f1 a | uniq -c\"", "bash -lc 'grep -n \"a;b|c>d\" x'", "bash -lc 'rg \"end$\" src'", "bash -lc 'rg -g \"*.{lua,luau}\" x src'"):
             with self.subTest(command):
