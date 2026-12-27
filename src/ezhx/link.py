@@ -250,7 +250,7 @@ class Link:
             return tools.choose(self.store, project, name, on)
 
     # Running ---------------------------------------------------------------------------
-    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=(), no_box=False):
+    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=(), no_box=False, light=False):
         """Begin a run and return a ticket for it at once, because starting a box takes a few seconds."""
         if not into and project not in self._projects():
             raise HarnessError("Add that project first.")
@@ -264,11 +264,11 @@ class Link:
             self._count += 1
             ticket = f"t{self._count}"
             self._live[ticket] = live
-        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities, no_box), daemon=True)
+        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities, no_box, light is True), daemon=True)
         live.thread.start()
         return {"ticket": ticket}
 
-    def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities, no_box):
+    def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities, no_box, light):
         def began(run_id, record):
             live.run_id, live.box, live.workspace = run_id, record.get("box"), record["id"]
             self._send(event="began", ticket=ticket, run=run_id, workspace=record["id"])
@@ -276,7 +276,7 @@ class Link:
         try:
             with self._looking:  # a review that is still stopping the box goes first
                 self._close_consoles(agent)  # an agent gets its box to itself when it starts
-            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, no_box=no_box, images=images, abilities=abilities, stop=live.stop, began=began,
+            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, no_box=no_box, light=light, images=images, abilities=abilities, stop=live.stop, began=began,
                                              show=lambda event: self._send(event="run", ticket=ticket, kind=event.kind, data=event.data),
                                              notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
             ended = {"run": run_id, "workspace": record["id"] if record else None, "status": self.store.run(run_id)["status"]}

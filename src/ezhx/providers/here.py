@@ -97,7 +97,8 @@ class HereCodex(Here, Codex):
         program = self._program or [find("codex")]
         if not program[0]:
             raise HarnessError(f"{CODEX} isn't installed on this computer.")
-        settings = [part for each in (*EXTRAS, self._untrusted(spec.workspace), *more) for part in ("-c", each)]
+        light = ['windows.sandbox="unelevated"'] if spec.light else []  # runs commands as you, with limits, not as a Windows account of its own
+        settings = [part for each in (*EXTRAS, *light, self._untrusted(spec.workspace), *more) for part in ("-c", each)]
         return Process([*program, *settings, *switches(spec.abilities - {"tools"}), "app-server"], spec.workspace, env)
 
     def open(self, spec: RunSpec):

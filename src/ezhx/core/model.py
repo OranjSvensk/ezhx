@@ -43,6 +43,7 @@ class RunSpec:
     abilities: frozenset[str] = frozenset()
     skills: dict[str, tuple[bytes, bool]] = field(default_factory=dict)  # files for the box's home folder
     given: str | None = None  # outside a box, the folder the harness puts skills and past conversations in
+    light: bool = False  # Codex on this computer, with its lighter Windows sandbox
     hint: str = ""  # sent after the prompt, and not saved as part of it
 
     def __post_init__(self):

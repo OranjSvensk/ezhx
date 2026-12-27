@@ -94,7 +94,7 @@ def run(args, store, work):
     into = pick(work, args.into) if args.into else None
     engine = Engine(store)
     run_id, record = engine.run(args.provider, args.prompt, args.repo, TerminalApprover(engine.outside(args.no_box, into)), write=args.write, model=args.model, base=args.base,
-                                       into=into, no_box=args.no_box, abilities=[name for name in ABILITIES if getattr(args, name)], show=show, notice=print)
+                                       into=into, no_box=args.no_box, light=args.light_sandbox, abilities=[name for name in ABILITIES if getattr(args, name)], show=show, notice=print)
     if record:
         show_changes(work, record["id"])
     elif args.write:
@@ -203,6 +203,7 @@ def parser():
     p = add(run, "Give an agent something to do in its own copy of a project")
     p.add_argument("provider", choices=AGENTS)
     p.add_argument("--no-box", action="store_true", help="run it on this computer, in a copy of the project but with no wall around it")
+    p.add_argument("--light-sandbox", action="store_true", help="with codex --no-box on Windows: let it run programs in your user folder, with weaker protection")
     p.add_argument("prompt")
     p.add_argument("--write", action="store_true", help="let it suggest edits. Without this it can only read")
     p.add_argument("--model", help="a model from ezhx doctor")

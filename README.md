@@ -115,7 +115,7 @@ The page inside the window can't open files, run programs or reach the internet.
 
 ### In a box, or on this PC
 
-Each run starts in the agent's box unless I pick **On this PC**. That works for Claude Code, Codex and Antigravity, with the programs and sign-ins I already have, and it can use what's installed here, such as Python.
+Each run starts in the agent's box unless I pick **On this PC**. That works for Claude Code, Codex and Antigravity, with the programs and sign-ins I already have, and Claude Code and Antigravity can use what's installed here, such as Python.
 
 | | In its box | On this PC |
 |---|---|---|
@@ -128,7 +128,7 @@ Each run starts in the agent's box unless I pick **On this PC**. That works for 
 
 - Git commands use a throwaway history, as in a box, so an ordinary `git push` or `git reset` doesn't reach the real one.
 - API keys and tokens in my settings aren't passed on.
-- Codex keeps its own sandbox on, without internet. Plugins, hooks and tools from my own Codex, such as ones that control a browser, are switched off for the run, and it stops before the prompt is sent if one is left. The project isn't trusted for the run either, so its own `.codex` settings are ignored and nothing is saved in mine.
+- Codex keeps its own sandbox on, without internet. On Windows, that sandbox can run commands as a separate Windows account, which may not be able to use programs installed in my user folder. Python is often one of them. Codex can still edit, but may not be able to run the code. **Lighter sandbox for Codex** (`--light-sandbox`) lets it, by running commands as me with some limits. It protects less, above all against reaching the internet, so it's off each time the app opens. Plugins, hooks and tools from my own Codex, such as ones that control a browser, are switched off for the run, and it stops before the prompt is sent if one is left. The project isn't trusted for the run either, so its own `.codex` settings are ignored and nothing is saved in mine.
 - Antigravity can't be stopped from searching or starting helpers before it does, without changing my own settings. It is told not to, and the run stops if it does. It may also use tools set up in my own Antigravity, which it asks about.
 - Whatever a command leaves running in the background may go on after the run ends. The changes I keep are always exactly the ones I reviewed.
 

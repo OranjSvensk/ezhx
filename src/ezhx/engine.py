@@ -41,7 +41,7 @@ class Engine:
         """Whether a run is straight on this computer. A follow-up stays where its copy was started."""
         return bool(no_box or (into and self.work.get(into).get("here")))
 
-    def run(self, agent, prompt, project, approver, *, write=False, model=None, base="HEAD", into=None, no_box=False,
+    def run(self, agent, prompt, project, approver, *, write=False, model=None, base="HEAD", into=None, no_box=False, light=False,
             images=(), abilities=(), show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
         """Run an agent from its prompt to its ending. Returns the run's ID, and its copy's record if there is something to look at."""
         if self.store.paused:
@@ -54,6 +54,8 @@ class Engine:
         if agent == "local" and "search" in abilities:
             raise HarnessError("The local model's box has no internet, so it can't search the web.")
         here = self.outside(no_box, into)
+        if light and not (here and agent == "codex"):
+            raise HarnessError("The lighter sandbox is only for Codex on this computer.")
         provider = self.provider(agent, here)
         boxed = provider.box.kind if hasattr(provider, "box") else None
         record = self.work.open_record(into) if into else None
@@ -62,6 +64,8 @@ class Engine:
         notice(f"Running in the {boxed} box, where it can also run commands." if boxed
                else "Running on this computer, outside any box. A command you allow can reach anything you can, and it may read files without asking." if here
                else "Running without a box, so it gets file tools only.")
+        if light:
+            notice("Codex is using its lighter sandbox. It can run programs in your user folder, but is held back less, above all from the internet.")
         full = boxed or here
         wanted = {}
         if "tools" in abilities:
@@ -100,7 +104,7 @@ class Engine:
                 hint += HereAgy.told(abilities)
             earlier = record.get("conversations", {}).get(agent)
             spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, conversation=earlier, images=images,
-                           abilities=abilities, skills={**packed, **past}, hint=hint, given=folder)
+                           abilities=abilities, skills={**packed, **past}, hint=hint, given=folder, light=light)
             answered = []
 
             def follow(event):

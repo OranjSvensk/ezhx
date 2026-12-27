@@ -128,6 +128,16 @@ class HereTests(InABox):
         self.go(app, "codex", "fails", write=False)
         self.assertEqual(self.sent("codex", "thread/start")[0]["sandbox"], "read-only")
 
+    def test_codex_gets_its_lighter_sandbox_only_when_asked(self):
+        app, lighter = self.app(), 'windows.sandbox="unelevated"'
+        self.go(app, "codex", "fails")
+        self.assertNotIn(lighter, self.noted("codex")["args"])
+        self.go(app, "codex", "fails", light=True)
+        self.assertIn(lighter, self.noted("codex")["args"])
+        self.assertIn("network_access=false", " ".join(self.noted("codex")["args"]))
+        self.assertIn("only for Codex", self.go(app, "claude", "fine", light=True)[0]["error"])
+        self.assertIn("only for Codex", self.go(app, "codex", "fine", light=True, no_box=False)[0]["error"])
+
     def test_antigravity_is_told_and_your_settings_are_left_alone(self):
         app = self.app()
         self.go(app, "agy", "fine")
