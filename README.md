@@ -64,7 +64,7 @@ The last command makes a copy of the project you're in, asks before each edit an
 
 ### In a box
 
-You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.0.0 or later, or 2.1.0 or later for Antigravity. After an ezbx update, a box may have to be set up again, and its sign-in is kept. The harness looks in `.ezhx/bin` first, then on your `PATH`. Set `EZHX_EZBX` to use another one.
+You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.0.0 or later, or 2.1.0 or later for Antigravity. I recommend 2.1.1 or later, because it fixes a [security problem](https://github.com/OranjSvensk/ezbx/releases/tag/v2.1.1). After an ezbx update, a box may have to be set up again, and its sign-in is kept. The harness looks in `.ezhx/bin` first, then on your `PATH`. Set `EZHX_EZBX` to use another one.
 
 | To do this | Use |
 |---|---|
@@ -215,7 +215,7 @@ The helper gets one line of JSON and answers with one. `{"error": "..."}` stops 
 - Antigravity has no off switch of its own for web search and helpers. The harness gives it a rule that refuses them, and stops the run if one gets through anyway.
 - Antigravity's box can reach `www.googleapis.com`, which other Google services share. Its plan usage can't be read without it.
 - `--in` carries on the same conversation when the agent still has it. If it doesn't, the harness says so, and the next note starts a new one with the files as they are.
-- An image can be up to 5 MB, with five to a message. Text files are sent as part of the message.
+- An image can be up to 5 MB, with five to a message. A local model gets them with ezbx 2.1.1 or later, if it can read pictures. Text files are sent as part of the message.
 - The harness won't start a run when a plan limit is full. If paid extra usage is on in your Claude account, a run that crosses the limit partway is stopped only once Claude Code reports it.
 - On Windows, a review stops if an agent made a Linux link or used a name Windows can't keep. It names the files. A new script also loses its "can be run" mark, because Windows doesn't record it.
 
