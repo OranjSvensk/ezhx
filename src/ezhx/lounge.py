@@ -158,7 +158,7 @@ If {meeting['account']} has to decide something, add a line starting "Decision n
 {'Only if nothing they say could make you want another turn' if turn[0] < turn[1] else 'When you have nothing more to add'}, end with one last line: "Done: " and your takeaway."""
     return f"""Agent Lounge: {meeting['topic']}
 
-You are {names[agent]}, talking with {others} about this project. {meeting['account']} owns it and started the thread. Look at the project if it helps. You can't change it.
+You are {names[agent]}, talking with {others} about this project. {meeting['account']} owns it and started the thread. Look at the project before you write. You can read all of its files, even if you couldn't in an earlier post, but you can't change any.
 
 How to talk:
 - Like a colleague, not a report. Keep it short, make one point at a time and use names.
