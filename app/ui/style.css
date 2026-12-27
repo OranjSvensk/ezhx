@@ -86,8 +86,8 @@ select,input:not([type=checkbox]){border:1px solid var(--line);border-radius:8px
 .start>div{width:100%;max-width:720px;margin:auto;display:grid;gap:18px}
 .start h1{font-size:34px;line-height:1.08;font-weight:600;letter-spacing:-.02em}
 .who{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.who button{display:grid;gap:7px;justify-items:start;text-align:left;border:1px solid var(--line);padding:12px;border-radius:12px;align-content:start;min-height:112px}
-.who button[aria-pressed=true]{border:2px solid var(--go);padding:11px;background:var(--go-wash)}
+.who [data-pick]{width:100%;height:100%;display:grid;gap:7px;justify-items:start;text-align:left;border:1px solid var(--line);padding:12px;border-radius:12px;align-content:start;min-height:112px}
+.who [data-pick][aria-pressed=true]{border:2px solid var(--go);padding:11px;background:var(--go-wash)}
 .who b{font-weight:600;line-height:1.2}.who small{font-size:13px;color:var(--soft);line-height:1.35}
 .page{overflow-y:auto;padding:28px 24px}.page>div{max-width:760px;margin:auto;display:grid;gap:8px}
 .page h1{font-size:32px;line-height:1.08;font-weight:600;letter-spacing:-.02em;margin-bottom:10px}
@@ -188,3 +188,20 @@ select,input:not([type=checkbox]){border:1px solid var(--line);border-radius:8px
 .queued{display:grid;gap:4px;opacity:.75}.queued .step{justify-content:flex-end;width:100%;max-width:720px;margin:0 auto}
 .leave{position:fixed;z-index:10;left:50%;bottom:28px;transform:translateX(-50%);width:min(520px,calc(100vw - 32px));display:grid;gap:10px;background:var(--raise);border:1px solid var(--go);border-radius:14px;padding:16px;box-shadow:0 10px 34px #0006}.leave p{margin:0;font-weight:600}.leave code{overflow-wrap:anywhere;max-height:120px;overflow-y:auto;font-size:14px}
 .bill{align-items:end}.bill label{display:grid;gap:4px;font-size:13px;color:var(--soft)}.need{color:var(--go-text);font-weight:600}
+/* The archive */
+.item{position:relative}.item .put{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-width:32px;min-height:32px;background:var(--hover);opacity:0}.item:is(:hover,:focus-within) .put{opacity:1}.item:is(:hover,:focus-within) .run{padding-right:42px}
+@media(hover:none){.item .put{opacity:.6;background:none}.item .run{padding-right:42px}}
+.tidy{display:flex;gap:8px;align-items:center;width:calc(100% - 8px);margin:12px 4px 4px;min-height:36px;padding:0 10px;font-size:14px;color:var(--soft);border:1px dashed var(--line)}.tidy svg,.acts svg{width:18px;height:18px;flex:none}.tidy:hover{color:inherit;border-style:solid}
+.foot small{margin-left:auto;color:var(--soft)}.acts{display:flex;gap:2px;margin-left:auto}.acts .show{min-width:36px;min-height:36px}
+.timer{align-items:center}.timer .switch{padding-right:0}.timer input[type=number]{width:84px}.timer input:disabled{opacity:.45}
+.kept{display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:6px 0}.kept .open{flex:1;min-width:0;display:grid;gap:2px;text-align:left;padding:6px 8px;min-height:48px}.kept b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kept small{color:var(--soft);font-size:13px}.kept .show{min-width:36px;min-height:36px}
+.leave span{color:var(--soft);font-size:14px}.go.stop{background:var(--stop);color:var(--bg)}
+/* Plan gems: cut corners like the crew's pixels, in bands of colour, with a glint that passes over */
+.card{position:relative;display:grid}.card .tier{position:absolute;top:10px;right:10px;z-index:1}
+.tier{--a:#8d8d88;--b:#6d6d68;--c:#4f4f4b;--ink:#fff;position:relative;overflow:hidden;display:inline-flex;gap:5px;align-items:center;min-height:24px;padding:0 9px 0 7px;border:0;border-radius:0;font-size:12px;font-weight:700;letter-spacing:.02em;line-height:1;color:var(--ink);text-shadow:0 1px 0 #0005;
+background:linear-gradient(var(--a) 0 4px,var(--b) 4px calc(100% - 4px),var(--c) calc(100% - 4px));clip-path:polygon(4px 0,calc(100% - 4px) 0,calc(100% - 4px) 2px,calc(100% - 2px) 2px,calc(100% - 2px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 2px) calc(100% - 4px),calc(100% - 2px) calc(100% - 2px),calc(100% - 4px) calc(100% - 2px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 2px),2px calc(100% - 2px),2px calc(100% - 4px),0 calc(100% - 4px),0 4px,2px 4px,2px 2px,4px 2px)}
+.tier:hover{background:linear-gradient(var(--a) 0 4px,var(--b) 4px calc(100% - 4px),var(--c) calc(100% - 4px));filter:brightness(1.1)}.tier svg{width:14px;height:12px;display:block}.tier i{display:block}
+.tier::after{content:"";position:absolute;inset:0;width:14px;background:#fff6;transform:translateX(-30px) skewX(-20deg)}.tier:hover::after{animation:glint .7s steps(12)}@keyframes glint{to{transform:translateX(130px) skewX(-20deg)}}
+.tier.clay{--a:#eb9a7e;--b:#d97757;--c:#a9502f}.tier.sky{--a:#7fb0ff;--b:#4a80ee;--c:#2c56b8}.tier.mint{--a:#4cc99a;--b:#1f9d72;--c:#0f6b4c}.tier.slate{--a:#8494ad;--b:#5c6c86;--c:#3c4960}
+.tier.gold{--a:#ffe9a0;--b:#f2bd3c;--c:#b97e12;--ink:#4a2f00;text-shadow:0 1px 0 #fff6}.tier.gold::after{animation:glint 5s steps(60) infinite;width:10px}.tier.gold svg{filter:drop-shadow(0 1px 0 #7a500088)}
+@media(prefers-reduced-motion:reduce){.tier::after{animation:none!important}}

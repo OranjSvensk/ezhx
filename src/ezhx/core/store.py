@@ -165,6 +165,17 @@ class Store:
             raise HarnessError("Unknown run.")
         return dict(row)
 
+    def forget(self, run_ids):
+        """Delete finished runs and their logs for good."""
+        for run_id in run_ids:
+            with self._db() as db:
+                gone = db.execute("DELETE FROM runs WHERE id=? AND status<>'running'", (run_id,)).rowcount
+            for suffix in (".jsonl", ".lock") if gone else ():
+                try:
+                    self._file(run_id, suffix).unlink(missing_ok=True)
+                except PermissionError:
+                    pass  # still open somewhere. Nothing lists it any more
+
     # Logs -------------------------------------------------------------------
     def log(self, run_id, event: Event):
         line = json.dumps({"at": now(), "kind": event.kind, "data": redact(event.data)})

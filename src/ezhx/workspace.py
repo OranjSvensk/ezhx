@@ -262,6 +262,16 @@ class Workspaces:
             state = "accepted"  # it went on from something you kept, and that is still kept
         return self._clean(self._save(record, state=state))
 
+    def forget(self, workspace_id):
+        """Delete a finished copy's record for good. Branches you kept stay in the project. Returns whether it could."""
+        record = self.get(workspace_id)
+        if record["state"] == "open":
+            raise HarnessError("Keep or discard its changes first.")
+        if not record.get("cleaned") and Path(record["repo"]).exists() and not self._clean(record)["cleaned"]:
+            return False
+        self._path(workspace_id, ".json").unlink(missing_ok=True)
+        return True
+
     def tidy(self):
         """Try again to remove finished folders that were still in use."""
         return [self._clean(record) for record in self.all() if record["state"] != "open" and not record.get("cleaned")]

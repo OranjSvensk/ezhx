@@ -86,6 +86,8 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 
 - **A model and effort button** in the message box works for new chats and replies. Each chat keeps its own choice. Ultracode, for Claude, plans bigger jobs across many helpers and uses the plan's limits much faster.
 - **Any chat can go on,** also one that's finished, kept or discarded. A message written while an agent works goes when it's done.
+- **Archive** keeps old chats out of the list. One button archives all but the newest three of each agent. Archived chats can be deleted by themselves after as many days as I choose, which starts off. Deleting is for good, but branches I kept stay in the project. Chats whose changes still wait for me are never archived or deleted.
+- **Plan badges** show which plan each agent runs on.
 - **Windows notifications** tell me when an agent is done or needs me and I'm looking at something else. They can be switched off under Crew and look.
 - **Billing dates** show beside each agent once I've typed them in under Usage. The agents' programs don't say when a plan is billed.
 - **Links** in an answer show where they go before they open.

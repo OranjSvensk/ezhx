@@ -3,14 +3,14 @@
 {
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
 const $ = id => document.getElementById(id), main = $('main');
-const ICONS = { down: '<path d="M6 9l6 6 6-6"/>', tick: '<path d="M5 12l5 5 9-10"/>', talk: '<path d="M4 5h12v9H9l-5 4zM19 9v11l-4-3h-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>', folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>', leaf: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>' };
+const ICONS = { store: '<path d="M4 5h16v4H4zM6 9v10h12V9M10 13h4"/>', bin: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', undo: '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/>', down: '<path d="M6 9l6 6 6-6"/>', tick: '<path d="M5 12l5 5 9-10"/>', talk: '<path d="M4 5h12v9H9l-5 4zM19 9v11l-4-3h-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>', folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>', leaf: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>' };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 // Characters that could hide or reorder text are made visible, so what you approve is what it says.
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
 const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\ufffd').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
-const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, here: false, light: false, project: null, closing: false, choice: {}, chats: {}, menu: null, notify: true, billing: {}, link: null,
+const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, here: false, light: false, project: null, closing: false, choice: {}, chats: {}, menu: null, notify: true, billing: {}, link: null, archive: { days: null, older: 0 }, sure: null,
   data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null, skills: null, lounge: { list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '' }, pulls: {}, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
 try { for (const [key, on] of Object.entries(JSON.parse(localStorage.getItem('use')) ?? {})) if (key in S.use) S.use[key] = on === true; } catch { /* the usual choices */ }
 try { for (const [key, kept] of Object.entries(JSON.parse(localStorage.getItem('choice')) ?? {})) if (key in AGENTS) S.choice[key] = { model: String(kept.model ?? ''), effort: String(kept.effort ?? '') }; } catch { /* each program's own */ }
@@ -42,6 +42,7 @@ function hear(line) {
   if (found.event === 'lounge') { attempt(findLounge()); return; }
   if (found.event === 'box') { const now = S.work[found.kind]; if (now?.busy) { now.lines = [...now.lines, found.text].slice(-12); draw(); } return; }
   const live = S.live[found.ticket];
+  if (found.event === 'finished') ended.add(found.ticket);
   if (!live) return;
   if (found.event === 'notice') live.notices.push(found.text);
   if (found.event === 'began') {
@@ -71,10 +72,12 @@ function hear(line) {
   draw();
 }
 
+const ended = new Set();
 async function refresh() {
-  S.data = await call('state');
+  const [data, archived] = await Promise.all([call('state'), call('archive')]);
+  Object.assign(S, { data, archive: archived });
   for (const run of S.data.runs) {
-    if (!run.ticket || S.live[run.ticket]) continue;
+    if (!run.ticket || S.live[run.ticket] || ended.has(run.ticket)) continue;  // it may have ended while this answer was on its way
     // The page was reloaded while this was running.
     const live = S.live[run.ticket] = { ticket: run.ticket, agent: run.provider, prompt: run.prompt, project: run.project, here: run.here, run: run.id, workspace: run.workspace, notices: [], question: null };
     S.logs[run.id] = await call('events', { run: run.id });
@@ -109,7 +112,7 @@ function groups() {
   const found = new Map();
   for (const run of S.data.runs) {
     const key = run.workspace ?? run.id;
-    if (!found.has(key)) found.set(key, { key, runs: [], workspace: run.workspace, changes: run.changes, branch: run.branch, pull: run.pull, agent: run.provider, project: run.project, box: run.box, here: run.here, started: run.started, live: null });
+    if (!found.has(key)) found.set(key, { key, runs: [], workspace: run.workspace, changes: run.changes, branch: run.branch, pull: run.pull, agent: run.provider, project: run.project, box: run.box, here: run.here, archived: run.archived, started: run.started, live: null });
     found.get(key).runs.unshift(run);
   }
   for (const live of Object.values(S.live)) {
@@ -167,9 +170,11 @@ const sums = list => `<span class="plus mono">+${count(list, '+')}</span>${count
 const words = text => `<div class="say">${Text.html(text, esc)}</div>`;
 const field = id => esc(S.fields[id] ?? '');
 
+const canPut = group => !group.live && group.changes !== 'open';
 function side() {
-  const all = groups();
-  const row = (group, inside) => {
+  const every = groups(), all = every.filter(group => !group.archived || group.live), put = every.length - all.length;
+  const row = (group, inside) => `<div class="item">${line(group, inside)}${canPut(group) ? `<button class="show put" data-put="${esc(group.key)}" aria-label="Archive ${esc(group.title)}" title="Archive">${icon('store')}</button>` : ''}</div>`;
+  const line = (group, inside) => {
     const [text, needs] = LABELS[group.status], live = needs || group.status === 'work';
     return `<button class="run ${inside ? 'inside' : ''} ${group.status === 'work' ? 'live' : ''}" data-run="${esc(group.key)}" aria-current="${S.view === 'run' && S.at === group.key}">${inside ? '' : mark(group.agent, poseOf(group))}<span><b>${esc(group.title)}</b><small class="${needs ? 'need' : ''}">${live ? '<i class="dot"></i>' : ''}${text}${live ? '' : ` · ${when(group.started)}`}</small></span></button>`;
   };
@@ -179,8 +184,8 @@ function side() {
     return list.length ? `<details class="agent" data-folder="${esc(key)}" ${S.shut.has(key) ? '' : 'open'}><summary>${mark(agent, busy ? poseOf(busy) : 'sleep')}<b>${esc(called(agent))}</b><small>${list.length}</small><button class="show" data-show="${agent}" data-project="${esc(project)}" aria-label="Open the folder with these conversations" title="Open the folder with these conversations">${icon('folder')}</button></summary>${list.map(group => row(group, true)).join('')}</details>` : '';
   }).join('');
   const first = all.filter(group => LABELS[group.status][1]), rest = all.filter(group => !LABELS[group.status][1]);
-  return `<nav class="side" aria-label="Runs"><button class="new" id="new">${icon('plus')}New run<kbd>Ctrl N</kbd></button><div class="list">${first.length ? `<h3>Waiting for you</h3>${first.map(group => row(group)).join('')}` : ''}${[...new Set(rest.map(group => group.project))].map(project => `<h3>${esc(folder(project))}</h3>${folders(project)}`).join('')}${all.length ? '' : '<p class="empty">Your runs will appear here.</p>'}</div>
-  <div class="foot"><button id="boxes">${icon('box')}Boxes and projects</button><button id="lounge" class="${talks().some(asks) ? 'need' : ''}">${icon('talk')}Agent Lounge${talks().some(asks) ? '<i class="dot"></i>' : ''}</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
+  return `<nav class="side" aria-label="Runs"><button class="new" id="new">${icon('plus')}New run<kbd>Ctrl N</kbd></button><div class="list">${first.length ? `<h3>Waiting for you</h3>${first.map(group => row(group)).join('')}` : ''}${[...new Set(rest.map(group => group.project))].map(project => `<h3>${esc(folder(project))}</h3>${folders(project)}`).join('')}${all.length ? '' : `<p class="empty">${put ? 'Every chat is in the archive.' : 'Your runs will appear here.'}</p>`}${S.archive.older ? `<button class="tidy" id="tidy" title="Keeps the newest three of each agent, and any that wait for you">${icon('store')}Archive ${S.archive.older} older chat${S.archive.older > 1 ? 's' : ''}</button>` : ''}</div>
+  <div class="foot"><button id="archive">${icon('store')}Archive${put ? `<small>${put}</small>` : ''}</button><button id="boxes">${icon('box')}Boxes and projects</button><button id="lounge" class="${talks().some(asks) ? 'need' : ''}">${icon('talk')}Agent Lounge${talks().some(asks) ? '<i class="dot"></i>' : ''}</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
 }
 
 const DOING = { Read: ['read', 'Reading', 'Read'], Grep: ['find', 'Searching for', 'Searched for'], Glob: ['find', 'Looking for', 'Looked for'], Search: ['find', 'Searching', 'Searched'], Edit: ['edit', 'Editing', 'Edited'], Write: ['edit', 'Writing', 'Wrote'], Delete: ['no', 'Deleting', 'Deleted'], Move: ['edit', 'Moving', 'Moved'], Bash: ['cmd', 'Running', 'Ran'], Command: ['cmd', 'Running', 'Ran'], WebSearch: ['find', 'Searching the web for', 'Searched the web for'], Agent: ['plus', 'Helper working on', 'Helper finished'], Task: ['plus', 'Helper working on', 'Helper finished'], Skill: ['read', 'Using the skill', 'Used the skill'] };
@@ -236,7 +241,7 @@ const touched = group => S.reviews[group.workspace]?.files ?? [...new Set(group.
 function conversation(group) {
   const { live } = group, off = S.data.paused, waiting = live?.queued;
   const first = live && !live.run ? mine(live.prompt, live.images, live.abilities, live.model || live.effort ? label(group.agent, live) : '') : '';
-  return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(called(group.agent))}${group.box ? ' in its box' : group.here ? ' on this PC' : ', without a box'} · ${esc(folder(group.project))}</p></div>${group.here ? '<span class="tag open" title="This run isn’t in a box, so a command you allow can reach anything you can">On this PC</span>' : ''}${live ? '<button class="bad" id="stop">Stop</button>' : ''}</header>${tabs(group)}
+  return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(called(group.agent))}${group.box ? ' in its box' : group.here ? ' on this PC' : ', without a box'} · ${esc(folder(group.project))}</p></div>${group.here ? '<span class="tag open" title="This run isn’t in a box, so a command you allow can reach anything you can">On this PC</span>' : ''}${live ? '<button class="bad" id="stop">Stop</button>' : canPut(group) ? `<span class="acts">${group.archived ? `<button class="show" data-back="${esc(group.key)}" aria-label="Take it out of the archive" title="Take it out of the archive">${icon('undo')}</button>` : `<button class="show" data-put="${esc(group.key)}" aria-label="Archive this chat" title="Archive">${icon('store')}</button>`}<button class="show" data-delete="${esc(group.key)}" aria-label="Delete this chat" title="Delete">${icon('bin')}</button></span>` : ''}</header>${tabs(group)}
   <div class="chat" id="chat">${group.runs.map(run => log(run.id, group.agent)).join('')}${first}${(live?.notices ?? []).map(text => `<p class="step">${icon('info')}${esc(text)}</p>`).join('')}${live?.question ? question(live.question, group.here) : live && !Crew.look.crew ? `<p class="step live" role="status"><i class="dot"></i>${live.run ? 'Working' : 'Getting ready'}</p>` : ''}${waiting ? `<div class="queued">${mine(waiting.words, waiting.images.length)}<p class="step">Goes when this is done. <button type="button" class="link" id="unqueue">Take it back</button></p></div>` : ''}</div>
   <div class="box">${perch(group)}<form class="compose" id="reply" data-ledge="reply">${attached()}<textarea id="more" rows="1" aria-label="Message" placeholder="${live ? waiting ? 'Add to your next message' : 'Write your next message. It goes when this one is done' : group.workspace ? 'Reply' : 'Start a new chat in this project'}" ${off ? 'disabled' : ''}>${field('more')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files" ${off ? 'disabled' : ''}>${icon('clip')}</button><span class="step">${icon('box')}${{ local: 'No internet' }[group.box] ?? (group.box ? 'Only its own sites' : group.here ? 'On this PC' : 'File tools only')}</span>${pickModel(group.agent, group)}<label class="switch"><input type="checkbox" id="reply-write" ${canWrite(group) ? 'checked' : ''}>Can make changes</label><button class="go" ${off ? 'disabled' : ''}>${live ? 'Send next' : 'Send'}</button></div>${live ? '' : uses([group.agent], group.project)}${!live && group.here && group.agent === 'codex' ? lighter() : ''}</form></div></section>`;
 }
@@ -353,7 +358,7 @@ function start() {
     : '<p>Add a project to begin. It has to be a folder that uses Git. Agents only ever work on a copy of it.</p><div class="row"><button class="go" id="add">Add a project</button></div>'}
   <div class="who" role="group" aria-label="Agents">${Object.entries(AGENTS).map(([key, each]) => {
     const all = S.usage[key]?.limits ?? [], week = all.find(limit => /week/i.test(limit.label)) ?? all[0];
-    return `<button type="button" data-pick="${key}" aria-pressed="${S.pick.includes(key)}" ${ready(key) ? '' : 'disabled'}>${mark(key, S.pick.includes(key) && !S.data.paused ? 'idle' : 'sleep', 2)}<b>${esc(Crew.look.crew ? Crew.name(key) : each.name)}</b><small>${Crew.look.crew ? `${each.name}<br>` : ''}${!ready(key) ? S.here ? 'Only runs in its box' : 'Set up its box first' : key === 'local' ? 'Free, on this PC' : week ? `${100 - Math.round(week.used)}% ${/week/i.test(week.label) ? 'of the week ' : ''}left` : ' '}${bills(key)}</small></button>`;
+    return `<div class="card">${tier(key)}<button type="button" data-pick="${key}" aria-pressed="${S.pick.includes(key)}" ${ready(key) ? '' : 'disabled'}>${mark(key, S.pick.includes(key) && !S.data.paused ? 'idle' : 'sleep', 2)}<b>${esc(Crew.look.crew ? Crew.name(key) : each.name)}</b><small>${Crew.look.crew ? `${each.name}<br>` : ''}${!ready(key) ? S.here ? 'Only runs in its box' : 'Set up its box first' : key === 'local' ? 'Free, on this PC' : week ? `${100 - Math.round(week.used)}% ${/week/i.test(week.label) ? 'of the week ' : ''}left` : ' '}${bills(key)}</small></button></div>`;
   }).join('')}</div><p class="note">Pick more than one to give them the same job and compare. Each works on its own copy of the project.</p></div></section>`;
 }
 
@@ -364,7 +369,7 @@ function usage() {
   };
   return `<section class="page"><div><h1>Plan usage</h1>${Object.entries(AGENTS).map(([key, each]) => {
     const found = S.usage[key];
-    return `<div class="plan"><h2>${mark(key)}${each.name}<small>${esc(S.checks[key]?.plan ?? (key === 'local' ? 'On this PC, no internet' : ''))}</small></h2>${key === 'local' ? '<p class="step">No limits.</p>' : found?.limits?.length ? found.limits.map(line).join('') : `<p class="step">${found === undefined ? 'Checking…' : 'Usage isn’t available right now.'}</p>`}${found?.extra ? `<p class="step">${icon('info')}Paid extra usage is on in your account. Nothing starts once a limit is full.</p>` : ''}${key === 'local' ? '' : `<div class="row wrap bill"><label>Next billing date<input type="date" id="bill-${key}" data-bill="${key}" value="${esc(S.billing[key]?.next ?? '')}"></label><label>Billed<select id="every-${key}" data-every="${key}"><option value="month">Monthly</option><option value="year" ${S.billing[key]?.every === 'year' ? 'selected' : ''}>Yearly</option></select></label>${S.billing[key] ? `<span class="step ${S.billing[key].days <= 3 ? 'need' : ''}">${esc(soon(S.billing[key].days).replace(/^./, c => c.toUpperCase()))}</span>` : ''}</div>`}</div>`;
+    return `<div class="plan"><h2>${mark(key)}${each.name}${tier(key)}<small>${key === 'local' ? 'On this PC, no internet' : ''}</small></h2>${key === 'local' ? '<p class="step">No limits.</p>' : found?.limits?.length ? found.limits.map(line).join('') : `<p class="step">${found === undefined ? 'Checking…' : 'Usage isn’t available right now.'}</p>`}${found?.extra ? `<p class="step">${icon('info')}Paid extra usage is on in your account. Nothing starts once a limit is full.</p>` : ''}${key === 'local' ? '' : `<div class="row wrap bill"><label>Next billing date<input type="date" id="bill-${key}" data-bill="${key}" value="${esc(S.billing[key]?.next ?? '')}"></label><label>Billed<select id="every-${key}" data-every="${key}"><option value="month">Monthly</option><option value="year" ${S.billing[key]?.every === 'year' ? 'selected' : ''}>Yearly</option></select></label>${S.billing[key] ? `<span class="step ${S.billing[key].days <= 3 ? 'need' : ''}">${esc(soon(S.billing[key].days).replace(/^./, c => c.toUpperCase()))}</span>` : ''}</div>`}</div>`;
   }).join('')}<p class="note">The agents’ own programs don’t say when you’re billed, so type each date in once. It moves on by itself after that.</p></div></section>`;
 }
 
@@ -441,6 +446,43 @@ function lounge() {
   <p class="note">Two rounds, or one if they all sign off, then ${who.length ? esc(Crew.look.crew ? Crew.name(who[0]) : AGENTS[who[0]].name) : 'the first agent'} writes a summary. That is up to ${who.length * 2 + 1} prompts on your plans.</p><div class="row"><button class="go" ${off || !set || who.length < 2 ? 'disabled' : ''}>Post it and start</button></div></form>` : '<div class="plan"><p>Add a project first, under Boxes and projects.</p></div>'}
   ${talks().map(card).join('')}
   ${talking() ? '' : `<form class="plan talk" id="l-own"><h2>The agents’ own accounts<small>If they have some on GitHub</small></h2><p class="note">A helper program of yours can post as each agent’s own GitHub account. It keeps the keys, and only gets the words you said yes to. It runs on your PC, outside any box. Leave this empty to post from your account.</p><label>Helper command<input id="l-helper" value="${esc(S.fields['l-helper'] ?? now.helper)}" autocomplete="off" spellcheck="false"></label><div class="row"><button class="plain">Save</button></div></form>`}</div></section>`;
+}
+
+// Old chats, put away or gone ---------------------------------------------------------------------
+function sure() {
+  document.querySelector('.leave')?.remove();
+  if (!S.sure) return;
+  document.body.insertAdjacentHTML('beforeend', `<div class="leave" role="alertdialog" aria-label="Are you sure?"><p>${esc(S.sure.ask)}</p><span>${esc(S.sure.more)}</span><div class="row"><button class="go stop" id="sure-yes">${esc(S.sure.yes)}</button><button class="plain" id="sure-no">Cancel</button></div></div>`);
+  $('sure-no').focus();
+}
+function remove(keys) {
+  const one = keys.length === 1 && groups().find(group => group.key === keys[0]);
+  if (!keys.length) return;
+  S.sure = { ask: one ? `Delete “${one.title.slice(0, 80)}” for good?` : `Delete all ${keys.length} archived chats for good?`, more: 'The conversation can’t be brought back. Branches you kept stay in your project.', yes: 'Delete',
+    doing: () => attempt(call('archive_delete', { keys }).then(many => { if (S.view === 'run' && keys.includes(S.at)) go('start'); if (many < keys.length) toast(`${many} of ${keys.length} deleted. The others are still in use.`); return refresh(); })) };
+  sure();
+}
+async function timer(days) {
+  const { due } = await call('archive_days', { days }).catch(error => { draw(); throw error; });
+  if (due) { S.sure = { ask: `Delete ${due} chat${due > 1 ? 's' : ''} now?`, more: `${due > 1 ? 'They have' : 'It has'} been in the archive for ${days} days or more already. This can’t be undone.`, yes: 'Delete and set the timer', doing: () => attempt(call('archive_days', { days, sure: true }).then(refresh)) }; sure(); }
+  await refresh();
+}
+function archive() {
+  const { days } = S.archive, all = groups().filter(group => group.archived).sort((a, b) => b.archived.localeCompare(a.archived));
+  const left = group => Math.max(0, Math.ceil(days - (Date.now() - new Date(group.archived)) / 864e5));
+  return `<section class="page"><div><h1>Archive</h1><p>Chats you’ve put away. Reply to one and it goes back to the list.</p>
+  <div class="plan"><div class="row wrap timer"><label class="switch"><input type="checkbox" id="timer-on" ${days ? 'checked' : ''}>Delete archived chats after</label><input type="number" id="timer" min="1" max="3650" value="${days ?? 30}" aria-label="Days until an archived chat is deleted" ${days ? '' : 'disabled'}><span>days</span></div><p class="note">Counted from the day you archive a chat. Branches you kept always stay in your project.</p></div>
+  ${all.length ? `<div class="plan"><h2>${all.length} chat${all.length > 1 ? 's' : ''}<button class="plain bad end" id="delete-all">Delete all</button></h2>${all.map(group => `<div class="kept">${mark(group.agent, 'sleep')}<button class="open" data-run="${esc(group.key)}"><b>${esc(group.title)}</b><small>${esc(called(group.agent))} · ${esc(folder(group.project))} · ${when(group.started)}${days ? ` · <span class="${left(group) <= 3 ? 'need' : ''}">goes ${left(group) ? soon(left(group)) : 'today'}</span>` : ''}</small></button><button class="show" data-back="${esc(group.key)}" aria-label="Take it out of the archive" title="Take it out">${icon('undo')}</button><button class="show" data-delete="${esc(group.key)}" aria-label="Delete it" title="Delete">${icon('bin')}</button></div>`).join('')}</div>` : '<p class="empty">Nothing is archived. Point at a chat in the list and press the box beside it.</p>'}</div></section>`;
+}
+
+// The plan each agent runs on, as a small gem. The colour says how high it is.
+const GEM = '<svg viewBox="0 0 9 8" shape-rendering="crispEdges" aria-hidden="true"><path fill="#fff" d="M2 0h5v1H2zM1 1h1v1H1zM7 1h1v1H7zM0 2h1v1H0zM8 2h1v1H8zM1 3h1v1H1zM7 3h1v1H7zM2 4h1v1H2zM6 4h1v1H6zM3 5h1v1H3zM5 5h1v1H5zM4 6h1v1H4z"/><path fill="#fff" opacity=".75" d="M2 1h2v1H2zM1 2h2v1H1zM2 3h2v1H2z"/><path fill="#fff" opacity=".35" d="M4 1h3v1H4zM3 2h5v1H3zM4 3h3v1H4zM3 4h3v1H3zM4 5h1v1H4z"/></svg>';
+const TIERS = [[/ultra|max/i, 'gold'], [/enterprise|business|team|edu/i, 'slate'], [/chatgpt pro/i, 'gold'], [/claude.*pro/i, 'clay'], [/google.*pro/i, 'sky'], [/plus/i, 'mint'], [/\bgo\b/i, 'mint'], [/pro/i, 'clay'], [/free/i, 'plainly']];
+function tier(key) {
+  const plan = key === 'local' ? '' : S.checks[key]?.plan ?? '';
+  if (!plan) return '';
+  const name = plan.replace(/^(claude|chatgpt|google ai|google)\s+/i, '') || plan, look = TIERS.find(([words]) => words.test(plan))?.[1] ?? 'plainly';
+  return `<button type="button" class="tier ${look}" data-tier="${key}" title="${esc(plan)}. See how much is left" aria-label="${esc(plan)}. See how much is left"><i>${GEM}</i>${esc(name)}</button>`;
 }
 
 function boxes() {
@@ -661,7 +703,7 @@ function paint() {
   const chat = $('chat'), before = chat?.children.length ?? 0, asking = !!main.querySelector('.ask'), bottom = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60, tops = ['chat', 'files', 'talks'].map(id => [id, $(id)?.scrollTop ?? 0]), list = main.querySelector('.list')?.scrollTop ?? 0;
   main.className = `main ${group ? '' : 'solo'} ${group && S.tab !== 'chat' ? 'changes' : ''} ${S.open ? 'open' : ''}`;
   part('side', side());
-  part('mid', group ? conversation(group) : `<div class="mid single">${{ start, usage, boxes, looks, lounge }[S.view]()}</div>`);
+  part('mid', group ? conversation(group) : `<div class="mid single">${{ start, usage, boxes, looks, lounge, archive }[S.view]()}</div>`);
   part('review', group ? changes(group) : '');
   // Only what is new slides in, so nothing moves twice while an agent works.
   if (!same) $('p-mid').firstElementChild?.classList.add('fresh');
@@ -761,7 +803,7 @@ async function close() {
 }
 const frame = () => window.__TAURI__.window.getCurrentWindow();
 const CLICKS = {
-  new: () => go('start'), usage: () => go('usage'), boxes: () => { attempt(refresh()); findServers(); findSkills(); findTools(); go('boxes'); }, looks: () => go('looks'), lounge: () => { attempt(findLounge()); attempt(call('lounge_helper').then(found => { S.lounge.helper = found.command; draw(); })); go('lounge'); findPlace(); }, 'l-look': () => findPlace(), hero: () => Crew.poke(), menu: () => { S.open = !S.open; draw(); }, shade: () => { S.open = false; draw(); },
+  new: () => go('start'), usage: () => go('usage'), boxes: () => { attempt(refresh()); findServers(); findSkills(); findTools(); go('boxes'); }, looks: () => go('looks'), archive: () => go('archive'), tidy: () => attempt(call('archive_older').then(many => { toast(`${many} chat${many === 1 ? '' : 's'} archived. They’re under Archive.`); return refresh(); })), 'sure-yes': () => { const { doing } = S.sure; S.sure = null; sure(); doing(); }, 'sure-no': () => { S.sure = null; sure(); draw(); }, 'delete-all': () => remove(groups().filter(group => group.archived).map(group => group.key)), lounge: () => { attempt(findLounge()); attempt(call('lounge_helper').then(found => { S.lounge.helper = found.command; draw(); })); go('lounge'); findPlace(); }, 'l-look': () => findPlace(), hero: () => Crew.poke(), menu: () => { S.open = !S.open; draw(); }, shade: () => { S.open = false; draw(); },
   pause: () => attempt(call(S.data.paused ? 'resume' : 'pause').then(refresh)), unpause: () => attempt(call('resume').then(refresh)),
   yes: () => answer(true), all: () => answer(true, true), deny: () => answer(false), add: () => attempt(add()), skill: () => attempt(addSkill()),
   stop: () => attempt(call('stop', { ticket: current().live.ticket })),
@@ -785,6 +827,10 @@ document.addEventListener('click', event => {
   else if (pick) { S.pick = S.pick.includes(pick) ? S.pick.filter(each => each !== pick) : [...S.pick, pick]; if (!S.pick.length) S.pick = [pick]; S.menu = null; draw(); }
   else if (at.dataset.box) attempt(tend(at.dataset.box, kind));
   else if (step) invoke('open_console', { step, kind }).then(() => toast('Finish in the terminal that opened, then come back here.'), toast);
+  else if (at.dataset.put) attempt(call('archive_put', { keys: [at.dataset.put] }).then(() => { if (S.view === 'run' && S.at === at.dataset.put) go('start'); return refresh(); }));
+  else if (at.dataset.back) attempt(call('archive_back', { keys: [at.dataset.back] }).then(refresh));
+  else if (at.dataset.delete) remove([at.dataset.delete]);
+  else if (at.dataset.tier) go('usage');
   else if (at.dataset.modelOf) { const group = S.view === 'run' ? current() : null; S.menu = S.menu?.agent === at.dataset.modelOf ? null : { agent: at.dataset.modelOf, key: group?.key ?? null }; draw(); setTimeout(() => $('picker').querySelector('[aria-checked=true]')?.focus({ focusVisible: false }), 30); }
   else if (at.dataset.chooseModel != null) choose_({ model: at.dataset.chooseModel });
   else if (at.dataset.chooseEffort != null) choose_({ effort: at.dataset.chooseEffort });
@@ -819,7 +865,7 @@ document.addEventListener('submit', event => {
   }
 });
 document.addEventListener('input', ({ target }) => { if (target.dataset.name) { Crew.save({ names: { ...Crew.look.names, [target.dataset.name]: target.value.trim() } }); draw(); } if (target.matches('.compose textarea')) suggest(target); if (target.id === 'filter') { S.fields.filter = target.value; draw(); return; } if (target.id === 'msg') S.fields['msg' + S.at] = target.value; else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value; });
-document.addEventListener('change', ({ target }) => { if (['crew-on', 'season', 'accent'].includes(target.id)) { Crew.save(target.id === 'crew-on' ? { crew: target.checked } : { [target.id]: target.value }); draw(); } if (target.dataset.tools) attempt(call('choose_tools', { project: target.dataset.project, name: target.dataset.tools, on: target.checked }).then(found => { S.tools = found; draw(); }, error => { findTools(); throw error; })); if (target.dataset.use) { S.use[target.dataset.use] = target.checked; try { localStorage.setItem('use', JSON.stringify(S.use)); } catch { /* it lasts until the app closes */ } } if (target.id === 'where') { S.here = target.value === 'here'; S.pick = S.pick.filter(ready); if (!S.pick.length) S.pick = ['claude']; draw(); } if (target.id === 'l-project') { S.project = target.value; findPlace(); } if (target.id === 'notify') { S.notify = target.checked; try { localStorage.setItem('notify', S.notify ? 'on' : 'off'); } catch { /* until the app closes */ } } if (target.id === 'light') S.light = target.checked; if (target.id === 'reply-write') { S.chats[`write ${S.at}`] = target.checked; draw(); } if (target.dataset.bill || target.dataset.every) { const key = target.dataset.bill ?? target.dataset.every, date = $(`bill-${key}`).value; if (target.dataset.bill || date) attempt(call('set_billing', { agent: key, day: date || null, every: $(`every-${key}`).value }).then(found => { S.billing = found; draw(); })); } if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } });
+document.addEventListener('change', ({ target }) => { if (['crew-on', 'season', 'accent'].includes(target.id)) { Crew.save(target.id === 'crew-on' ? { crew: target.checked } : { [target.id]: target.value }); draw(); } if (target.dataset.tools) attempt(call('choose_tools', { project: target.dataset.project, name: target.dataset.tools, on: target.checked }).then(found => { S.tools = found; draw(); }, error => { findTools(); throw error; })); if (target.dataset.use) { S.use[target.dataset.use] = target.checked; try { localStorage.setItem('use', JSON.stringify(S.use)); } catch { /* it lasts until the app closes */ } } if (target.id === 'where') { S.here = target.value === 'here'; S.pick = S.pick.filter(ready); if (!S.pick.length) S.pick = ['claude']; draw(); } if (target.id === 'l-project') { S.project = target.value; findPlace(); } if (target.id === 'timer' || target.id === 'timer-on') { const on = target.id === 'timer' || target.checked; attempt(timer(on ? Math.round(+($('timer')?.value || 30)) : null)); } if (target.id === 'notify') { S.notify = target.checked; try { localStorage.setItem('notify', S.notify ? 'on' : 'off'); } catch { /* until the app closes */ } } if (target.id === 'light') S.light = target.checked; if (target.id === 'reply-write') { S.chats[`write ${S.at}`] = target.checked; draw(); } if (target.dataset.bill || target.dataset.every) { const key = target.dataset.bill ?? target.dataset.every, date = $(`bill-${key}`).value; if (target.dataset.bill || date) attempt(call('set_billing', { agent: key, day: date || null, every: $(`every-${key}`).value }).then(found => { S.billing = found; draw(); })); } if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } });
 document.addEventListener('toggle', ({ target }) => { const key = target.dataset?.file ?? target.dataset?.folder; if (key) target.open ? S.shut.delete(key) : S.shut.add(key); }, true);
 document.addEventListener('compositionstart', () => { composing = true; });
 document.addEventListener('compositionend', () => { composing = false; });
@@ -830,6 +876,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.matches?.('.compose textarea')) { event.preventDefault(); event.target.form.requestSubmit(); }
   if (S.menu && event.key === 'Escape') { event.preventDefault(); const { agent } = S.menu; S.menu = null; draw(); setTimeout(() => main.querySelector(`[data-model-of="${agent}"]`)?.focus(), 30); return; }
   if (S.menu && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key) && $('picker').contains(event.target)) { event.preventDefault(); const all = [...$('picker').querySelectorAll('button')], step = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1; all[(all.indexOf(event.target) + step + all.length) % all.length].focus(); return; }
+  if (event.key === 'Escape' && S.sure) { S.sure = null; sure(); draw(); }
   if (event.key === 'Escape' && S.link) { S.link = null; ask(); }
   if (event.key === 'Escape' && S.open) { S.open = false; draw(); }
   if (event.key.toLowerCase() === 'n' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); go('start'); $('draft')?.focus(); }

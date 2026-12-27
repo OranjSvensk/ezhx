@@ -68,6 +68,11 @@ def conversations(store, work, repo=None):
                     yield record, agent, found
 
 
+def files_of(store, work, wanted):
+    """The readable files for one copy."""
+    return [_project(store, record["repo"]) / NAMES[agent] / _name(record, runs) for record, agent, runs in conversations(store, work, wanted["repo"]) if record["id"] == wanted["id"]]
+
+
 def _step(data):
     given = data.get("input") or {}
     what = f"{given.get('server')}: {given.get('name')}" if data["tool"] == "Connected" else next((str(given[name]) for name in ("command", "query", "skill", "description", "pattern") if given.get(name)), "")

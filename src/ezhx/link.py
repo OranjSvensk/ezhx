@@ -9,8 +9,9 @@ import queue
 import re
 import sys
 import threading
+import time
 
-from . import __version__, billing, files, github, history, lounge, skills, tools
+from . import __version__, archive, billing, files, github, history, lounge, skills, tools
 from .console import Console
 from .core.model import Decision, HarnessError
 from .core.store import put, read
@@ -74,8 +75,9 @@ class Link:
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
                           "box_set_up", "box_check", "servers", "skills", "add_skill", "remove_skill",
                           "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send", "open_history",
-                          "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing")}
-        self._builds, self._sending = {}, threading.Lock()
+                          "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing",
+                          "archive", "archive_put", "archive_back", "archive_older", "archive_delete", "archive_days")}
+        self._builds, self._sending, self._expired = {}, threading.Lock(), time.monotonic() - 3600
         self._meeting = None  # one at a time, since each agent has one box
         self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
 
@@ -92,6 +94,7 @@ class Link:
         self.store.recover()
         self.engine.work.tidy()
         lounge.recover(self.store)
+        self._expire()
         try:
             history.sync(self.store, self.engine.work)
         except (OSError, HarnessError):
@@ -150,6 +153,8 @@ class Link:
         records = {record["tree"]: record for record in self.engine.work.all()}
         with self._lock:
             tickets = {each.run_id: ticket for ticket, each in self._live.items() if each.run_id}
+        self._expire()
+        away = archive.listed(self.store)["chats"]
         runs, talks = [], {run for each in lounge.listed(self.store) for run in each["runs"]}
         for each in self.store.runs():
             if each["id"] in talks:
@@ -157,8 +162,42 @@ class Link:
             record = records.get(each["workspace"]) or {}
             runs.append({name: each[name] for name in ("id", "provider", "mode", "prompt", "status", "detail", "started", "ended")}
                         | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"), "here": bool(record.get("here")),
-                           "branch": record.get("branch"), "pull": record.get("pull")})
+                           "branch": record.get("branch"), "pull": record.get("pull"), "archived": away.get(record.get("id") or each["id"])})
         return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES}}
+
+    # The archive -------------------------------------------------------------------
+    def _expire(self):
+        """Delete what has been archived long enough, at most once an hour."""
+        if time.monotonic() - self._expired >= 3600:
+            self._expired = time.monotonic()
+            try:
+                archive.expire(self.store, self.engine.work)
+            except (HarnessError, OSError):
+                pass  # it tries again in an hour
+
+    def do_archive(self):
+        return {"days": archive.listed(self.store)["days"], "older": len(archive.older(self.store, self.engine.work))}
+
+    def do_archive_put(self, keys):
+        return archive.away(self.store, self.engine.work, [str(key) for key in keys])
+
+    def do_archive_back(self, keys):
+        archive.back(self.store, {str(key) for key in keys})
+
+    def do_archive_older(self):
+        return archive.away(self.store, self.engine.work, archive.older(self.store, self.engine.work))
+
+    def do_archive_delete(self, keys):
+        return archive.delete(self.store, self.engine.work, [str(key) for key in keys])
+
+    def do_archive_days(self, days=None, sure=False):
+        """Set the timer. If that would delete some at once, it says how many first."""
+        archive.check_days(days)
+        waiting = len(archive.due(self.store, days))
+        if waiting and sure is not True:
+            return {"due": waiting}
+        archive.set_days(self.store, days)
+        return {"due": 0, "deleted": archive.expire(self.store, self.engine.work)}
 
     def do_events(self, run):
         return self.store.events(run)
@@ -337,6 +376,8 @@ class Link:
         pictures = files.images_from(list(images))
         if not isinstance(abilities, (list, tuple)) or not all(isinstance(each, str) for each in abilities):
             raise HarnessError("Unknown ability.")
+        if into:
+            archive.back(self.store, {str(into)})  # you went on with it, so it isn't put away any more
         live = Live()
         no_box = no_box is True
         live.asker.careful = self.engine.outside(no_box, into)
