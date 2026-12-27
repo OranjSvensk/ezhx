@@ -7,7 +7,7 @@ where the copy is thrown away after a read-only run.
 import re
 import shlex
 
-PLAIN = {"ls", "cat", "head", "tail", "wc", "cut", "tr", "nl", "stat", "pwd", "echo", "printf", "true", "basename", "dirname", "grep", "egrep", "fgrep"}
+PLAIN = {"cd", "ls", "cat", "head", "tail", "wc", "cut", "tr", "nl", "stat", "pwd", "echo", "printf", "true", "basename", "dirname", "grep", "egrep", "fgrep"}
 GIT = {"ls-files", "log", "show", "diff", "status", "grep", "ls-tree", "blame", "rev-parse"}
 JOINS, SIGNS = {"|", "||", "&&", ";"}, "();<>|&"
 
@@ -67,13 +67,18 @@ def _script(script):
     return all(steps) and all(_step(*step) for step in steps)
 
 
+def _shown(word):
+    """A word with the signs that were hidden because they were quoted."""
+    return "".join(chr(ord(sign) - 0xE000) if "\ue000" <= sign <= "\ue0ff" else sign for sign in word)
+
+
 def _step(name, *given):
     if name in PLAIN:
         return True
     if name == "rg":
         return not any(each.startswith(("--pre", "--hostname-bin", "--search-zip")) or re.fullmatch(r"-[a-zA-Z]*z[a-zA-Z]*", each) for each in given)
     if name == "sed":  # only printing lines, such as sed -n '1,80p' file
-        return len(given) >= 2 and given[0] == "-n" and bool(re.fullmatch(r"(\d+|\$)(,(\d+|\$))?p", given[1])) and not any(each.startswith("-") for each in given[2:])
+        return len(given) >= 2 and given[0] == "-n" and bool(re.fullmatch(r"(\d+|\$)(,(\d+|\$))?p(;\s*(\d+|\$)(,(\d+|\$))?p)*", _shown(given[1]))) and not any(each.startswith("-") for each in given[2:])
     if name == "sort":
         return not any(re.match(r"-[a-zA-Z]*[oT]|--(o|c|t)", each) for each in given)
     if name == "uniq":

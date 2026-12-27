@@ -107,6 +107,10 @@ class LoungeTests(InABox):
         _, asked = self.follow(app, rest=True)
         self.assertEqual([bool(each["worries"]) for each in asked], [False, True])
 
+    def test_only_a_very_long_post_is_asked_about(self):
+        self.assertEqual(lounge.worries("a" * 3500), [])
+        self.assertIn("6001 characters", lounge.worries("a" * 6001)[0])
+
     def test_nothing_is_posted_without_a_yes(self):
         app = self.app()
         self.meet(app)
