@@ -128,7 +128,7 @@ Each run starts in the agent's box unless I pick **On this PC**. That works for 
 
 - Git commands use a throwaway history, as in a box, so an ordinary `git push` or `git reset` doesn't reach the real one.
 - API keys and tokens in my settings aren't passed on.
-- Codex keeps its own sandbox on, without internet. Plugins, hooks and tools from my own Codex, such as ones that control a browser, are switched off for the run, and it stops before the prompt is sent if one is left.
+- Codex keeps its own sandbox on, without internet. Plugins, hooks and tools from my own Codex, such as ones that control a browser, are switched off for the run, and it stops before the prompt is sent if one is left. The project isn't trusted for the run either, so its own `.codex` settings are ignored and nothing is saved in mine.
 - Antigravity can't be stopped from searching or starting helpers before it does, without changing my own settings. It is told not to, and the run stops if it does. It may also use tools set up in my own Antigravity, which it asks about.
 - Whatever a command leaves running in the background may go on after the run ends. The changes I keep are always exactly the ones I reviewed.
 

@@ -17,7 +17,7 @@ def _under(spec, name, folder):
     else:
         if name.startswith("file://"):
             name = unquote(name.removeprefix("file://"))
-            name = name[1:] if re.match(r"/[A-Za-z]:", name) else name
+        name = name[1:] if re.match(r"/[A-Za-z]:[\\/]", name) else name  # as Antigravity writes a Windows path
         target, folder = (Path(spec.workspace).resolve() / name).resolve(), Path(folder).resolve()
     return target.relative_to(folder) if target.is_relative_to(folder) else None
 

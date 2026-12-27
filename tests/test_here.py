@@ -74,7 +74,7 @@ class HereTests(InABox):
                     self.go(app, agent, "fails" if agent == "codex" else "fine")
                     env = self.noted(agent)["env"]
                     self.assertFalse({"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GH_TOKEN"} & set(env))
-                    self.assertLessEqual({"GIT_DIR", "GIT_WORK_TREE"}, set(env))
+                    self.assertLessEqual({"GIT_DIR", "GIT_WORK_TREE", "PYTHONDONTWRITEBYTECODE"}, set(env))
 
     def test_the_throwaway_history_is_not_the_projects(self):
         copy = self.top / "copy"
@@ -119,7 +119,7 @@ class HereTests(InABox):
         app = self.app()
         ended, _ = self.go(app, "codex", "edit")
         args = " ".join(self.noted("codex")["args"])
-        for off in ("mcp_servers.mine.enabled=false", "features.plugins=false", "features.computer_use=false", "features.hooks=false", "network_access=false"):
+        for off in ("mcp_servers.mine.enabled=false", "features.plugins=false", "features.computer_use=false", "features.hooks=false", "network_access=false", 'trust_level="untrusted"', json.dumps(str(self.repo)), json.dumps(str(self.home / "workspaces"))[:-1]):
             self.assertIn(off, args)
         self.assertEqual(self.sent("codex", "thread/start")[0]["sandbox"], "workspace-write")
         app.get("reject", workspace=ended["workspace"])
@@ -188,7 +188,7 @@ class HereTests(InABox):
         given.mkdir(parents=True)
         (copy / "src").mkdir(parents=True)
         spec = RunSpec("agy", "x", copy, given=str(given))
-        for name in ("src/a.py", str(copy / "a.py"), (copy / "a b.py").as_uri()):
+        for name in ("src/a.py", str(copy / "a.py"), (copy / "a b.py").as_uri(), *([f"/{(copy / 'a.py').as_posix()}"] if os.name == "nt" else [])):
             self.assertIsNotNone(inside(spec, name), name)
         for name in ("../other", str(self.top / "copy2" / "a"), ".git", ".GIT/config", str(copy) + "/../x", str(given / "a")):
             self.assertIsNone(inside(spec, name), name)

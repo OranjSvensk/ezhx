@@ -10,6 +10,7 @@ import os
 import shutil
 import stat
 from contextlib import nullcontext
+from pathlib import Path
 
 from ..core.model import HarnessError, RunSpec
 from ..process import Process, child_env, find
@@ -47,7 +48,8 @@ def sweep(folder):
 
 
 def lay_out(spec, more=None):
-    """Put the run's files in place. Returns the settings that point Git at a throwaway history, so the real one is left alone."""
+    """Put the run's files in place. Returns settings for the agent: a throwaway Git history,
+    so the real one is left alone, and no leftover Python files among the changes you review."""
     extra, history = beside(spec.workspace), beside(spec.workspace) / "run.git"
     sweep(extra)
     for name, (data, _) in {**spec.skills, **(more or {})}.items():
@@ -60,7 +62,7 @@ def lay_out(spec, more=None):
     git(*run, "add", "-A")
     git(*run, "commit", "-q", "--allow-empty", "-m", "Where this run started")
     git(f"--git-dir={history}", "config", "core.bare", "false")
-    return {"GIT_DIR": str(history), "GIT_WORK_TREE": str(spec.workspace)}
+    return {"GIT_DIR": str(history), "GIT_WORK_TREE": str(spec.workspace), "PYTHONDONTWRITEBYTECODE": "1"}
 
 
 class Here:
@@ -95,7 +97,7 @@ class HereCodex(Here, Codex):
         program = self._program or [find("codex")]
         if not program[0]:
             raise HarnessError(f"{CODEX} isn't installed on this computer.")
-        settings = [part for each in (*EXTRAS, *more) for part in ("-c", each)]
+        settings = [part for each in (*EXTRAS, self._untrusted(spec.workspace), *more) for part in ("-c", each)]
         return Process([*program, *settings, *switches(spec.abilities - {"tools"}), "app-server"], spec.workspace, env)
 
     def open(self, spec: RunSpec):
@@ -106,6 +108,13 @@ class HereCodex(Here, Codex):
             off += [f'mcp_servers.tools.url="{self.gate.url}"', f'mcp_servers.tools.bearer_token_env_var="{KEY_NAME}"', "mcp_servers.tools.enabled=true",
                     "mcp_servers.tools.tool_timeout_sec=86400", 'mcp_servers.tools.default_tools_approval_mode="approve"']
         return HereCodexSession(self._begin(spec, env, off), spec)
+
+    @staticmethod
+    def _untrusted(copy):
+        """Codex saves a project as trusted in your own settings when it may write there, and then follows the project's settings too. Saying no for this run stops both."""
+        project = Path(git("-C", copy, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
+        places = dict.fromkeys(text for each in (copy, project) for text in (str(each), str(each).lower()))
+        return "projects={" + ", ".join(f'{json.dumps(each)}={{trust_level="untrusted"}}' for each in places) + "}"
 
     def _own_tools(self, spec, env):
         """The tools set up in your own Codex. No model is asked anything."""
