@@ -51,7 +51,8 @@ def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session],
 
         try:
             record(Event("prompt", {"text": spec.prompt, **({"images": len(spec.images)} if spec.images else {}),
-                                    **({"abilities": sorted(spec.abilities)} if spec.abilities else {})}))
+                                    **({"abilities": sorted(spec.abilities)} if spec.abilities else {}),
+                                    **({"model": spec.model} if spec.model else {}), **({"effort": spec.effort} if spec.effort else {})}))
             session = open_session(spec)
             watcher = threading.Thread(target=watch, daemon=True)
             watcher.start()

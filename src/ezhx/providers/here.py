@@ -18,7 +18,7 @@ from ..runtime.ezbx import KEY_NAME
 from ..workspace import git
 from .agy import NAME as AGY
 from .agy import Agy, AgySession
-from .claude import QUIET, Claude, ClaudeSession, check_model, plan_of, talk, tools_for
+from .claude import QUIET, Claude, ClaudeSession, check_model, effort_of, plan_of, talk, tools_for
 from .codex import NAME as CODEX
 from .codex import Codex, CodexSession, Talk, switches
 
@@ -88,7 +88,7 @@ class HereClaude(Here, Claude):
         command = self._command(*talk(tools, spec.conversation, keep=True, skills=str(folder) if "skills" in spec.abilities else None),
                                 *(["--mcp-config", json.dumps({"mcpServers": {"tools": server}})] if server else []),
                                 *(["--add-dir", str(folder / "history")] if (folder / "history").exists() else []),
-                                *(["--model", spec.model] if spec.model else []))
+                                *(["--model", spec.model] if spec.model else []), *effort_of(spec))
         return HereClaudeSession(Process(command, spec.workspace, env), spec, set(tools), plan_of)
 
 

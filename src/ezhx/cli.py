@@ -6,6 +6,7 @@ import sys
 from datetime import datetime
 
 from . import __version__, github
+from .choices import LEVELS
 from .core.model import ABILITIES, HarnessError
 from .core.store import Store, default_home
 from .engine import AGENTS, Engine
@@ -93,7 +94,7 @@ def usage(args, store, work):
 def run(args, store, work):
     into = pick(work, args.into) if args.into else None
     engine = Engine(store)
-    run_id, record = engine.run(args.provider, args.prompt, args.repo, TerminalApprover(engine.outside(args.no_box, into)), write=args.write, model=args.model, base=args.base,
+    run_id, record = engine.run(args.provider, args.prompt, args.repo, TerminalApprover(engine.outside(args.no_box, into)), write=args.write, model=args.model, effort=args.effort, base=args.base,
                                        into=into, no_box=args.no_box, light=args.light_sandbox, abilities=[name for name in ABILITIES if getattr(args, name)], show=show, notice=print)
     if record:
         show_changes(work, record["id"])
@@ -207,6 +208,7 @@ def parser():
     p.add_argument("prompt")
     p.add_argument("--write", action="store_true", help="let it suggest edits. Without this it can only read")
     p.add_argument("--model", help="a model from ezhx doctor")
+    p.add_argument("--effort", choices=LEVELS, help="how hard it thinks. What a model has differs, and ultracode is only for Claude")
     where = p.add_mutually_exclusive_group()
     where.add_argument("--repo", default=".", help="the project (default: this folder)")
     where.add_argument("--in", dest="into", metavar="ID", help="carry on in a copy that is waiting for you")

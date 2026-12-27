@@ -4,6 +4,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from . import history, skills, tools
+from .choices import LEVELS
 from .core import runner
 from .core.model import ABILITIES, HarnessError, RunSpec
 from .providers import PROVIDERS
@@ -41,7 +42,7 @@ class Engine:
         """Whether a run is straight on this computer. A follow-up stays where its copy was started."""
         return bool(no_box or (into and self.work.get(into).get("here")))
 
-    def run(self, agent, prompt, project, approver, *, write=False, model=None, base="HEAD", into=None, no_box=False, light=False,
+    def run(self, agent, prompt, project, approver, *, write=False, model=None, effort=None, base="HEAD", into=None, no_box=False, light=False,
             images=(), abilities=(), show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
         """Run an agent from its prompt to its ending. Returns the run's ID, and its copy's record if there is something to look at."""
         if self.store.paused:
@@ -51,6 +52,12 @@ class Engine:
         abilities = frozenset(abilities)
         if not abilities <= set(ABILITIES):
             raise HarnessError("Unknown ability.")
+        if effort and (effort not in LEVELS or agent == "local" or effort == "ultracode" and agent != "claude"):
+            raise HarnessError("That agent doesn't have that effort level.")
+        if effort and agent == "agy" and not model:
+            raise HarnessError("Pick one of Antigravity's models first. Its effort levels belong to them.")
+        if effort == "ultracode":
+            abilities |= {"helpers"}  # it plans work for many of them
         if agent == "local" and "search" in abilities:
             raise HarnessError("The local model's box has no internet, so it can't search the web.")
         here = self.outside(no_box, into)
@@ -109,7 +116,7 @@ class Engine:
                 if here and agent == "agy":
                     hint += HereAgy.told(abilities)
                 earlier = record.get("conversations", {}).get(agent)
-                spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, conversation=earlier, images=images,
+                spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, effort=effort, conversation=earlier, images=images,
                                abilities=abilities, skills={**packed, **past}, hint=hint, given=folder, light=light)
                 answered = []
 

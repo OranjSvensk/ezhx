@@ -10,6 +10,7 @@ import tempfile
 from contextlib import nullcontext
 
 from .. import __version__
+from ..choices import by_family
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import NO_WINDOW, Process, child_env, find
 from .claude import ANSWER_SECONDS, KEPT, messages
@@ -125,8 +126,9 @@ class Agy:
         finally:
             process.stop()
         numbers = tuple(int(part) for part in re.findall(r"\d+", version)[:3])
+        ids = [m["modelId"] for m in (found.get("models") or {}).get("availableModels", [])]
         return {"name": NAME, "version": version, "plan": plan, "newer_than_tested": not numbers or numbers > TESTED,
-                "models": [m["modelId"] for m in (found.get("models") or {}).get("availableModels", [])]}
+                "models": ids, "choices": by_family(ids)}
 
     def usage(self):
         """How much of the plan is used. No model is asked anything."""
@@ -150,7 +152,8 @@ class AgySession:
         yield Event("conversation", {"id": session})
         self._talk.ask("session/set_mode", {"sessionId": session, "modeId": ASKING})
         if self._spec.model:
-            self._talk.ask("session/set_model", {"sessionId": session, "modelId": self._spec.model})
+            level = f"-{self._spec.effort}" if self._spec.effort else ""  # its levels are part of the model's name
+            self._talk.ask("session/set_model", {"sessionId": session, "modelId": self._spec.model + level})
         prompt, pictures = self._spec.prompt + self._spec.hint, [{"type": "image", "mimeType": image.kind, "data": image.data} for image in self._spec.images]
         while prompt:
             turn, prompt, pictures = self._prompt(session, prompt, pictures), None, []

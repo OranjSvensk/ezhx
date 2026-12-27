@@ -61,7 +61,7 @@ while True:
     elif method == "mcpServerStatus/list":
         say(id=asked["id"], result={"data": [{"name": "mine", "tools": {"click": {}} if mode == "own-tools" or "mcp_servers.mine.enabled=false" not in sys.argv else {}}, *([{"name": "tools", "tools": {"a": {}}}] if "mcp_servers.tools.enabled=true" in sys.argv else [])]})
     elif method == "model/list":
-        say(id=asked["id"], result={"data": [{"model": "gpt-a", "hidden": False}, {"model": "gpt-b", "hidden": True}]})
+        say(id=asked["id"], result={"data": [{"model": "gpt-a", "hidden": False, "supportedReasoningEfforts": [{"reasoningEffort": "ultra"}, {"reasoningEffort": "low"}], "defaultReasoningEffort": "low"}, {"model": "gpt-b", "hidden": True}]})
     elif method in ("thread/start", "thread/resume"):
         policy = "never" if mode == "careless" else asked["params"]["approvalPolicy"]
         say(id=asked["id"], result={"thread": {"id": "T"}, "approvalPolicy": policy, "approvalsReviewer": "user"})

@@ -9,6 +9,7 @@ import re
 import tempfile
 from contextlib import nullcontext
 
+from ..choices import choice
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, child_env, find
 from .paths import handed, inside, within
@@ -27,6 +28,7 @@ LIMITS = {"session": "5 hours", "weekly_all": "Week"}
 
 
 def tools_for(spec, *more):
+    more = (*more, *(["Workflow"] if spec.effort == "ultracode" else []))
     return (*READ, *(WRITE if spec.mode == "write" else ()), *more, *(tool for name in ABILITY_TOOLS if name in spec.abilities for tool in ABILITY_TOOLS[name]))
 
 
@@ -68,6 +70,13 @@ def plan_of(hello):
     return plan
 
 
+def effort_of(spec):
+    """Ultracode plans work for many helpers at once. Its switch is only for this run, so your own Claude Code stays as it is."""
+    if not spec.effort:
+        return []
+    return ["--effort", spec.effort, *(["--settings", '{"enableWorkflows":true}'] if spec.effort == "ultracode" else [])]
+
+
 def check_model(spec):
     if spec.model and not MODEL.fullmatch(spec.model):
         raise HarnessError("That isn't a model name.")
@@ -88,7 +97,7 @@ class Claude:
     def open(self, spec: RunSpec):
         tools = tools_for(spec)
         check_model(spec)
-        command = self._command(*talk(tools, spec.conversation, keep=True), *(["--model", spec.model] if spec.model else []))
+        command = self._command(*talk(tools, spec.conversation, keep=True), *(["--model", spec.model] if spec.model else []), *effort_of(spec))
         return ClaudeSession(self._start(command, spec.workspace), spec, set(tools))
 
     def _start(self, command, folder=None):
@@ -108,7 +117,9 @@ class Claude:
         version = str(hello.get("claude_code_version") or "unknown")
         numbers = tuple(int(part) for part in re.findall(r"\d+", version)[:3])
         return {"name": NAME, "version": version, "plan": plan_of(hello), "newer_than_tested": not numbers or numbers > TESTED,
-                "models": [m["value"] for m in hello.get("models", []) if m.get("value")]}
+                "models": [m["value"] for m in hello.get("models", []) if m.get("value")],
+                "choices": [choice(m["value"], m.get("displayName"), str(m.get("description") or ""), levels + (["ultracode"] if "xhigh" in levels else []))
+                            for m in hello.get("models", []) if m.get("value") for levels in [list(m.get("supportedEffortLevels") or [])]]}
 
     def usage(self):
         """How much of the plan is used, or None if it can't say. No model is asked anything."""
@@ -143,6 +154,8 @@ class ClaudeSession:
                 extra = {tool for tool in found.get("tools") or [] if not self._connected(tool)} - self._tools
                 if extra or (self._check_sign_in and found.get("apiKeySource") not in (None, "none")):
                     raise HarnessError(f"{NAME} started with tools or a sign-in this run doesn't allow, so it was stopped.")
+                if self._spec.effort == "ultracode" and "Workflow" not in (found.get("tools") or []):
+                    raise HarnessError("Ultracode isn't available here, so this was stopped. It needs dynamic workflows, which your plan or this version of Claude Code may not have.")
                 if found.get("session_id"):
                     yield Event("conversation", {"id": str(found["session_id"])})
             elif kind == "rate_limit_event" and (found.get("rate_limit_info") or {}).get("isUsingOverage"):
@@ -208,7 +221,7 @@ class ClaudeSession:
             return
         self._requests[request_id] = given
         yield Event("approval_needed", {"id": request_id, "tool": tool, "input": given, "path": self._shown(given),
-                                       **({"reads": True} if any(tool in tools for tools in ABILITY_TOOLS.values()) else {})})
+                                       **({"reads": True} if tool == "Workflow" or any(tool in tools for tools in ABILITY_TOOLS.values()) else {})})
 
     def _inside(self, given):
         return all(inside(self._spec, given[name]) is not None for name in ("file_path", "path") if given.get(name))

@@ -80,7 +80,8 @@ class CodexFreeCallTests(unittest.TestCase):
     def test_check_and_usage(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             codex = Codex([sys.executable, str(Path(__file__).with_name("fake_codex.py")), "edit", str(Path(folder) / "n.json")])
-            self.assertEqual(codex.check(), {"name": "Codex", "version": "0.172.0", "plan": "ChatGPT Plus", "newer_than_tested": False, "models": ["gpt-a"]})
+            self.assertEqual(codex.check(), {"name": "Codex", "version": "0.172.0", "plan": "ChatGPT Plus", "newer_than_tested": False, "models": ["gpt-a"],
+                                             "choices": [{"id": "gpt-a", "name": "GPT A", "about": "", "efforts": ["low", "ultra"], "usual": "low"}]})
             found = codex.usage()
         self.assertEqual([(each["label"], each["used"]) for each in found["limits"]], [("5 hours", 12), ("Week", 13)])
         self.assertFalse(found["extra"])

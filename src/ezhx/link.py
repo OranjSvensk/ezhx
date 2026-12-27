@@ -10,7 +10,7 @@ import re
 import sys
 import threading
 
-from . import __version__, files, github, history, lounge, skills, tools
+from . import __version__, billing, files, github, history, lounge, skills, tools
 from .console import Console
 from .core.model import Decision, HarnessError
 from .engine import AGENTS, Engine
@@ -73,7 +73,7 @@ class Link:
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
                           "box_set_up", "box_check", "servers", "skills", "add_skill", "remove_skill",
                           "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send", "open_history",
-                          "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper")}
+                          "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing")}
         self._builds, self._sending = {}, threading.Lock()
         self._meeting = None  # one at a time, since each agent has one box
         self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
@@ -193,6 +193,13 @@ class Link:
 
     def do_check(self, agent):
         return PROVIDERS[agent]().check() if agent in PROVIDERS else None
+
+    def do_billing(self):
+        return billing.listed(self.store)
+
+    def do_set_billing(self, agent, day=None, every="month"):
+        with self._lock:
+            return billing.choose(self.store, agent, day, every)
 
     # Projects ------------------------------------------------------------------------
     def _projects(self):
@@ -324,7 +331,7 @@ class Link:
             return tools.choose(self.store, project, name, on)
 
     # Running ---------------------------------------------------------------------------
-    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=(), no_box=False, light=False):
+    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=(), no_box=False, light=False, effort=None):
         """Begin a run and return a ticket for it at once, because starting a box takes a few seconds."""
         if not into and project not in self._projects():
             raise HarnessError("Add that project first.")
@@ -338,11 +345,11 @@ class Link:
             self._count += 1
             ticket = f"t{self._count}"
             self._live[ticket] = live
-        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities, no_box, light is True), daemon=True)
+        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities, no_box, light is True, effort), daemon=True)
         live.thread.start()
         return {"ticket": ticket}
 
-    def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities, no_box, light):
+    def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities, no_box, light, effort):
         def began(run_id, record):
             live.run_id, live.box, live.workspace = run_id, record.get("box"), record["id"]
             self._send(event="began", ticket=ticket, run=run_id, workspace=record["id"])
@@ -350,7 +357,7 @@ class Link:
         try:
             with self._looking:  # a review that is still stopping the box goes first
                 self._close_consoles(agent)  # an agent gets its box to itself when it starts
-            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, no_box=no_box, light=light, images=images, abilities=abilities, stop=live.stop, began=began,
+            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, effort=effort, into=into, no_box=no_box, light=light, images=images, abilities=abilities, stop=live.stop, began=began,
                                              show=lambda event: self._send(event="run", ticket=ticket, kind=event.kind, data=event.data),
                                              notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
             ended = {"run": run_id, "workspace": record["id"] if record else None, "status": self.store.run(run_id)["status"]}

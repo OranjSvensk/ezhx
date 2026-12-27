@@ -11,6 +11,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 
 from .. import __version__
+from ..choices import choice
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, find
 from ..runtime.ezbx import TOOLS
@@ -114,12 +115,13 @@ class Codex:
             talk = Talk(process)
             version = re.search(r"/(\d+\.\d+\.\d+)", str(talk.hello().get("userAgent")))
             plan = talk.plan()
-            models = [m["model"] for m in talk.ask("model/list", {}).get("data", []) if m.get("model") and not m.get("hidden")]
+            models = [m for m in talk.ask("model/list", {}).get("data", []) if m.get("model") and not m.get("hidden")]
         finally:
             process.stop()
         numbers = tuple(map(int, version[1].split("."))) if version else ()
         return {"name": NAME, "version": version[1] if version else "unknown", "plan": plan, "newer_than_tested": not numbers or numbers > TESTED,
-                "models": models}
+                "models": [m["model"] for m in models],
+                "choices": [choice(m["model"], None, str(m.get("description") or ""), [each.get("reasoningEffort") for each in m.get("supportedReasoningEfforts") or []], m.get("defaultReasoningEffort")) for m in models]}
 
     def usage(self):
         """How much of the plan is used. No model is asked anything."""
@@ -149,7 +151,8 @@ class CodexSession:
         self._ready()
         yield Event("conversation", {"id": self._thread})
         pictures = [{"type": "image", "url": f"data:{image.kind};base64,{image.data}"} for image in self._spec.images]
-        turn = self._talk.ask("turn/start", {"threadId": self._thread, "input": [*pictures, {"type": "text", "text": self._spec.prompt + self._spec.hint, "text_elements": []}]})
+        turn = self._talk.ask("turn/start", {"threadId": self._thread, "input": [*pictures, {"type": "text", "text": self._spec.prompt + self._spec.hint, "text_elements": []}],
+                                             **({"effort": self._spec.effort} if self._spec.effort else {})})
         self._turn, tokens = (turn.get("turn") or {}).get("id"), {}
         for found in self._talk.news():
             method, given = found.get("method"), found.get("params") or {}

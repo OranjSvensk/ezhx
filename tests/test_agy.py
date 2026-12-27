@@ -78,7 +78,8 @@ class AgyFreeCallTests(unittest.TestCase):
     def test_check_usage_and_no_box(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             agy = Agy([sys.executable, str(Path(__file__).with_name("fake_agy.py")), "edit", str(Path(folder) / "n.json")])
-            self.assertEqual(agy.check(), {"name": "Antigravity", "version": "1.6.4", "plan": "Google AI Pro", "newer_than_tested": False, "models": ["gemini-a-high"]})
+            self.assertEqual(agy.check(), {"name": "Antigravity", "version": "1.6.4", "plan": "Google AI Pro", "newer_than_tested": False, "models": ["gemini-a-high"],
+                                           "choices": [{"id": "gemini-a", "name": "Gemini A", "about": "", "efforts": ["high"], "usual": "high"}]})
             found = agy.usage()["limits"]
             with self.assertRaises(HarnessError):
                 agy.open(RunSpec("agy", "x", Path(folder), "write"))
