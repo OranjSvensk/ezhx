@@ -318,12 +318,12 @@ class Link:
         with self._looking:
             self._close_consoles(agent)
 
-    def do_lounge_start(self, project, topic, words, agents, names=None, seen=None):
+    def do_lounge_start(self, project, topic, words, agents, names=None, seen=None, no_box=False):
         if project not in self._projects():
             raise HarnessError("Add that project first.")
         if not isinstance(agents, list) or not all(isinstance(each, str) for each in agents) or not isinstance(names or {}, dict) or not isinstance(seen or {}, dict):
             raise HarnessError("That request wasn't understood.")
-        return self._meet(lambda meeting: meeting.open(project, topic, words, agents, names, seen), lounge.ROUNDS)
+        return self._meet(lambda meeting: meeting.open(project, topic, words, agents, names, seen, no_box is True), lounge.ROUNDS)
 
     def _kept(self, meeting, *states):
         found = next((each for each in lounge.listed(self.store) if each["id"] == meeting), None)

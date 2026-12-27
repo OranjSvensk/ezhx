@@ -19,7 +19,7 @@ class LoungeTests(InABox):
 
     def setUp(self):
         super().setUp()
-        self.notes, self.says, self.prompts = self.top / "gh.json", {}, []
+        self.notes, self.says, self.prompts, self.expect_here = self.top / "gh.json", {}, [], False
         self.notes.write_text(json.dumps({"asked": [], "login": "Me", "private": True}))
         subprocess.run(["git", "-C", str(self.repo), "remote", "add", "origin", "https://github.com/me/thing.git"], check=True)
         for name in ("claude", "codex"):
@@ -27,7 +27,7 @@ class LoungeTests(InABox):
         test = self
 
         def run(engine, agent, prompt, project, approver, *, stop, began, show, **more):
-            test.assertEqual(more, {})  # no changes, no abilities and no way out of the box
+            test.assertEqual(more, {"no_box": True} if test.expect_here else {})  # no changes and no abilities; no_box only when chosen
             test.prompts.append((agent, prompt))
             said = test.says[agent].pop(0) if test.says.get(agent) else "Fine by me.\n\nDone: agreed."
             if isinstance(said, Exception):
@@ -215,6 +215,19 @@ print(json.dumps({answers!r}[asked["do"]]))
         self.known(on=False)
         self.assertIn("Agent Lounge", self.meet(app)["error"])
         self.assertFalse([each for each in self.known()["asked"] if each[1] and "createDiscussion" in each[1]["query"]])
+
+    def test_a_meeting_on_this_pc_needs_no_boxes(self):
+        app = self.app()
+        self.expect_here = True
+        self.assertIn("only in its box", self.meet(app, agents=["claude", "local"], no_box=True)["error"])
+        self.says = {"claude": ["Done: a.", "Decision needed: A or B?"]}
+        self.assertIn("id", self.meet(app, agents=["claude", "codex", "agy"], no_box=True)["result"])
+        now, _ = self.follow(app)
+        self.assertEqual((now["state"], now["here"]), ("open", True))
+        self.assertEqual([who for who, _ in self.prompts[:3]], ["claude", "codex", "agy"])
+        app.get("lounge_again", meeting=now["id"])
+        now, _ = self.follow(app)
+        self.assertEqual((now["state"], now["here"]), ("closed", True))
 
     def test_a_meeting_cut_off_by_a_crash_is_marked(self):
         app = self.app()

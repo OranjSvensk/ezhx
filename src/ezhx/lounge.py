@@ -1,6 +1,6 @@
 """The Agent Lounge: agents talk something over in a project's GitHub Discussions.
 
-The agents only write words. They run in their boxes, one at a time, and can't change files or reach GitHub.
+The agents only write words. They run in their boxes, or on this PC if you choose that, one at a time, and can't change files or reach GitHub.
 The harness posts for them, from your GitHub account, with each agent's name under its post. If you set up a
 helper program that can post as an agent's own GitHub account, it is handed the words instead, and its keys
 never come here. Agents are shown only what you and they posted, so a stranger's comment can't give them instructions.
@@ -178,15 +178,17 @@ class Meeting:
         self._answers, self._asked, self._rest, self._lock = queue.Queue(), None, False, threading.Lock()
 
     # Beginning ------------------------------------------------------------------------------
-    def open(self, project, topic, words, agents, names, seen):
+    def open(self, project, topic, words, agents, names, seen, here=False):
         """Start the thread with your own first post. "seen" is the place you said yes to."""
-        topic, words = str(topic).strip(), str(words).strip()
+        topic, words, here = str(topic).strip(), str(words).strip(), here is True
         agents = list(dict.fromkeys(agents))
         if not topic or "\n" in topic or len(topic) > 200 or not words:
             raise HarnessError("Write a topic of one line and what you want to talk about.")
         if not set(agents) <= set(AGENTS) or len(agents) < 2:
             raise HarnessError("Pick at least two agents.")
-        if missing := [AGENTS[each] for each in agents if not Box(self.store, each).is_set_up]:
+        if here and "local" in agents:
+            raise HarnessError("The local model runs only in its box.")
+        if not here and (missing := [AGENTS[each] for each in agents if not Box(self.store, each).is_set_up]):
             raise HarnessError(f"Set up a box first for: {', '.join(missing)}.")
         if secrets_in(f"{topic}\n{words}"):
             raise HarnessError("That looks like it holds a secret, so it wasn't posted.")
@@ -199,7 +201,7 @@ class Meeting:
         joining = ", ".join(f"{called[each]} ({AGENTS[each]})" for each in agents)
         thread = github.graph(CREATE, repo=place["id"], category=place["category"], title=topic, body=f"{words}\n\n---\n*Joining through ezhx: {joining}*")["createDiscussion"]["discussion"]
         self.now = {"id": uuid.uuid4().hex, "project": project, "repository": place["repository"], "private": place["private"], "account": place["account"], "accounts": {each: place["accounts"][each] for each in agents if each in place["accounts"]}, "topic": topic,
-                    "agents": agents, "names": called, "thread": thread["id"], "number": thread["number"], "url": thread["url"], "state": "talking", "note": "", "runs": [],
+                    "agents": agents, "names": called, "thread": thread["id"], "number": thread["number"], "url": thread["url"], "state": "talking", "note": "", "runs": [], "here": here,
                     "posts": [{"agent": None, "text": words}], "started": datetime.now(timezone.utc).isoformat()}
         self._keep()
 
@@ -275,9 +277,11 @@ class Meeting:
         thread, said = self._read(), []
         self._keep(turn=agent, last=last)
         try:
-            self._before(agent)
+            here = bool(self.now.get("here"))
+            if not here:
+                self._before(agent)
             run, _ = self.engine.run(agent, prompt(self.now, agent, thread, last, turn), self.now["project"], self, stop=self.stop, began=lambda run_id, record: self._keep(runs=[*self.now["runs"], run_id]),
-                                     show=lambda event: said.append(event.data["text"]) if event.kind == "text" else None)
+                                     show=lambda event: said.append(event.data["text"]) if event.kind == "text" else None, **({"no_box": True} if here else {}))
             ended = self.store.run(run)
             why = "" if ended["status"] == "done" and said else ended["detail"] or "It wrote nothing."
         except HarnessError as error:
