@@ -168,7 +168,7 @@ class BoxSafetyTests(BoxedTest):
         helper.join()
         self.assertIn("Run stopped. Paused.", out)
         self.assertEqual(self.noted()["state"], "stopped")
-        self.assertTrue(gone(self.noted("claude")["child"]))
+        self.assertTrue(gone(self.noted("claude")["child"], self.top / "claude.json"))
 
     def test_one_run_at_a_time_in_a_box(self):
         self.harness("box", "claude")

@@ -1,4 +1,5 @@
 import contextlib
+import ctypes
 import io
 import json
 import os
@@ -24,20 +25,32 @@ from .fake import FakeApprover
 FAKE = Path(__file__).with_name("fake_claude.py")
 
 
-def alive(pid):
+def alive(pid, noted):
+    """Whether the program that wrote its number down is still running. Windows soon gives a number to a new program, so one that began after "noted" is another."""
     if os.name == "nt":
-        return f'"{pid}"' in subprocess.run(["tasklist", "/FO", "CSV", "/NH", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
+        kernel, began, other = ctypes.WinDLL("kernel32"), ctypes.c_ulonglong(), ctypes.c_ulonglong()
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = ctypes.c_void_p(kernel.OpenProcess(0x101000, False, pid))
+        if not handle:
+            return False
+        try:
+            if kernel.WaitForSingleObject(handle, 0) == 0:
+                return False  # it has ended, and something still holds on to its number
+            kernel.GetProcessTimes(handle, ctypes.byref(began), *[ctypes.byref(other)] * 3)
+            return began.value / 1e7 - 11644473600 <= noted + 0.05  # Windows counts from 1601
+        finally:
+            kernel.CloseHandle(handle)
     try:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
     except OSError:
         return False
 
 
-def gone(pid):
-    end = time.monotonic() + 10
-    while alive(pid) and time.monotonic() < end:
+def gone(pid, notes):
+    noted, end = notes.stat().st_mtime, time.monotonic() + 10
+    while alive(pid, noted) and time.monotonic() < end:
         time.sleep(0.1)
-    return not alive(pid)
+    return not alive(pid, noted)
 
 
 class ClaudeTest(unittest.TestCase):
@@ -60,7 +73,7 @@ class SessionTests(ClaudeTest):
         work = self.top / "a" / "b" / "work"
         work.mkdir(parents=True, exist_ok=True)
         run_id = runner.run(self.store, RunSpec("claude", "Add a hello function", work, kind, model), self.claude(mode).open, approver or FakeApprover())
-        self.assertTrue(gone(self.noted()["pid"]))
+        self.assertTrue(gone(self.noted()["pid"], self.notes))
         return self.store.run(run_id), self.store.events(run_id), work
 
     def test_an_allowed_edit(self):
@@ -135,7 +148,7 @@ class SessionTests(ClaudeTest):
         run, _, _ = self.go("hang")
         helper.join()
         self.assertEqual((run["status"], run["detail"]), ("stopped", "Paused."))
-        self.assertTrue(gone(self.noted()["child"]))
+        self.assertTrue(gone(self.noted()["child"], self.notes))
 
     def test_a_bad_model_name_is_refused(self):
         with self.assertRaises(HarnessError):

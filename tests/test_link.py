@@ -139,7 +139,7 @@ class LinkTests(ClaudeTest):
             self.app.until(*moment)
             self.app.get("stop", ticket=ticket)
             self.assertEqual(self.app.until("finished")["status"], "stopped")
-            self.assertTrue(gone(self.noted()["pid"]))
+            self.assertTrue(gone(self.noted()["pid"], self.notes))
         self.assertFalse(self.store.paused)
         self.assertIn("already ended", self.app.ask("stop", ticket=ticket)["error"])
 
@@ -159,7 +159,7 @@ class LinkTests(ClaudeTest):
         self.app.until("run", "text")
         self.app.close()
         self.assertFalse(self.app.served.is_alive())
-        self.assertTrue(gone(self.noted()["pid"]) and gone(self.noted()["child"]))
+        self.assertTrue(gone(self.noted()["pid"], self.notes) and gone(self.noted()["child"], self.notes))
         self.assertEqual(self.store.runs()[0]["status"], "stopped")
 
     def test_changes_made_after_the_review_are_not_kept(self):
