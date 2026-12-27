@@ -45,6 +45,7 @@ class Box:
         self.kind, self.name, self._store = kind, f"harness-{kind}", store  # a sign-in is kept under this name, so it can't change
         self.home = store.home / "ezbx" / kind  # settings and state, never mounted
         self.folder = store.home / "boxes" / kind  # the only folder the box can see
+        self.waiting = store.home / "workspaces"  # where copies wait while another chat uses the box. On the same drive, so they can be moved
         self.env = {**child_env(), "EZBX_HOME": str(self.home)}
 
     @property

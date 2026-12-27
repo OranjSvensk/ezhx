@@ -171,7 +171,7 @@ class Workspaces:
         for record in self.all() if box else ():
             if record["state"] == "open" and record.get("box") == box and record["id"] != but and not record.get("aside"):
                 Box(self.store, box).ensure_stopped()
-                aside = self._path(record["id"]).resolve()
+                aside = (Box(self.store, box).waiting / self._path(record["id"]).name).resolve()
                 self._move(record, aside)
                 self._save(record, aside=str(aside))
 
@@ -305,7 +305,7 @@ class Workspaces:
             os.chmod(path, stat.S_IWRITE)  # Windows won't delete a read-only file
             remove(path)
 
-        tree = self._path(record["id"]).resolve() if record.get("aside") else self._tree(record["id"], record.get("box"))
+        tree = Path(record["aside"]) if record.get("aside") else self._tree(record["id"], record.get("box"))
         try:
             for each in (tree, tree.with_name(f"{tree.name}.extra")):  # the second is what a run on this computer was given
                 if each.exists():
