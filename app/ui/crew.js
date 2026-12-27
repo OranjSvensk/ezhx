@@ -5,13 +5,42 @@
 const Crew = (() => {
 const round = cuts => cuts.map(cut => [7 + cut, 18 - 2 * cut]);
 // rows: where each row of the body starts and how wide it is, on a grid of 32 by 32, with the last row at 26.
+// tones: outline, deep shade, shade, body, warm, light and sparkle. marks: small spots of another tone, as column, row and tone.
 // eyes: the left eye's column and its row in the body. hat: its column, width and row. legs: their columns and first row.
+const SCARF = ['#d8393f', '#ff7a78', '#b92d33'];
 const CREW = {
-  claude: { name: 'Milo', fruit: 'A clementine', body: '#f08a45', dark: '#c9602a', light: '#ffc08a', cheek: '#ff8a8a', scarf: ['#d8393f', '#ff7a78', '#b92d33'], eyes: [12, 5], hat: [8, 16, 2], legs: [11, 18, 27], rows: round([5, 3, 2, 1, 0, 0, 0, 0, 0, 1, 2, 3, 5]) },
-  codex: { name: 'Finn', fruit: 'A lime', body: '#93cf52', dark: '#5f9a34', light: '#d3f29b', cheek: '#ff9a8a', scarf: ['#d8393f', '#ff7a78', '#b92d33'], eyes: [12, 6], hat: [8, 16, 2], legs: [11, 18, 27], rows: round([8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 1, 2, 4, 6]) },
-  agy: { name: 'Remy', fruit: 'A banana', body: '#ffd84a', dark: '#dba520', light: '#fff2a8', cheek: '#ff9a7a', scarf: ['#d8393f', '#ff7a78', '#b92d33'], eyes: [11, 6], hat: [13, 10, 1], legs: [14, 19, 26], rows: [[16, 5], [14, 8], [13, 9], [12, 10], [11, 11], [10, 12], [10, 12], [9, 12], [9, 12], [9, 12], [9, 12], [9, 12], [10, 12], [10, 12], [11, 12], [12, 12], [14, 11], [17, 8]] },
-  local: { name: 'Casey', fruit: 'A strawberry', body: '#ee4b57', dark: '#b92d3c', light: '#ff9a9e', cheek: '#ffb0b0', scarf: ['#3f78d8', '#86aef5', '#2c58a8'], eyes: [12, 5], hat: [8, 16, 0], legs: [12, 17, 26], rows: [[10, 12], [8, 16], [7, 18], [7, 18], [7, 18], [7, 18], [7, 18], [8, 16], [8, 16], [9, 14], [10, 12], [11, 10], [12, 8], [14, 4]] },
+  claude: { name: 'Milo', fruit: 'A peach', tones: ['#6e2c1e', '#b85a40', '#d27454', '#e8916f', '#f4aa8b', '#ffcbb0', '#fff1e6'], cheek: '#e0566a', scarf: SCARF, eyes: [12, 6], hat: [8, 16, 2], legs: [11, 18, 27],
+    marks: [[16, 0, 0], [15, 1, 1], [16, 1, 0], [15, 2, 1], [16, 2, 1], [15, 3, 2], [14, 4, 2], [16, 13, 1], [16, 14, 0]], blush: [[19, 3, 3], [20, 4, 4], [21, 5, 3], [22, 6, 2], [8, 10, 3], [9, 11, 3]], rows: [[9, 14], [8, 16], [7, 18], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [7, 18], [7, 18], [8, 16], [9, 14], [11, 10], [14, 4]] },
+  codex: { name: 'Finn', fruit: 'A lime', tones: ['#2d4a14', '#4f8426', '#6fa836', '#93cf52', '#aee06c', '#cff193', '#f6ffe2'], cheek: '#ff9a8a', scarf: SCARF, eyes: [12, 6], hat: [8, 16, 2], legs: [11, 18, 27],
+    marks: [[20, 3, 2], [9, 9, 2], [22, 9, 1], [13, 12, 1], [19, 11, 2], [10, 11, 2]], rows: [[14, 4], [12, 8], [10, 12], [8, 16], [7, 18], [6, 20], [6, 20], [6, 20], [6, 20], [7, 18], [7, 18], [8, 16], [10, 12], [12, 8], [14, 4]] },
+  agy: { name: 'Remy', fruit: 'A banana', tones: ['#6e4c0c', '#b98516', '#dca722', '#ffd84a', '#ffe577', '#fff3b0', '#fffce8'], cheek: '#ff9a7a', scarf: SCARF, eyes: [11, 6], hat: [13, 10, 1], legs: [14, 19, 26],
+    marks: [[18, 3, 2], [19, 9, 1], [12, 13, 2], [18, 13, 1]], rows: [[16, 5], [14, 8], [13, 9], [12, 10], [11, 11], [10, 12], [10, 12], [9, 12], [9, 12], [9, 12], [9, 12], [9, 12], [10, 12], [10, 12], [11, 12], [12, 12], [14, 11], [17, 8]] },
+  local: { name: 'Casey', fruit: 'An orange', tones: ['#5a2408', '#b8500f', '#dd6a16', '#f58a1f', '#ffa53d', '#ffc56b', '#fff0cf'], cheek: '#ff7a5c', scarf: ['#3f78d8', '#86aef5', '#2c58a8'], eyes: [12, 6], hat: [8, 16, 2], legs: [11, 18, 27],
+    marks: [[19, 3, 2], [21, 5, 2], [9, 8, 2], [22, 9, 1], [13, 12, 1], [18, 13, 1], [20, 11, 1], [10, 11, 2]], rows: [[11, 10], [9, 14], [8, 16], [7, 18], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [7, 18], [8, 16], [9, 14], [11, 10]] },
 };
+// A leaf, and a stem that stays still while the leaf moves. The letters are its outline, green, shade and light.
+const GREEN = { i: '#1f4a14', g: '#5fae3a', d: '#3f8427', l: '#9ad863', s: '#6b4423', k: '#4a2d14' };
+const LEAF = ['....iiii.', '.iiglggdi', 'iglllgdi.', '.igggdi..', '..iiii...'], SMALL_LEAF = ['.iii..', 'igllii', '.idggi', '..iii.'], STEM = ['s.', 'ss', 'sk'];
+
+// Shade a body once: the light comes from the top left, as on the app's own icon.
+const shaded = {};
+function shade(who) {
+  if (shaded[who]) return shaded[who];
+  const { rows, tones, marks, blush = [] } = CREW[who], tall = rows.length, out = [], has = (x, n) => rows[n] && x >= rows[n][0] && x < rows[n][0] + rows[n][1];
+  rows.forEach(([start, wide], n) => {
+    let last = null;
+    for (let x = start; x < start + wide; x++) {
+      const across = (x + 0.5 - start - wide / 2) / (wide / 2), along = (n + 0.5 - tall / 2) / (tall / 2), light = -across * 0.62 - along * 0.78;
+      const edge = !has(x - 1, n) || !has(x + 1, n) || !has(x, n - 1) || !has(x, n + 1), mark = marks.find(([a, b]) => a === x && b === n);
+      const tone = edge && !mark ? tones[0] : mark ? tones[mark[2]] : blush.some(([a, b, w]) => b === n && x >= a && x < a + w) ? '#f08579' : tones[light < -0.72 ? 1 : light < -0.4 ? 2 : light < 0.26 ? 3 : light < 0.62 ? 4 : 5];
+      if (last && last[3] === tone) last[2]++; else out.push(last = [n, x, 1, tone]);
+    }
+  });
+  const [left] = rows[3];
+  for (const [x, n, w] of [[left + 3, 2, 2], [left + 2, 3, 2], [left + 2, 4, 1]]) if (has(x, n)) out.push([n, x, w, tones[6]]);
+  return shaded[who] = out;
+}
+
 const INK = '#1b1512', GREY = '#9a9a94', RED = '#7a2222';
 const SEASONS = ['winter', 'spring', 'summer', 'autumn'], ACCENTS = ['orange', 'lime', 'blueberry', 'strawberry'];
 
@@ -47,8 +76,9 @@ let beat = 0, poked = -99, mouse = null;
 const walk = { at: 0, to: 0 };
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 function sketch(pen, who, pose, { t = 0, small = false, poke = -1, step = false, gaze = null, wear = 'off', still = false } = {}) {
-  const { rows, body, dark, light, cheek, scarf, eyes, hat, legs } = CREW[who], air = who === 'agy';
+  const { rows, tones, cheek, scarf, eyes, hat, legs } = CREW[who], [line, dark] = tones, air = who === 'agy';
   const put = (x, y, w, h, colour) => { pen.fillStyle = colour; pen.fillRect(x, y, w, h); };
+  const lay = (picture, x, y) => picture.forEach((row, n) => [...row].forEach((sign, on) => { if (GREEN[sign]) put(x + on, y + n, 1, 1, GREEN[sign]); }));
   const from = (x, y) => pen.setTransform(1, 0, 0, 1, x - (small ? 4 : 0), y - (small ? 7 : 0));
   const hops = pose === 'done' || poke >= 0, hop = hops && !still ? [0, -2, -4, -5, -4, -2, 0, 0][(poke >= 0 ? poke : t) % 8] : 0;
   const lift = !air ? hop : small ? -((t >> 3) & 1) : hops ? hop - 2 : [-2, -2, -3, -3, -4, -4, -3, -3][(t >> 1) % 8];
@@ -57,27 +87,16 @@ function sketch(pen, who, pose, { t = 0, small = false, poke = -1, step = false,
   put(11 - Math.round(lift / 2), 30, 10 + 2 * Math.round(lift / 2), 1, '#0005');
   from(shake, lift);
   const foot = air ? 29 : 30;
-  put(legs[0], legs[2], 3, foot - legs[2] - (step && t % 2), dark);
-  put(legs[1], legs[2], 3, foot - legs[2] - (step && !(t % 2)), dark);
+  for (const [n, on] of [[0, step && t % 2], [1, step && !(t % 2)]]) { put(legs[n], legs[2], 3, foot - legs[2] - on, dark); put(legs[n], foot - 1 - on, 3, 1, line); }
   const top = 27 - rows.length + breath, sway = (t >> 3) & 1, sag = pose === 'oops' || pose === 'sad' ? 2 : 0;
-  rows.forEach(([x, w], n) => { put(x, top + n, w, 1, n === rows.length - 1 ? dark : body); if (n > 1) put(x + w - 3, top + n, 3, 1, dark); });
-  put(rows[3][0] + 2, top + 3, 3, 1, light);
-  put(rows[4][0] + 1, top + 4, 1, 2, light);
-  if (who === 'claude') {
-    for (const [x, y] of [[13, 2], [19, 3], [10, 9], [20, 10], [15, 11]]) put(x, top + y, 1, 1, dark);
-    put(15, top - 1, 2, 1, '#6b4a2f'); put(17 + sway, top - 3 + sag, 4, 2, '#4f9b45'); put(18 + sway, top - 4 + sag, 4, 1, '#79c266');
-  }
-  if (who === 'codex') { put(15, top + 2, 2, 1, light); put(16, top - 2 + sag, 2, 2, '#2f7a3b'); put(17 + sway, top - 4 + sag, 4, 2, '#3f9a4d'); put(12 - sway, top - 2 + sag, 4, 1, '#2f7a3b'); }
+  for (const [n, at, wide, tone] of shade(who)) put(at, top + n, wide, 1, tone);
+  if (who === 'claude') { lay(SMALL_LEAF.map(row => [...row].reverse().join('')), 9 - sway, top - 3 + sag); lay(LEAF, 17 + sway, top - 5 + sag); lay(STEM, 15, top - 2); }
+  if (who === 'codex') { lay(LEAF, 17 + sway, top - 4 + sag); lay(STEM, 15, top - 2); }
+  if (who === 'local') { lay(LEAF, 16 + sway, top - 5 + sag); lay(STEM, 14, top - 3); }
   if (who === 'agy') {
-    put(17, top - 3, 3, 3, '#8a6a2a'); put(17, top - 3, 3, 1, '#5b4420');       // the stem
-    put(24, top + 16, 2, 2, '#5b4420');                                          // and the other end
-    for (let n = 9; n < 16; n++) put(rows[n][0] + 2, top + n, 1, 1, light);
-  }
-  if (who === 'local') {
-    for (const [x, y] of [[10, 4], [21, 4], [9, 8], [22, 8], [12, 10], [18, 11], [15, 12], [16, 3]]) put(x, top + y, 1, 2, '#ffe08a');
-    put(15, top - 3, 2, 3, '#4b8a3f'); put(9, top - 1, 14, 2, '#5fae4c');       // the leafy top
-    for (const [x, y] of [[8, 0], [12, 1], [17, 1], [21, 0]]) put(x + (x === 12 ? sway : 0), top + y, 3, 2, '#5fae4c');
-    put(11, top - 1, 6, 1, '#8ed277');
+    put(17, top - 3, 4, 4, line); put(18, top - 2, 2, 3, tones[2]); put(17, top - 4, 4, 1, '#4a2d14');  // the stem
+    put(23, top + 16, 2, 2, '#4a2d14');                                                              // and the other end
+    for (let n = 6; n < 15; n++) put(rows[n][0] + 8, top + n, 1, 1, tones[2]);                       // the edge along its side
   }
   // the face
   const x = eyes[0], y = top + eyes[1];
@@ -106,8 +125,8 @@ function sketch(pen, who, pose, { t = 0, small = false, poke = -1, step = false,
   const arm = top + 7, left = rows[7][0] - 2, right = rows[7][0] + rows[7][1], tap = pose === 'cmd' && t % 2;
   if (pose === 'done') { for (const on of [left, right]) put(on, top + 1, 2, 4, dark); put(left + 1, top + 4, 3, 2, dark); put(right - 2, top + 4, 3, 2, dark); }
   else {
-    put(left, arm - (tap ? 1 : 0), 2, 4, dark);
-    if (pose === 'ask') { put(right - 2, top + 5, 3, 2, dark); put(right + ((t >> 1) & 1), top + 2, 2, 5, dark); } else put(right, arm - (pose === 'cmd' && !tap ? 1 : 0), 2, 4, dark);
+    put(left, arm - (tap ? 1 : 0), 2, 4, dark); put(left, arm + 3 - (tap ? 1 : 0), 2, 1, line);
+    if (pose === 'ask') { put(right - 2, top + 5, 3, 2, dark); put(right + ((t >> 1) & 1), top + 2, 2, 5, dark); } else { const up = pose === 'cmd' && !tap ? 1 : 0; put(right, arm - up, 2, 4, dark); put(right, arm + 3 - up, 2, 1, line); }
   }
   // what it holds
   if (pose === 'read') {

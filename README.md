@@ -97,7 +97,7 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 - **Type `@`** in a message to pick a file from the project.
 - **Each project has a folder for each agent** in the sidebar, with its conversations inside. The folder button opens the same ones on my PC.
 - **Carry on** by writing under a run. The agent remembers what was said.
-- **The crew** shows what each agent is really doing: Milo the clementine is Claude, Finn the lime is Codex, Remy the banana is Antigravity and Casey the strawberry is the local model.
+- **The crew** shows what each agent is really doing: Milo the peach is Claude, Finn the lime is Codex, Remy the banana is Antigravity and Casey the orange is the local model.
 - **Crew and look** is where I rename them at any time, pick a season and a colour, or switch the crew and the weather off. They rest while the window is minimised, and sit still if animation effects are off in Windows.
 
 To install it on Windows, you need Python 3.12 or later and Git 2.41 or later. From a [release](https://github.com/OranjSvensk/ezhx/releases), download `ezhx-app.exe` and the `.whl` file. The app is the window, and the `.whl` is the engine. This puts the engine where the app looks for it:
