@@ -3,7 +3,7 @@
 {
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
 const $ = id => document.getElementById(id), main = $('main');
-const ICONS = { plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>', folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>', leaf: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>' };
+const ICONS = { talk: '<path d="M4 5h12v9H9l-5 4zM19 9v11l-4-3h-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>', folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>', leaf: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>' };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 // Characters that could hide or reorder text are made visible, so what you approve is what it says.
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
@@ -11,7 +11,7 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, here: false, light: false, project: null, model: '', closing: false,
-  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null, skills: null, pulls: {}, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
+  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null, skills: null, lounge: { list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '' }, pulls: {}, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
 try { for (const [key, on] of Object.entries(JSON.parse(localStorage.getItem('use')) ?? {})) if (key in S.use) S.use[key] = on === true; } catch { /* the usual choices */ }
 
 // Talking to the engine -------------------------------------------------------
@@ -37,6 +37,7 @@ function hear(line) {
   }
   if (found.event === 'terminal') { if (S.term?.id === found.terminal) S.term.screen.write(found.text); else early.push(found); return; }
   if (found.event === 'terminal-closed') { closedTerminal(found.terminal, found.problem); return; }
+  if (found.event === 'lounge') { attempt(findLounge()); return; }
   if (found.event === 'box') { const now = S.work[found.kind]; if (now?.busy) { now.lines = [...now.lines, found.text].slice(-12); draw(); } return; }
   const live = S.live[found.ticket];
   if (!live) return;
@@ -176,7 +177,7 @@ function side() {
   }).join('');
   const first = all.filter(group => LABELS[group.status][1]), rest = all.filter(group => !LABELS[group.status][1]);
   return `<nav class="side" aria-label="Runs"><button class="new" id="new">${icon('plus')}New run<kbd>Ctrl N</kbd></button><div class="list">${first.length ? `<h3>Waiting for you</h3>${first.map(group => row(group)).join('')}` : ''}${[...new Set(rest.map(group => group.project))].map(project => `<h3>${esc(folder(project))}</h3>${folders(project)}`).join('')}${all.length ? '' : '<p class="empty">Your runs will appear here.</p>'}</div>
-  <div class="foot"><button id="boxes">${icon('box')}Boxes and projects</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
+  <div class="foot"><button id="boxes">${icon('box')}Boxes and projects</button><button id="lounge" class="${talks().some(asks) ? 'need' : ''}">${icon('talk')}Agent Lounge${talks().some(asks) ? '<i class="dot"></i>' : ''}</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
 }
 
 const DOING = { Read: ['read', 'Reading', 'Read'], Grep: ['find', 'Searching for', 'Searched for'], Glob: ['find', 'Looking for', 'Looked for'], Search: ['find', 'Searching', 'Searched'], Edit: ['edit', 'Editing', 'Edited'], Write: ['edit', 'Writing', 'Wrote'], Delete: ['no', 'Deleting', 'Deleted'], Move: ['edit', 'Moving', 'Moved'], Bash: ['cmd', 'Running', 'Ran'], Command: ['cmd', 'Running', 'Ran'], WebSearch: ['find', 'Searching the web for', 'Searched the web for'], Agent: ['plus', 'Helper working on', 'Helper finished'], Task: ['plus', 'Helper working on', 'Helper finished'], Skill: ['read', 'Using the skill', 'Used the skill'] };
@@ -326,6 +327,68 @@ function looks() {
   <div class="plan"><label class="row wrap pick">Seasons<select id="season">${['auto', ...Crew.SEASONS, 'off'].map(option(SEASON_NAMES)).join('')}</select></label><p class="note">Brush the snow away with your mouse. It stays behind the words, and never falls over changes you review.</p></div>
   <div class="plan"><label class="row wrap pick">Colour<select id="accent">${Crew.ACCENTS.map(option(ACCENT_NAMES)).join('')}</select></label></div>
   <p class="note">If animation effects are off in Windows, the crew sits still and there’s no weather.</p></div></section>`;
+}
+
+// The lounge: agents talk in the project's GitHub Discussions, and you say yes to what is posted -----
+const talks = () => S.lounge.list, asks = each => each.asking || each.state === 'open', talking = () => talks().some(each => each.state === 'talking');
+const busy = () => Object.keys(S.live).length + (talking() ? 1 : 0);
+const joins = agent => !!S.data.boxes[agent];
+const TALKS = { talking: 'Talking', open: 'Waiting for you', stopped: 'Stopped', closed: 'Finished' };
+async function findLounge() {
+  const before = talks().find(each => each.asking)?.asking.id;
+  S.lounge.list = await call('lounge');
+  const now = talks().find(each => each.asking)?.asking.id;
+  if (now && now !== before) nudge();
+  draw();
+}
+async function findPlace() {
+  const now = S.lounge, project = S.project;
+  Object.assign(now, { seen: null, error: '', busy: !!project });
+  draw();
+  if (!project) return;
+  let seen = null, error = '';
+  try { seen = await call('lounge_look', { project }); } catch (problem) { error = problem.message; }
+  if (S.project === project) Object.assign(now, { seen, error, busy: false });
+  draw();
+}
+async function meet() {
+  const now = S.lounge, agents = Object.keys(AGENTS).filter(each => now.pick.includes(each) && joins(each));
+  if (now.busy) return;
+  now.busy = true; now.error = '';
+  draw();
+  try {
+    await call('lounge_start', { project: S.project, topic: S.fields['l-topic'] ?? '', words: S.fields['l-words'] ?? '', agents, seen: now.seen,
+      names: Object.fromEntries(agents.map(each => [each, Crew.look.crew ? Crew.name(each) : AGENTS[each].name])) });
+    delete S.fields['l-topic'];
+    delete S.fields['l-words'];
+  } catch (error) { now.error = error.message; }
+  now.busy = false;
+  await findLounge();
+}
+async function talk(what, meeting, request) {
+  if (request) { const found = talks().find(each => each.id === meeting); if (found) found.asking = null; draw(); await call('lounge_answer', { meeting, request, allow: what !== 'no', rest: what === 'rest' }); }
+  else await call(`lounge_${what}`, { meeting });
+  await findLounge();
+}
+function lounge() {
+  const now = S.lounge, { seen } = now, set = seen?.on && seen.category, off = now.busy || S.data.paused || talking(), who = Object.keys(AGENTS).filter(each => now.pick.includes(each) && joins(each));
+  const post = (each, meeting) => `<div class="post">${each.agent ? mark(each.agent, 'idle') : ''}<div><b>${esc(each.agent ? `${meeting.names[each.agent]} (${AGENTS[each.agent].name})` : meeting.account)}</b>${each.skipped ? `<p class="step">${esc(`Not posted. ${each.skipped}`)}</p>` : words(each.text)}</div></div>`;
+  const button = (what, text, meeting, kind = 'plain', request = '') => `<button class="${kind}" data-talk="${what}" data-meeting="${esc(meeting.id)}" data-request="${esc(request)}" ${what === 'again' && off ? 'disabled' : ''}>${text}</button>`;
+  const card = each => `<details class="plan meeting" data-folder="talk ${esc(each.id)}" ${S.shut.has(`talk ${each.id}`) ? '' : 'open'}><summary><b>${esc(each.topic)}</b><small class="${asks(each) ? 'need' : ''}">${TALKS[each.state]} · ${esc(each.repository)} · ${when(each.started)}</small></summary>
+  ${each.posts.map(one => post(one, each)).join('')}
+  ${each.turn ? `<p class="step">${mark(each.turn, 'think')}${esc(each.names[each.turn])} is ${each.last ? 'writing the summary' : 'writing'}…</p>` : ''}
+  ${each.asking ? `<section class="ask" aria-label="Approval needed"><header>${icon('talk')}Post this for ${esc(each.names[each.asking.agent])}?</header><div class="body"><p class="step">It goes to ${esc(each.repository)}, which is ${each.asking.rest ? 'private' : 'public'}, from ${esc(each.accounts?.[each.asking.agent] ?? each.account)}.</p>${words(each.asking.text)}${each.asking.worries.map(one => `<p class="warn">${esc(one)}</p>`).join('')}</div><footer>${button('yes', 'Post it', each, 'go', each.asking.id)}${each.asking.rest ? button('rest', 'Post it and the rest', each, 'plain', each.asking.id) : ''}${button('no', 'Don’t post', each, 'plain', each.asking.id)}</footer></section>` : ''}
+  ${each.note ? `<p class="step">${icon('info')}<span>${esc(each.note)}</span></p>` : ''}
+  <div class="row wrap"><button class="plain" data-pull="${esc(each.url)}">Open on GitHub</button>${each.state === 'talking' ? button('stop', 'Stop', each, 'bad') : ''}${['open', 'stopped'].includes(each.state) ? button('again', 'Carry on', each) + button('close', 'Close the thread', each) : ''}</div></details>`;
+  const place = now.busy && !seen ? '<p class="step">Looking on GitHub…</p>' : !seen ? '' : set ? `<p class="step">Goes to ${esc(seen.repository)} <span class="tag ${seen.private ? '' : 'open'}">${seen.private ? 'Private' : 'Public'}</span> from ${esc(seen.account)}. ${seen.private ? '' : 'Anyone can read it.'}</p>${Object.keys(seen.accounts).length ? `<p class="step">${esc(who.map(each => `${Crew.look.crew ? Crew.name(each) : AGENTS[each].name} posts as ${seen.accounts[each] ?? seen.account}`).join(', '))}.</p>` : ''}`
+    : `<p class="step">${icon('info')}<span><b>${esc(seen.repository)} isn’t ready yet.</b> On GitHub, turn on Discussions in the repository’s settings. Then, on its Discussions page, add a category called <b>Agent Lounge</b>.</span></p><div class="row"><button type="button" class="plain" id="l-look">Check again</button></div>`;
+  return `<section class="page" id="talks"><div><h1>Agent Lounge</h1><p>Agents talk something over in the project’s GitHub Discussions. Each reads the thread and the project, but can’t change anything. You see every post before it goes out.</p>
+  ${talking() ? '' : S.data.projects.length ? `<form class="plan talk" id="meet"><h2>Start a meeting</h2><label>Project<select id="l-project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === S.project ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select></label>${place}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}
+  <label>Topic<input id="l-topic" value="${field('l-topic')}" maxlength="200" autocomplete="off"></label><label>Your first post<textarea id="l-words" rows="4" placeholder="What’s going on, what you think so far, and what you want to know">${field('l-words')}</textarea></label>
+  <div class="row wrap" role="group" aria-label="Who joins">${Object.keys(AGENTS).map(each => `<button type="button" class="plain join" data-join="${each}" aria-pressed="${who.includes(each)}" ${joins(each) ? '' : 'disabled title="Set up its box first"'}>${mark(each, who.includes(each) ? 'idle' : 'sleep')}${esc(called(each))}</button>`).join('')}</div>
+  <p class="note">Up to two rounds, then ${who.length ? esc(Crew.look.crew ? Crew.name(who[0]) : AGENTS[who[0]].name) : 'the first agent'} writes a summary. That is up to ${who.length * 2 + 1} prompts on your plans.</p><div class="row"><button class="go" ${off || !set || who.length < 2 ? 'disabled' : ''}>Post it and start</button></div></form>` : '<div class="plan"><p>Add a project first, under Boxes and projects.</p></div>'}
+  ${talks().map(card).join('')}
+  ${talking() ? '' : `<form class="plan talk" id="l-own"><h2>The agents’ own accounts<small>If they have some on GitHub</small></h2><p class="note">A helper program of yours can post as each agent’s own GitHub account. It keeps the keys, and only gets the words you said yes to. It runs on your PC, outside any box. Leave this empty to post from your account.</p><label>Helper command<input id="l-helper" value="${esc(S.fields['l-helper'] ?? now.helper)}" autocomplete="off" spellcheck="false"></label><div class="row"><button class="plain">Save</button></div></form>`}</div></section>`;
 }
 
 function boxes() {
@@ -538,10 +601,10 @@ function paint() {
   const group = S.view === 'run' ? current() : null;
   if (S.view === 'run' && !group) S.view = 'start';
   const spot = `${S.view} ${S.at} ${S.tab}`, same = spot === shown, at = document.activeElement, focus = at?.id && main.contains(at) ? { id: at.id, from: at.selectionStart, to: at.selectionEnd } : at?.dataset?.pick ? { pick: at.dataset.pick } : null;
-  const chat = $('chat'), before = chat?.children.length ?? 0, asking = !!main.querySelector('.ask'), bottom = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60, tops = ['chat', 'files'].map(id => [id, $(id)?.scrollTop ?? 0]), list = main.querySelector('.list')?.scrollTop ?? 0;
+  const chat = $('chat'), before = chat?.children.length ?? 0, asking = !!main.querySelector('.ask'), bottom = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60, tops = ['chat', 'files', 'talks'].map(id => [id, $(id)?.scrollTop ?? 0]), list = main.querySelector('.list')?.scrollTop ?? 0;
   main.className = `main ${group ? '' : 'solo'} ${group && S.tab !== 'chat' ? 'changes' : ''} ${S.open ? 'open' : ''}`;
   part('side', side());
-  part('mid', group ? conversation(group) : `<div class="mid single">${{ start, usage, boxes, looks }[S.view]()}</div>`);
+  part('mid', group ? conversation(group) : `<div class="mid single">${{ start, usage, boxes, looks, lounge }[S.view]()}</div>`);
   part('review', group ? changes(group) : '');
   // Only what is new slides in, so nothing moves twice while an agent works.
   if (!same) $('p-mid').firstElementChild?.classList.add('fresh');
@@ -562,7 +625,7 @@ function paint() {
   Crew.measure();
   $('pause').innerHTML = S.data.paused ? `${icon('play')}<span>Resume</span>` : `${icon('pause')}<span>Pause all</span>`;
   document.querySelector('.paused')?.remove();
-  const working = Object.keys(S.live).length, text = S.closing && working ? `${working === 1 ? 'An agent is' : `${working} agents are`} still working. Closing stops ${working === 1 ? 'it' : 'them'}.` : S.data.paused ? 'Everything is paused. Running agents were stopped, and nothing new starts.' : '';
+  const working = busy(), text = S.closing && working ? `${working === 1 ? 'An agent is' : `${working} agents are`} still working. Closing stops ${working === 1 ? 'it' : 'them'}.` : S.data.paused ? 'Everything is paused. Running agents were stopped, and nothing new starts.' : '';
   $('app').classList.toggle('held', !!text);
   if (text) main.insertAdjacentHTML('beforebegin', `<div class="paused" role="status">${text}${S.closing && working ? '<button id="leave">Close anyway</button><button id="stay">Keep it open</button>' : '<button id="unpause">Resume</button>'}</div>`);
 }
@@ -620,12 +683,12 @@ async function add() {
   draw();
 }
 async function close() {
-  if (Object.keys(S.live).length && !S.closing) { S.closing = true; draw(); return; }
+  if (busy() && !S.closing) { S.closing = true; draw(); return; }
   await window.__TAURI__.window.getCurrentWindow().close();
 }
 const frame = () => window.__TAURI__.window.getCurrentWindow();
 const CLICKS = {
-  new: () => go('start'), usage: () => go('usage'), boxes: () => { attempt(refresh()); findServers(); findSkills(); findTools(); go('boxes'); }, looks: () => go('looks'), hero: () => Crew.poke(), menu: () => { S.open = !S.open; draw(); }, shade: () => { S.open = false; draw(); },
+  new: () => go('start'), usage: () => go('usage'), boxes: () => { attempt(refresh()); findServers(); findSkills(); findTools(); go('boxes'); }, looks: () => go('looks'), lounge: () => { attempt(findLounge()); attempt(call('lounge_helper').then(found => { S.lounge.helper = found.command; draw(); })); go('lounge'); findPlace(); }, 'l-look': () => findPlace(), hero: () => Crew.poke(), menu: () => { S.open = !S.open; draw(); }, shade: () => { S.open = false; draw(); },
   pause: () => attempt(call(S.data.paused ? 'resume' : 'pause').then(refresh)), unpause: () => attempt(call('resume').then(refresh)),
   yes: () => answer(true), all: () => answer(true, true), deny: () => answer(false), add: () => attempt(add()), skill: () => attempt(addSkill()),
   stop: () => attempt(call('stop', { ticket: current().live.ticket })),
@@ -647,6 +710,8 @@ document.addEventListener('click', event => {
   else if (pick) { S.pick = S.pick.includes(pick) ? S.pick.filter(each => each !== pick) : [...S.pick, pick]; if (!S.pick.length) S.pick = [pick]; S.model = ''; draw(); }
   else if (at.dataset.box) attempt(tend(at.dataset.box, kind));
   else if (step) invoke('open_console', { step, kind }).then(() => toast('Finish in the terminal that opened, then come back here.'), toast);
+  else if (at.dataset.join) { const { lounge: now } = S; now.pick = now.pick.includes(at.dataset.join) ? now.pick.filter(each => each !== at.dataset.join) : [...now.pick, at.dataset.join]; draw(); }
+  else if (at.dataset.talk) attempt(talk(at.dataset.talk, at.dataset.meeting, at.dataset.request));
   else if (at.dataset.pull) invoke('open_pull', { url: at.dataset.pull }).catch(toast);
   else if (at.dataset.untool) attempt(call('remove_tools', { name: at.dataset.untool }).then(found => { S.tools = found; draw(); }));
   else if (at.dataset.unskill) attempt(call('remove_skill', { name: at.dataset.unskill }).then(found => { S.skills = found; draw(); }));
@@ -658,6 +723,8 @@ document.addEventListener('submit', event => {
   const group = current(), text = id => (S.fields[id] ?? '').trim(), done = id => { delete S.fields[id]; if ($(id)) $(id).value = ''; };
   if (event.target.id === 'other' && text('instead')) answer(false, false, text('instead'));
   if (event.target.id === 'connect-tools') attempt(addTools());
+  if (event.target.id === 'meet') attempt(meet());
+  if (event.target.id === 'l-own') attempt(call('lounge_helper', { command: $('l-helper').value }).then(found => { S.lounge.helper = found.command; delete S.fields['l-helper']; toast(found.command ? 'Saved. The agents post from their own accounts where they can.' : 'Turned off. Everything posts from your account.'); return findPlace(); }));
   if (event.target.id === 'hub-send') attempt(hub(true));
   if (event.target.id === 'begin' && text('draft')) { const sent = parcel(text('draft')); done('draft'); attempt(begin(sent.words, S.pick, S.project, S.write, S.pick.length === 1 ? S.model : '', undefined, sent.images, S.here)); }
   if (event.target.id === 'reply' && text('more')) {
@@ -671,7 +738,7 @@ document.addEventListener('submit', event => {
   }
 });
 document.addEventListener('input', ({ target }) => { if (target.dataset.name) { Crew.save({ names: { ...Crew.look.names, [target.dataset.name]: target.value.trim() } }); draw(); } if (target.matches('.compose textarea')) suggest(target); if (target.id === 'filter') { S.fields.filter = target.value; draw(); return; } if (target.id === 'msg') S.fields['msg' + S.at] = target.value; else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value; });
-document.addEventListener('change', ({ target }) => { if (['crew-on', 'season', 'accent'].includes(target.id)) { Crew.save(target.id === 'crew-on' ? { crew: target.checked } : { [target.id]: target.value }); draw(); } if (target.dataset.tools) attempt(call('choose_tools', { project: target.dataset.project, name: target.dataset.tools, on: target.checked }).then(found => { S.tools = found; draw(); }, error => { findTools(); throw error; })); if (target.dataset.use) { S.use[target.dataset.use] = target.checked; try { localStorage.setItem('use', JSON.stringify(S.use)); } catch { /* it lasts until the app closes */ } } if (target.id === 'where') { S.here = target.value === 'here'; S.pick = S.pick.filter(ready); if (!S.pick.length) S.pick = ['claude']; draw(); } if (target.id === 'light') S.light = target.checked; if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } if (target.id === 'model') S.model = target.value; });
+document.addEventListener('change', ({ target }) => { if (['crew-on', 'season', 'accent'].includes(target.id)) { Crew.save(target.id === 'crew-on' ? { crew: target.checked } : { [target.id]: target.value }); draw(); } if (target.dataset.tools) attempt(call('choose_tools', { project: target.dataset.project, name: target.dataset.tools, on: target.checked }).then(found => { S.tools = found; draw(); }, error => { findTools(); throw error; })); if (target.dataset.use) { S.use[target.dataset.use] = target.checked; try { localStorage.setItem('use', JSON.stringify(S.use)); } catch { /* it lasts until the app closes */ } } if (target.id === 'where') { S.here = target.value === 'here'; S.pick = S.pick.filter(ready); if (!S.pick.length) S.pick = ['claude']; draw(); } if (target.id === 'l-project') { S.project = target.value; findPlace(); } if (target.id === 'light') S.light = target.checked; if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } if (target.id === 'model') S.model = target.value; });
 document.addEventListener('toggle', ({ target }) => { const key = target.dataset?.file ?? target.dataset?.folder; if (key) target.open ? S.shut.delete(key) : S.shut.add(key); }, true);
 document.addEventListener('compositionstart', () => { composing = true; });
 document.addEventListener('compositionend', () => { composing = false; });
@@ -694,6 +761,7 @@ document.addEventListener('keydown', event => {
     S.ready = true;
     await refresh();
     findTools();
+    attempt(findLounge());
     go('start');
   } catch (error) { S.trouble = error.message ?? String(error); draw(); }
 })();

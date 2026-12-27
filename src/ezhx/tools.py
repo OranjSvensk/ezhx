@@ -85,15 +85,16 @@ def listed(store):
                         for name, each in sorted(found["servers"].items())], "projects": found["projects"]}
 
 
-def _parts(command):
+def parts(command):
+    """A typed command as a program that exists and its arguments."""
     try:
-        parts = [part[1:-1] if len(part) > 1 and part[0] == part[-1] == '"' else part for part in shlex.split(command, posix=False)]
+        found = [part[1:-1] if len(part) > 1 and part[0] == part[-1] == '"' else part for part in shlex.split(command, posix=False)]
     except ValueError:
-        parts = []
-    program = parts and (parts[0] if os.path.isabs(parts[0]) and os.path.isfile(parts[0]) else find(parts[0]))
+        found = []
+    program = found and (found[0] if os.path.isabs(found[0]) and os.path.isfile(found[0]) else find(found[0]))
     if not program:
         raise HarnessError("That program wasn't found on this computer.")
-    return [program, *parts[1:]]
+    return [program, *found[1:]]
 
 
 def add(store, name, where, variable=None, key=None):
@@ -107,7 +108,7 @@ def add(store, name, where, variable=None, key=None):
         if address.username or address.password or not address.hostname or (address.scheme != "https" and address.hostname not in ("127.0.0.1", "localhost")):
             raise HarnessError("Use an https:// address without a password in it. Only this computer can use http://.")
     else:
-        _parts(where)
+        parts(where)
         if key and not VARIABLE.fullmatch(variable):
             raise HarnessError("Say which setting the program reads its key from, such as GITHUB_TOKEN.")
     if any(ord(letter) < 32 for letter in where + key):
@@ -149,7 +150,7 @@ class Program:
         env = child_env()
         if each.get("key"):
             env[each["variable"]] = unlock(each["key"])
-        self._process, self._last, self._waiting, self._lock = Process(_parts(each["where"]), tempfile.gettempdir(), env), 0, {}, threading.Lock()
+        self._process, self._last, self._waiting, self._lock = Process(parts(each["where"]), tempfile.gettempdir(), env), 0, {}, threading.Lock()
         self._over = False
         threading.Thread(target=self._read, daemon=True).start()
 

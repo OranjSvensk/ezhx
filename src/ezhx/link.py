@@ -10,7 +10,7 @@ import re
 import sys
 import threading
 
-from . import __version__, files, github, history, skills, tools
+from . import __version__, files, github, history, lounge, skills, tools
 from .console import Console
 from .core.model import Decision, HarnessError
 from .engine import AGENTS, Engine
@@ -72,8 +72,10 @@ class Link:
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
                           "box_set_up", "box_check", "servers", "skills", "add_skill", "remove_skill",
-                          "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send", "open_history")}
+                          "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send", "open_history",
+                          "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper")}
         self._builds, self._sending = {}, threading.Lock()
+        self._meeting = None  # one at a time, since each agent has one box
         self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
 
     # The pipe --------------------------------------------------------------------
@@ -88,6 +90,7 @@ class Link:
     def serve(self):
         self.store.recover()
         self.engine.work.tidy()
+        lounge.recover(self.store)
         try:
             history.sync(self.store, self.engine.work)
         except (OSError, HarnessError):
@@ -129,6 +132,10 @@ class Link:
             live = list(self._live.values())
         for each in live:
             self._end(each)
+        meeting = self._meeting
+        if meeting and meeting.thread:
+            meeting.give_up()
+            meeting.thread.join(CLOSING_SECONDS)
         for each in live:
             each.thread.join(CLOSING_SECONDS)
         self._close_consoles()
@@ -142,8 +149,10 @@ class Link:
         records = {record["tree"]: record for record in self.engine.work.all()}
         with self._lock:
             tickets = {each.run_id: ticket for ticket, each in self._live.items() if each.run_id}
-        runs = []
+        runs, talks = [], {run for each in lounge.listed(self.store) for run in each["runs"]}
         for each in self.store.runs():
+            if each["id"] in talks:
+                continue  # the lounge shows these
             record = records.get(each["workspace"]) or {}
             runs.append({name: each[name] for name in ("id", "provider", "mode", "prompt", "status", "detail", "started", "ended")}
                         | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"), "here": bool(record.get("here")),
@@ -230,6 +239,71 @@ class Link:
     def do_github_send(self, workspace, seen, title, body=""):
         with self._sending:  # a second press waits, then finds the first one's pull request
             return github.send(self.engine.work, workspace, seen if isinstance(seen, dict) else {}, title, body)
+
+    # The lounge -------------------------------------------------------------------------
+    def _talking(self):
+        return self._meeting if self._meeting and self._meeting.now and self._meeting.now["state"] == "talking" else None
+
+    def do_lounge(self):
+        now = self._talking()
+        return [now.shown() if now and now.now["id"] == each["id"] else each for each in lounge.listed(self.store)]
+
+    def do_lounge_look(self, project):
+        if project not in self._projects():
+            raise HarnessError("Add that project first.")
+        return lounge.look(self.store, project)
+
+    def do_lounge_helper(self, command=None):
+        """The program that posts as the agents' own accounts. Give one to change it."""
+        return {"command": lounge.helper(self.store) if command is None else lounge.set_helper(self.store, command)}
+
+    def _meet(self, begin, rounds):
+        with self._sending:
+            if self.store.paused:
+                raise HarnessError("ezhx is paused. Resume it first.")
+            if self._talking():
+                raise HarnessError("Another meeting is still going. Wait for it, or stop it first.")
+            meeting = lounge.Meeting(self.engine, lambda: self._send(event="lounge"), self._make_room)
+            begin(meeting)
+            self._meeting = meeting
+            meeting.begin(rounds)
+            return {"id": meeting.now["id"]}
+
+    def _make_room(self, agent):
+        with self._looking:
+            self._close_consoles(agent)
+
+    def do_lounge_start(self, project, topic, words, agents, names=None, seen=None):
+        if project not in self._projects():
+            raise HarnessError("Add that project first.")
+        if not isinstance(agents, list) or not all(isinstance(each, str) for each in agents) or not isinstance(names or {}, dict) or not isinstance(seen or {}, dict):
+            raise HarnessError("That request wasn't understood.")
+        return self._meet(lambda meeting: meeting.open(project, topic, words, agents, names, seen), lounge.ROUNDS)
+
+    def _kept(self, meeting, *states):
+        found = next((each for each in lounge.listed(self.store) if each["id"] == meeting), None)
+        if not found or found["state"] not in states:
+            raise HarnessError("That meeting isn't open.")
+        return found
+
+    def do_lounge_again(self, meeting):
+        """One more round, after you answered on GitHub or it was cut off."""
+        kept = self._kept(meeting, "open", "stopped")
+        return self._meet(lambda new: new.again(kept), 1)
+
+    def do_lounge_answer(self, meeting, request, allow, rest=False):
+        now = self._talking()
+        if not now or now.now["id"] != meeting:
+            raise HarnessError("That question isn't open any more.")
+        now.answer(request, allow, rest)
+
+    def do_lounge_stop(self, meeting):
+        now = self._talking()
+        if now and now.now["id"] == meeting:
+            now.give_up()
+
+    def do_lounge_close(self, meeting):
+        lounge.close(self.store, self._kept(meeting, "open", "stopped"))
 
     # Connected tools --------------------------------------------------------------------
     def do_tools(self):
@@ -325,6 +399,8 @@ class Link:
         self.engine.pause()
         for each in live:
             each.asker.give_up()
+        if now := self._talking():
+            now.give_up()
 
     # Terminals ----------------------------------------------------------------------------
     def do_terminal_open(self, workspace, columns, rows):

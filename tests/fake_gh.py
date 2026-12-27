@@ -11,7 +11,26 @@ path, send = sys.argv[3], json.loads(sys.stdin.read()) if "POST" in sys.argv els
 known["asked"].append([path, send])
 notes.write_text(json.dumps(known))
 status, answer = 200, None
-if path == "user":
+if path == "graphql":
+    asks, given = send["query"], send["variables"]
+    talk = known.setdefault("talk", [])
+    if known.get("lost") and "addDiscussionComment" in asks:
+        status, answer = 502, {"data": None, "errors": [{"message": "Something went wrong"}]}
+    elif "createDiscussion" in asks:
+        answer = {"createDiscussion": {"discussion": {"id": "D1", "number": 3, "url": "https://github.com/Me/Thing/discussions/3"}}}
+    elif "addDiscussionComment" in asks:
+        talk.append({"id": f"C{len(talk)}", "url": f"https://github.com/Me/Thing/discussions/3#c{len(talk)}", "body": given["body"], "author": {"__typename": "User", "login": known["login"]}, "replies": {"nodes": []}})
+        answer = {"addDiscussionComment": {"comment": {"id": talk[-1]["id"]}}}
+    elif "closeDiscussion" in asks:
+        known["closed"], answer = True, {"closeDiscussion": {"discussion": {"closed": True}}}
+    elif "comments(" in asks:
+        answer = {"node": {"closed": known.get("closed", False), "repository": {"isPrivate": known["private"]}, "comments": {"nodes": talk}}}
+    else:
+        answer = {"viewer": {"login": known["login"]}, "repository": {"id": "R1", "nameWithOwner": "Me/Thing", "isPrivate": known["private"], "hasDiscussionsEnabled": known.get("on", True),
+                  "discussionCategories": {"nodes": [{"id": "K0", "name": "General"}, *([{"id": "K1", "name": "Agent Lounge"}] if known.get("on", True) else [])]}}}
+    answer = answer if status != 200 else {"data": answer}
+    notes.write_text(json.dumps(known))
+elif path == "user":
     answer = {"login": known["login"]}
 elif path.casefold() == "repos/me/thing":  # as GitHub does, whatever the capitals
     answer = {"full_name": "Me/Thing", "default_branch": "main", "private": known["private"], "permissions": {"push": known["push"]}}

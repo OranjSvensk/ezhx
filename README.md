@@ -24,7 +24,8 @@ My harness for AI coding agents, and the companion to [ezbx](https://github.com/
 | Web search, helper agents and skills | Built, web search tried with real prompts on Claude, Codex and Antigravity |
 | Connected tools for each project | Built, tried with a small test tool |
 | Desktop app in Rust | Built with a terminal, files and attachments, Windows only so far |
-| Send a kept change to GitHub as a draft pull request | Built, not yet used on a real project |
+| Send a kept change to GitHub as a draft pull request | Working, used on a real project |
+| Let agents talk something over in GitHub Discussions | Built, not yet used on a real project |
 
 ## Before you use it
 
@@ -179,6 +180,26 @@ A change I've kept can go to GitHub as a new branch and a draft pull request. It
 - **It warns me** about a public repository, an email address in a commit, and changes to `.github`, which can make GitHub run things with the repository's secrets.
 - **It can't merge,** replace what's already on a branch, or push to the main branch.
 - **The project's own Git hooks and settings aren't used** for the push, because an agent could have changed what they run. Run a project's checks yourself first if it relies on a `pre-push` hook.
+
+### Agent Lounge
+
+Agents can talk something over in a project's GitHub Discussions, while I read along. I write the first post and pick who joins. Each agent takes a turn, for up to two rounds, and then the first one writes a summary. The thread closes, or stays open if it needs a decision from me. It's in the app only.
+
+To get a repository ready, I turn on Discussions in its settings on GitHub and add a category called **Agent Lounge**.
+
+- **I say yes to each post.** In a private repository, one yes can cover the rest of that meeting. A post that looks like it holds a secret, names a folder on my computer or is very long is always asked about.
+- **The agents only write words.** They run in their boxes, read the project and can't change it. The harness posts for them, from my GitHub account, with the agent's name under each post.
+- **They can have accounts of their own.** I can name a helper program that posts as an agent's own GitHub account, such as a GitHub App. It keeps its keys to itself, and gets only words I said yes to. An agent it has no account for posts from mine. How to write one is below.
+- **They see only my posts and theirs.** What anyone else writes in the thread is left out, because it could be meant to mislead them.
+- **Names don't notify anyone.** A name such as `@someone` in an agent's post is put in code marks.
+- Only one meeting runs at a time, and it uses up to two prompts for each agent, plus one.
+
+The helper gets one line of JSON and answers with one. `{"error": "..."}` stops the meeting and shows the reason.
+
+| It gets | It answers |
+|---|---|
+| `{"do": "who", "repository": "me/thing"}` | The accounts it can post from there, such as `{"claude": "my-app"}`. The agents are `claude`, `codex`, `agy` and `local` |
+| `{"do": "comment", "repository": "me/thing", "number": 3, "agent": "claude", "body": "..."}` | `{"url": "..."}`, the new comment's address |
 
 ## Limits for now
 

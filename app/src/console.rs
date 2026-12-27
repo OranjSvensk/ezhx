@@ -36,17 +36,17 @@ pub fn open(step: &str, kind: &str) -> Result<(), String> {
     Err(format!("Run this in a terminal: harness {arguments}"))
 }
 
-/// Whether an address is one pull request on GitHub, and nothing else.
+/// Whether an address is one pull request or discussion on GitHub, and nothing else.
 fn is_pull(url: &str) -> bool {
     let word = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
     let parts: Vec<&str> = url.strip_prefix("https://github.com/").unwrap_or("").split('/').collect();
-    matches!(parts[..], [owner, repo, "pull", number] if word(owner) && word(repo) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+    matches!(parts[..], [owner, repo, "pull" | "discussions", number] if word(owner) && word(repo) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Show a pull request in your browser. The page can't open any other address.
+/// Show a pull request or discussion in your browser. The page can't open any other address.
 pub fn open_pull(url: &str) -> Result<(), String> {
     if !is_pull(url) {
-        return Err("That isn't a pull request on GitHub.".into());
+        return Err("That isn't a pull request or discussion on GitHub.".into());
     }
     let program = if cfg!(windows) {
         "explorer.exe"
@@ -74,8 +74,9 @@ mod tests {
         }
     }
     #[test]
-    fn only_a_pull_request_can_be_opened() {
+    fn only_a_pull_request_or_discussion_can_be_opened() {
         assert!(is_pull("https://github.com/OranjSvensk/ezhx/pull/12"));
+        assert!(is_pull("https://github.com/OranjSvensk/ezhx/discussions/3"));
         for bad in [
             "https://github.com/a/b/pull/12/files",
             "https://github.com/a/b/pull/x",

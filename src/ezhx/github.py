@@ -52,11 +52,30 @@ def _ask(path, send=None):
         status = str(found.get("status") or "") if isinstance(found, dict) else ""
         if status == "404":
             return None
-        if status == "401" or not status:
+        if status == "401" or not (status or isinstance(found, dict) and found.get("errors")):
             raise HarnessError("GitHub didn't answer. Check your sign-in with: gh auth status")
         more = "; ".join(str(each.get("message")) for each in found.get("errors") or [] if isinstance(each, dict) and each.get("message"))
         raise HarnessError(f"GitHub said: {more or found.get('message') or 'no reason given'}"[:400])
     return found
+
+
+def graph(question, **given):
+    """One question to GitHub's other interface, the only one that knows about Discussions."""
+    found = (_ask("graphql", {"query": question, "variables": given}) or {}).get("data")
+    if not found or not any(found.values()):
+        raise HarnessError("GitHub's answer couldn't be read.")
+    return found
+
+
+def origin(repo):
+    """The project's repository on GitHub, as owner/name."""
+    try:
+        found = REPOSITORY.fullmatch(git("-C", repo, "remote", "get-url", "origin"))
+    except HarnessError:
+        found = None
+    if not found:
+        raise HarnessError("This project isn't connected to GitHub. Its origin has to be a github.com repository.")
+    return found[1]
 
 
 def _transport(repo, *args):
@@ -92,15 +111,10 @@ def preview(work, workspace_id):
         tip = git("-C", repo, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}")
     except HarnessError:
         raise HarnessError(f"The branch {branch} isn't in the project any more.") from None
-    try:
-        origin = REPOSITORY.fullmatch(git("-C", repo, "remote", "get-url", "origin"))
-    except HarnessError:
-        origin = None
-    if not origin:
-        raise HarnessError("This project isn't connected to GitHub. Its origin has to be a github.com repository.")
-    account, about = _ask("user"), _ask(f"repos/{origin[1]}")
+    there = origin(repo)
+    account, about = _ask("user"), _ask(f"repos/{there}")
     if not account or not about:
-        raise HarnessError(f"{origin[1]} wasn't found on GitHub with the account you're signed in to. Check it with: gh auth status")
+        raise HarnessError(f"{there} wasn't found on GitHub with the account you're signed in to. Check it with: gh auth status")
     repository, base = about["full_name"], about["default_branch"]
     if not (about.get("permissions") or {}).get("push"):
         raise HarnessError(f"{account['login']} can't push to {repository}.")
