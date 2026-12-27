@@ -3,7 +3,7 @@
 My harness for AI coding agents, and the companion to [ezbx](https://github.com/OranjSvensk/ezbx). One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is v0.1, and I've only tried it on small edits. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
+> This is v0.2. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
 
 ## The idea
 
@@ -18,14 +18,15 @@ My harness for AI coding agents, and the companion to [ezbx](https://github.com/
 |---|---|
 | Core: runs, saved logs, approvals, pause | Built |
 | Workspace: a separate copy per run, diff, accept and reject | Built |
-| Claude adapter and terminal commands | Built, not yet tried on real work |
+| Claude adapter and terminal commands | Built, tried on small edits |
 | Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
-| Codex and Antigravity, in a box | Built, tried on small edits |
+| Codex and Antigravity, in a box | Built, used on a real project |
+| Claude Code, Codex and Antigravity straight on my PC | Built, tried on small edits |
 | Web search, helper agents and skills | Built, web search tried with real prompts on Claude, Codex and Antigravity |
-| Connected tools for each project | Built, tried with a small test tool |
+| Connected tools for each project | Built, tried with a real tool once |
 | Desktop app in Rust | Built with a terminal, files and attachments, Windows only so far |
 | Send a kept change to GitHub as a draft pull request | Working, used on a real project |
-| Let agents talk something over in GitHub Discussions | Built, not yet used on a real project |
+| Let agents talk something over in GitHub Discussions | Working, used on a real project |
 
 ## Before you use it
 
