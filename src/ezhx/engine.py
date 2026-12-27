@@ -58,7 +58,7 @@ class Engine:
             raise HarnessError("The lighter sandbox is only for Codex on this computer.")
         provider = self.provider(agent, here)
         boxed = provider.box.kind if hasattr(provider, "box") else None
-        record = self.work.open_record(into) if into else None
+        record = self.work.get(into) if into else None
         if record and (record.get("box") != boxed or bool(record.get("here")) != here):
             raise HarnessError("That copy belongs to a different place to run. Use the same agent as before.")
         notice(f"Running in the {boxed} box, where it can also run commands." if boxed
@@ -74,60 +74,78 @@ class Engine:
                 notice("Connected tools need a box, so none are used in this run.")
             if not wanted or not full:
                 abilities, wanted = abilities - {"tools"}, {}
-        with (tools.Gate(wanted, notice) if wanted else nullcontext()) as gate, provider.ready(**({"gate": gate} if full else {})):
-            self._check_plan(provider, boxed, model, notice)
-            if stop and stop.is_set():
-                raise HarnessError("Stopped before it began.")
-            if not record:
-                record = self.work.create(project, base, boxed, here)
-                if record["left_out"]:
-                    notice(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
-            packed = {}
-            if "skills" in abilities and full:
-                packed = skills.gather(self.store, record["repo"], record["base"], finds_own=agent in ("codex", "agy"))
-            elif "skills" in abilities:
-                notice("Skills need a box, so none are used in this run.")
-                abilities -= {"skills"}
-            elif agent == "agy":
-                notice("Yours are off, but Antigravity can still use its built-in skills and any in this project.")
-            past = {}
-            if "memory" in abilities and full:
-                past = history.gather(self.store, self.work, record["repo"], agent, but=record["id"])
-            elif "memory" in abilities:
-                notice("Past conversations need a box, so none are used in this run.")
-                abilities -= {"memory"}
-            folder = str(given(Path(record["tree"]))) if here else None
-            hint = history.hint(past, folder) if here else history.hint(past)
-            if here and agent != "claude":
-                hint += skills.hint(packed, folder)
-            if here and agent == "agy":
-                hint += HereAgy.told(abilities)
-            earlier = record.get("conversations", {}).get(agent)
-            spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, conversation=earlier, images=images,
-                           abilities=abilities, skills={**packed, **past}, hint=hint, given=folder, light=light)
-            answered = []
+        # Copies move while the box is off, since its agent could change them.
+        if into:
+            record = self.work.carry_on(into)
+        else:
+            self.work.make_room(boxed)
+        try:
+            with (tools.Gate(wanted, notice) if wanted else nullcontext()) as gate, provider.ready(**({"gate": gate} if full else {})):
+                self._check_plan(provider, boxed, model, notice)
+                if stop and stop.is_set():
+                    raise HarnessError("Stopped before it began.")
+                if not into:
+                    record = self.work.create(project, base, boxed, here)
+                    if record["left_out"]:
+                        notice(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
+                packed = {}
+                if "skills" in abilities and full:
+                    packed = skills.gather(self.store, record["repo"], record["base"], finds_own=agent in ("codex", "agy"))
+                elif "skills" in abilities:
+                    notice("Skills need a box, so none are used in this run.")
+                    abilities -= {"skills"}
+                elif agent == "agy":
+                    notice("Yours are off, but Antigravity can still use its built-in skills and any in this project.")
+                past = {}
+                if "memory" in abilities and full:
+                    past = history.gather(self.store, self.work, record["repo"], agent, but=record["id"])
+                elif "memory" in abilities:
+                    notice("Past conversations need a box, so none are used in this run.")
+                    abilities -= {"memory"}
+                folder = str(given(Path(record["tree"]))) if here else None
+                hint = history.hint(past, folder) if here else history.hint(past)
+                if here and agent != "claude":
+                    hint += skills.hint(packed, folder)
+                if here and agent == "agy":
+                    hint += HereAgy.told(abilities)
+                earlier = record.get("conversations", {}).get(agent)
+                spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, conversation=earlier, images=images,
+                               abilities=abilities, skills={**packed, **past}, hint=hint, given=folder, light=light)
+                answered = []
 
-            def follow(event):
-                if event.kind == "conversation":
-                    self.work.remember(record["id"], agent, event.data["id"])
-                elif event.kind in ("text", "tool_started"):
-                    answered.append(True)
-                show(event)
+                def follow(event):
+                    if event.kind == "conversation":
+                        self.work.remember(record["id"], agent, event.data["id"])
+                    elif event.kind in ("text", "tool_started"):
+                        answered.append(True)
+                    show(event)
 
-            run_id = runner.run(self.store, spec, (lambda spec: tools.Gated(provider.open(spec), gate)) if gate else provider.open, approver, follow, began=lambda run_id: began(run_id, record), stop=stop)
-            try:
-                history.sync(self.store, self.work, record["id"])
-            except OSError:
-                notice("The readable copy of this conversation couldn't be saved. The log is fine.")
-            if earlier and not answered and self.store.run(run_id)["status"] == "failed":
-                self.work.remember(record["id"], agent, None)
-                notice("The earlier conversation couldn't be carried on. Send your message again to start a new one here.")
+                run_id = runner.run(self.store, spec, (lambda spec: tools.Gated(provider.open(spec), gate)) if gate else provider.open, approver, follow, began=lambda run_id: began(run_id, record), stop=stop)
+                try:
+                    history.sync(self.store, self.work, record["id"])
+                except OSError:
+                    notice("The readable copy of this conversation couldn't be saved. The log is fine.")
+                if earlier and not answered and self.store.run(run_id)["status"] == "failed":
+                    self.work.remember(record["id"], agent, None)
+                    notice("The earlier conversation couldn't be carried on. Send your message again to start a new one here.")
+        except BaseException:
+            if into:
+                self._shut_if_empty(into)  # a finished chat that couldn't go on is finished again
+            raise
         if write or into:
             found = self.work.review(record["id"])
-            if found.files or found.ignored or into:
+            if found.files or found.ignored:
                 return run_id, record
         self.work.reject(record["id"], "unchanged")  # nothing to keep
         return run_id, None
+
+    def _shut_if_empty(self, workspace_id):
+        try:
+            found = self.work.review(workspace_id)
+            if not found.files and not found.ignored:
+                self.work.reject(workspace_id, "unchanged")
+        except HarnessError:
+            pass  # it stays open, and nothing in it is lost
 
     @staticmethod
     def _check_plan(provider, boxed, model, notice):

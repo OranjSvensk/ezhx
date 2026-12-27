@@ -138,10 +138,12 @@ class BoxSafetyTests(BoxedTest):
     def test_waiting_changes_are_safe_from_the_next_agent(self):
         self.harness("box", "claude")
         self.go()
-        self.assertIn("still holds changes waiting for you", self.go()[1])
-        code, out = self.harness("run", "claude", "Again", "--write", "--in", self.open_copies()[0]["id"][-8:])
-        self.assertEqual(code, 0, out)
-        self.assertIn("different place", self.harness("run", "claude", "Again", "--write", "--no-box", "--in", self.open_copies()[0]["id"][-8:])[1])
+        first = self.open_copies()[0]
+        self.assertEqual(self.go()[0], 0)
+        waiting = next(each for each in self.open_copies() if each["id"] == first["id"])
+        self.assertFalse(Path(waiting["aside"]).is_relative_to(self.home / "boxes"))
+        self.assertFalse(Path(waiting["tree"]).exists())
+        self.assertIn("different place", self.harness("run", "claude", "Again", "--write", "--no-box", "--in", first["id"][-8:])[1])
 
     def test_a_box_left_running_is_stopped_before_a_review(self):
         self.harness("box", "claude")

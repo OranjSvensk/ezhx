@@ -93,6 +93,11 @@ def problems(inside, *ends):
     return found
 
 
+def place(record):
+    """Where a copy is now. "tree" is where its agent works, and one that is set aside is somewhere else."""
+    return Path(record.get("aside") or record["tree"])
+
+
 class Workspaces:
     def __init__(self, store: Store):
         self.store, self.folder = store, store.home / "workspaces"
@@ -126,7 +131,7 @@ class Workspaces:
         record = self.get(workspace_id)
         if record["state"] != "open":
             raise HarnessError(f"That workspace was already {record['state']}.")
-        if record.get("box"):
+        if record.get("box") and not record.get("aside"):
             Box(self.store, record["box"]).ensure_stopped()
         self.store.recover()
         if any(run["status"] == "running" and run["workspace"] == record["tree"] for run in self.store.runs()):
@@ -135,7 +140,7 @@ class Workspaces:
 
     @staticmethod
     def inside(record, *args, **extra):
-        return git(f"--git-dir={record['git_dir']}", f"--work-tree={record['tree']}", *args, **extra)
+        return git(f"--git-dir={record['git_dir']}", f"--work-tree={place(record)}", *args, **extra)
 
     # The four steps ---------------------------------------------------------
     def _tree(self, workspace_id, box):
@@ -145,8 +150,7 @@ class Workspaces:
     def create(self, repo, base="HEAD", box=None, here=False):
         """Copy one commit into a new folder. Changes that aren't committed stay behind; "left_out" counts them."""
         check_git()
-        if box and any(r["state"] == "open" and r.get("box") == box for r in self.all()):
-            raise HarnessError("That box still holds changes waiting for you, which a new agent there could alter. Accept or reject them first.")
+        self.make_room(box)
         repo = git("-C", repo, "rev-parse", "--show-toplevel")
         commit = git("-C", repo, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
         workspace_id = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
@@ -157,10 +161,57 @@ class Workspaces:
                            "git_dir": git("-C", tree, "rev-parse", "--absolute-git-dir"),
                            "left_out": len(git("-C", repo, "status", "--porcelain").splitlines())})
 
+    def _move(self, record, to):
+        """Move a whole copy, with everything in it. Git keeps track of where it is."""
+        to.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            git("-C", record["repo"], "worktree", "move", "--force", "--force", place(record), to)
+        except HarnessError as error:
+            raise HarnessError(f"The changes from another chat couldn't be moved. Close anything that has them open, then try again. {error}") from None
+
+    def make_room(self, box, but=None):
+        """Set aside the copies in a box that wait for you, so an agent there can't alter them."""
+        for record in self.all() if box else ():
+            if record["state"] == "open" and record.get("box") == box and record["id"] != but and not record.get("aside"):
+                Box(self.store, box).ensure_stopped()
+                aside = self._path(record["id"]).resolve()
+                self._move(record, aside)
+                self._save(record, aside=str(aside))
+
+    def carry_on(self, workspace_id):
+        """Make a copy ready for its agent again, in the same folder as before, because that is where it remembers the conversation."""
+        record = self.get(workspace_id)
+        if record.get("box"):
+            Box(self.store, record["box"]).ensure_stopped()  # never while another chat's agent is in there
+        self.make_room(record.get("box"), but=workspace_id)
+        if record["state"] == "open":
+            record = self.open_record(workspace_id)
+            if record.get("aside"):
+                self._move(record, Path(record["tree"]))
+                record = self._save(record, aside=None)
+            return record
+        if not record.get("cleaned") and not self._clean(record)["cleaned"]:
+            raise HarnessError("Files from that chat are still in use. Close them, then try again.")
+        # What was kept is where it goes on from. Otherwise it is the project as it is now.
+        start = record["commit"] if record["state"] == "accepted" else git("-C", record["repo"], "rev-parse", "--verify", "HEAD^{commit}")
+        tree = Path(record["tree"])
+        tree.parent.mkdir(parents=True, exist_ok=True)
+        git("-C", record["repo"], "worktree", "add", "--quiet", "--detach", "--lock", tree, start)
+        return self._save(record, state="open", base=start, snapshot=start, seen=None, cleaned=False, git_dir=git("-C", tree, "rev-parse", "--absolute-git-dir"),
+                          left_out=len(git("-C", record["repo"], "status", "--porcelain").splitlines()))
+
+    def _new_branch(self, record):
+        """A name for the kept changes. A chat can be kept more than once."""
+        first = name = f"ezhx/{record['id']}"
+        number = 2
+        while git("-C", record["repo"], "branch", "--list", name):
+            name, number = f"{first}-{number}", number + 1
+        return name
+
     def review(self, workspace_id):
         """Save the folder as it is now, and show how it differs from where it started."""
         record = self.open_record(workspace_id)
-        self._refuse_nested_git(Path(record["tree"]))
+        self._refuse_nested_git(place(record))
         self._refuse_unusable(record)
         self.inside(record, "add", "-A")
         tree = self.inside(record, "write-tree")
@@ -200,16 +251,19 @@ class Workspaces:
             raise HarnessError("These need fixing first: " + "; ".join(found.problems))
         if not message.strip() or secrets_in(message):
             raise HarnessError("Write a commit message with no secrets in it.")
-        branch = branch or f"ezhx/{workspace_id}"
+        branch = branch or self._new_branch(record)
         git("check-ref-format", "--branch", branch)
         commit = self.inside(record, "commit-tree", f"{snapshot}^{{tree}}", "-p", record["base"], "-m", message.strip())
         self.inside(record, "update-ref", f"refs/heads/{branch}", commit, "0" * len(commit))  # only if it doesn't exist yet
-        self._save(record, state="accepted", branch=branch, commit=commit)
+        self._save(record, state="accepted", branch=branch, commit=commit, pull=None)
         return self._clean(record)
 
     def reject(self, workspace_id, state="rejected"):
         """Throw the changes away. "unchanged" says there were none."""
-        return self._clean(self._save(self.open_record(workspace_id), state=state))
+        record = self.open_record(workspace_id)
+        if record.get("commit") == record["base"]:
+            state = "accepted"  # it went on from something you kept, and that is still kept
+        return self._clean(self._save(record, state=state))
 
     def tidy(self):
         """Try again to remove finished folders that were still in use."""
@@ -233,7 +287,7 @@ class Workspaces:
                 found.append(f"{name} has a name Windows can't use")
                 continue
             try:
-                kind = os.lstat(raw(Path(record["tree"]) / name)).st_reparse_tag if name else 0
+                kind = os.lstat(raw(place(record) / name)).st_reparse_tag if name else 0
             except FileNotFoundError:
                 continue  # the agent deleted it
             if kind == LINK_FROM_LINUX:
@@ -254,14 +308,14 @@ class Workspaces:
             os.chmod(path, stat.S_IWRITE)  # Windows won't delete a read-only file
             remove(path)
 
-        tree = self._tree(record["id"], record.get("box"))
+        tree = self._path(record["id"]).resolve() if record.get("aside") else self._tree(record["id"], record.get("box"))
         try:
             for each in (tree, tree.with_name(f"{tree.name}.extra")):  # the second is what a run on this computer was given
                 if each.exists():
                     shutil.rmtree(raw(each), onexc=unlock)
             if Path(record["git_dir"]).exists():
-                git("-C", record["repo"], "worktree", "remove", "--force", "--force", record["tree"])
+                git("-C", record["repo"], "worktree", "remove", "--force", "--force", place(record))
             git("-C", record["repo"], "update-ref", "-d", f"refs/ezhx/{record['id']}")
         except (OSError, HarnessError):
             return self._save(record, cleaned=False)
-        return self._save(record, cleaned=True)
+        return self._save(record, cleaned=True, aside=None)

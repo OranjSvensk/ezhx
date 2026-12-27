@@ -6,7 +6,7 @@ import stat
 from pathlib import Path, PurePosixPath
 
 from .core.model import HarnessError, Image
-from .workspace import git
+from .workspace import git, place
 
 LARGEST = 1_000_000  # bytes of one file to show
 MOST = 20_000  # files to list
@@ -23,7 +23,7 @@ def listed(repo, commit="HEAD"):
 def in_copy(work, record):
     """The files in an agent's copy as it is now, leaving out what .gitignore does."""
     names = work.inside(record, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-    top = Path(record["tree"])
+    top = place(record)
     return sorted(name for name in dict.fromkeys(names) if name and os.path.lexists(top / name))[:MOST]
 
 
@@ -53,11 +53,11 @@ def read_commit(repo, commit, name):
 
 def read_copy(record, name):
     """One file from an agent's copy. A link is never followed, because the agent could point it anywhere."""
-    place = Path(record["tree"])
+    at = place(record)
     for part in clean(name).parts:
-        place = place / part
+        at = at / part
         try:
-            found = os.lstat(place)
+            found = os.lstat(at)
         except (OSError, ValueError):
             raise HarnessError("That file isn't there any more.") from None
         if stat.S_ISLNK(found.st_mode) or getattr(found, "st_reparse_tag", 0):
@@ -66,7 +66,7 @@ def read_copy(record, name):
         raise HarnessError("That isn't a file.")
     if found.st_size > LARGEST:
         return {"note": f"Too large to show here ({found.st_size // 1000} KB)."}
-    with place.open("rb") as file:
+    with at.open("rb") as file:
         return shown(file.read(LARGEST + 1))
 
 

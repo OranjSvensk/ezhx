@@ -72,6 +72,67 @@ class InABoxTests(InABox):
             self.assertIn("this computer", app.ask("box_set_up", kind="local", url=url)["error"])
         self.assertIn("error", app.ask("box_set_up", kind="../claude"))
 
+    # Several chats ---------------------------------------------------------------------------
+    def kept_here(self, app):
+        return {each["id"]: each for each in app._link.engine.work.all()}
+
+    def test_a_new_chat_can_start_while_another_waits(self):
+        app = self.app()
+        first = self.run_once(app)["workspace"]
+        second = self.run_once(app)["workspace"]
+        box = self.home / "boxes" / "claude"
+        self.assertEqual([each.name for each in box.iterdir()], [second])  # the one that waits is out of the agent's reach
+        for each in (first, second):
+            self.assertEqual(app.get("review", workspace=each)["files"], ["hello.py"])
+        self.assertIn("hello.py", app.get("files", workspace=first))
+        self.assertIn("hi", app.get("read", path="hello.py", workspace=first)["text"])
+        (Path(self.kept_here(app)[first]["aside"]) / "mine.log").write_text("x")
+        # Going back to the first one swaps them, with everything that was in it.
+        self.run_once(app, into=first)
+        self.assertEqual([each.name for each in box.iterdir()], [first])
+        self.assertTrue((box / first / "mine.log").exists())
+        for each in (first, second):
+            found = app.get("review", workspace=each)
+            app.get("accept", workspace=each, snapshot=found["snapshot"], message="Added hello")
+        self.assertEqual(list(box.iterdir()), [])
+        self.assertEqual(subprocess.run(["git", "-C", str(self.repo), "worktree", "list"], capture_output=True, text=True).stdout.count("\n"), 1)
+
+    def test_a_finished_chat_goes_on_where_it_was(self):
+        app = self.app()
+        self.mode = "fine"
+        ticket = app.get("start", agent="claude", prompt="What is this?", project=self.project)["ticket"]
+        self.assertTrue(ticket)
+        self.assertIsNone(app.until("finished")["workspace"])
+        run = app.get("state")["runs"][0]
+        self.assertEqual(run["changes"], "unchanged")
+        tree = self.kept_here(app)[run["workspace"]]["tree"]
+        ended = self.run_once(app, into=run["workspace"])
+        self.assertEqual((ended["workspace"], self.kept_here(app)[run["workspace"]]["tree"]), (run["workspace"], tree))
+        self.assertIn("--resume", self.noted("claude")["args"])
+
+    def test_a_kept_chat_goes_on_from_what_was_kept(self):
+        app = self.app()
+        first = self.run_once(app)["workspace"]
+        app.get("accept", workspace=first, snapshot=app.get("review", workspace=first)["snapshot"], message="One")
+        branch = self.kept_here(app)[first]["branch"]
+        self.assertIsNone(self.run_once(app, into=first)["workspace"])  # the same edit again, so nothing new
+        self.assertEqual((self.kept_here(app)[first]["state"], self.kept_here(app)[first]["branch"]), ("accepted", branch))
+        work = app._link.engine.work
+        (Path(work.carry_on(first)["tree"]) / "two.py").write_text("2\n")
+        app.get("accept", workspace=first, snapshot=app.get("review", workspace=first)["snapshot"], message="Two")
+        again = self.kept_here(app)[first]["branch"]
+        self.assertEqual(again, f"{branch}-2")
+        self.assertEqual(subprocess.run(["git", "-C", str(self.repo), "log", "--format=%s", "-2", again], capture_output=True, text=True).stdout.split(), ["Two", "One"])
+
+    def test_a_chat_that_cannot_go_on_stays_finished(self):
+        app = self.app()
+        first = self.run_once(app)["workspace"]
+        app.get("reject", workspace=first)
+        self.mode = "full"
+        app.get("start", agent="claude", prompt="More", into=first)
+        self.assertIn("used up", app.until("finished")["error"])
+        self.assertEqual(self.kept_here(app)[first]["state"], "unchanged")
+
     def test_a_failed_update_leaves_the_old_box(self):
         app = self.app()
         settings = self.home / "ezbx" / "claude" / "ezbx.toml"
