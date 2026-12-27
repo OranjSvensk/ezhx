@@ -171,3 +171,4 @@ select,input:not([type=checkbox]){border:1px solid var(--line);border-radius:8px
 .agent summary b{font-weight:600;font-size:14px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.agent summary small{color:var(--soft);font-size:13px}.agent:not([open]) summary{color:var(--soft)}
 .show{min-height:28px;padding:0 6px;color:var(--soft);display:grid;place-items:center}.show svg{width:16px;height:16px}
 .run.inside{grid-template-columns:minmax(0,1fr);min-height:44px;padding:6px 8px 6px 14px;margin-left:19px;width:calc(100% - 19px);border-left:1px solid var(--line);border-radius:0 8px 8px 0}
+.open-air{display:flex;gap:8px;align-items:flex-start;margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--go-wash);font-size:14px}.open-air svg{margin-top:2px}.head .tag{white-space:nowrap}

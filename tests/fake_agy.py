@@ -42,7 +42,7 @@ def update(**what):
     say(method="session/update", params={"sessionId": "S", "update": what})
 
 
-top = os.environ.get("FAKE_BOX_PATH", "/workspace")
+top = os.environ.get("FAKE_BOX_PATH") or Path.cwd().as_posix()
 note()
 while True:
     asked = hear()

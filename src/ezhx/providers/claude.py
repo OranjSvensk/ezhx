@@ -1,20 +1,19 @@
 """Claude Code, run as its own unmodified program with whatever plan it is signed in to.
 
-It gets file tools, and whichever abilities you switched on. It has no terminal and no extra tool servers.
+It gets file tools, and whichever abilities you switched on. Started from here it has no terminal and no extra
+tool servers. boxed.py and here.py add those.
 """
 
 import json
-import posixpath
 import re
 import tempfile
 from contextlib import nullcontext
-from pathlib import Path, PurePosixPath
 
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, child_env, find
+from .paths import handed, inside, within
 
 NAME, TESTED = "Claude Code", (2, 1, 325)
-HANDED = "/home/agent/.agents"  # what the harness puts in a box: skills and past conversations
 READ, WRITE = ("Read", "Grep", "Glob"), ("Edit", "Write")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
 ANSWER_SECONDS = 45
@@ -67,11 +66,6 @@ def plan_of(hello):
     if not plan or account.get("apiKeySource") not in (None, "none") or account.get("apiProvider") not in (None, "firstParty"):
         raise HarnessError(f"{NAME} isn't signed in with a plan, so this could cost extra. Run: claude auth login")
     return plan
-
-
-def handed(top, name):
-    """Whether a path in a box is in the folder the harness fills before each run."""
-    return PurePosixPath(posixpath.normpath(PurePosixPath(top) / str(name))).is_relative_to(HANDED)
 
 
 def check_model(spec):
@@ -216,29 +210,18 @@ class ClaudeSession:
         yield Event("approval_needed", {"id": request_id, "tool": tool, "input": given, "path": self._shown(given),
                                        **({"reads": True} if any(tool in tools for tools in ABILITY_TOOLS.values()) else {})})
 
-    def _within(self, name):
-        """A file's path from the top of the workspace, or None if it's outside."""
-        if self._spec.seen_as:  # the agent is in a box, so its paths are the box's
-            top = PurePosixPath(self._spec.seen_as)
-            target = PurePosixPath(posixpath.normpath(top / str(name)))
-        else:
-            top = Path(self._spec.workspace).resolve()
-            target = (top / str(name)).resolve()
-        return target.relative_to(top) if target.is_relative_to(top) else None
-
     def _inside(self, given):
-        found = [self._within(given[name]) for name in ("file_path", "path") if given.get(name)]
-        return all(path is not None and ".git" not in (part.casefold() for part in path.parts) for path in found)
+        return all(inside(self._spec, given[name]) is not None for name in ("file_path", "path") if given.get(name))
 
     def _given(self, given):
-        """Whether it only looks at what the harness put in its box: skills and its own past conversations."""
+        """Whether it only looks at what the harness gave it: skills and its own past conversations."""
         name = given.get("file_path") or given.get("path")
-        return bool(self._spec.seen_as and name) and handed(self._spec.seen_as, name)
+        return bool(name) and handed(self._spec, name)
 
     def _shown(self, given):
         """The short path to show, or the full one when it's outside the workspace."""
         name = given.get("file_path") or given.get("path") or ""
-        path = self._within(name) if name else None
+        path = within(self._spec, name) if name else None
         return path.as_posix() if path is not None else str(name)
 
     def answer(self, request_id, decision):

@@ -142,7 +142,7 @@ class Workspaces:
         """Where the copy goes. A box sees only its own folder, never the records here."""
         return (Box(self.store, box).folder / self._path(workspace_id).name if box else self._path(workspace_id)).resolve()
 
-    def create(self, repo, base="HEAD", box=None):
+    def create(self, repo, base="HEAD", box=None, here=False):
         """Copy one commit into a new folder. Changes that aren't committed stay behind; "left_out" counts them."""
         check_git()
         if box and any(r["state"] == "open" and r.get("box") == box for r in self.all()):
@@ -153,7 +153,7 @@ class Workspaces:
         tree = self._tree(workspace_id, box)
         tree.parent.mkdir(parents=True, exist_ok=True)
         git("-C", repo, "worktree", "add", "--quiet", "--detach", "--lock", tree, commit)
-        return self._save({"id": workspace_id, "repo": repo, "tree": str(tree), "base": commit, "snapshot": commit, "state": "open", "box": box,
+        return self._save({"id": workspace_id, "repo": repo, "tree": str(tree), "base": commit, "snapshot": commit, "state": "open", "box": box, "here": here,
                            "git_dir": git("-C", tree, "rev-parse", "--absolute-git-dir"),
                            "left_out": len(git("-C", repo, "status", "--porcelain").splitlines())})
 
@@ -256,8 +256,9 @@ class Workspaces:
 
         tree = self._tree(record["id"], record.get("box"))
         try:
-            if tree.exists():
-                shutil.rmtree(raw(tree), onexc=unlock)
+            for each in (tree, tree.with_name(f"{tree.name}.extra")):  # the second is what a run on this computer was given
+                if each.exists():
+                    shutil.rmtree(raw(each), onexc=unlock)
             if Path(record["git_dir"]).exists():
                 git("-C", record["repo"], "worktree", "remove", "--force", "--force", record["tree"])
             git("-C", record["repo"], "update-ref", "-d", f"refs/ezhx/{record['id']}")

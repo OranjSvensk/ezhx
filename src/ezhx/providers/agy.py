@@ -1,21 +1,19 @@
 """Antigravity, run as Google's own unmodified program through the Agent Client Protocol.
 
-It works only in a box, with the Google AI plan it is signed in to there.
+It works with the Google AI plan it is signed in to, in a box (boxed.py) or on this computer (here.py).
 """
 
 import json
-import posixpath
 import re
 import subprocess
 import tempfile
 from contextlib import nullcontext
-from pathlib import PurePosixPath
 
 from .. import __version__
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import NO_WINDOW, Process, child_env, find
-from ..runtime.ezbx import TOOLS
-from .claude import ANSWER_SECONDS, KEPT, handed, messages
+from .claude import ANSWER_SECONDS, KEPT, messages
+from .paths import handed, inside
 
 NAME, TESTED = "Antigravity", (1, 6, 4)
 PLANS = ("g1-", "free")  # how Google's personal plans are named. Business ones can bill by use
@@ -64,10 +62,10 @@ class Talk:
         return self.ask("initialize", {"protocolVersion": 1, "clientInfo": {"name": "ezhx", "title": "ezhx", "version": __version__},
                                        "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}})
 
-    def session(self, folder, conversation=None, tools=False):
+    def session(self, folder, conversation=None, server=None):
         """Open a conversation, a new one or an earlier one. Refuses anything but a personal plan."""
         found = self.ask("session/resume" if conversation else "session/new",
-                         {"cwd": folder, "mcpServers": [{"type": "http", "name": "tools", "url": TOOLS, "headers": []}] if tools else [], **({"sessionId": conversation} if conversation else {})})
+                         {"cwd": folder, "mcpServers": [server] if server else [], **({"sessionId": conversation} if conversation else {})})
         tier = ((found.get("_meta") or {}).get("antigravity") or {}).get("tier") or {}
         if not str(tier.get("id")).startswith(PLANS):
             raise HarnessError(f"{NAME} isn't signed in with a personal Google AI plan, so this could cost extra.")
@@ -115,7 +113,7 @@ class Agy:
         return nullcontext()
 
     def open(self, spec: RunSpec):
-        raise HarnessError("Antigravity runs only in its box. Set it up with: ezhx box agy")
+        raise HarnessError("Set Antigravity's box up first with: ezhx box agy")
 
     def check(self):
         """Its version, plan and models. No model is asked anything."""
@@ -141,13 +139,13 @@ class Agy:
 
 
 class AgySession:
-    def __init__(self, process, spec):
-        self._process, self._spec, self._talk = process, spec, Talk(process)
+    def __init__(self, process, spec, server=None):
+        self._process, self._spec, self._talk, self._server = process, spec, Talk(process), server
         self._requests, self._tools, self._done, self._text, self._notes = {}, {}, set(), [], []
 
     def events(self):
         self._talk.hello()
-        found, _ = self._talk.session(self._spec.seen_as, self._spec.conversation, "tools" in self._spec.abilities)  # the plan is checked before the prompt is sent
+        found, _ = self._talk.session(self._spec.seen_as or str(self._spec.workspace), self._spec.conversation, self._server)  # the plan is checked before the prompt is sent
         session = found.get("sessionId") or self._spec.conversation
         yield Event("conversation", {"id": session})
         self._talk.ask("session/set_mode", {"sessionId": session, "modeId": ASKING})
@@ -254,7 +252,7 @@ class AgySession:
         options = {option.get("kind"): option.get("optionId") for option in given.get("options") or []}
         named = [d["path"] for d in self._diffs(tool)] + [place.get("path") for place in tool.get("locations") or [] if place.get("path")]
         # Reading what the harness itself put in the box: skills and its own past conversations.
-        reads = tool.get("kind") in ("read", "search") and not self._diffs(tool) and named and all(handed(self._spec.seen_as, name.removeprefix("file://")) for name in named)
+        reads = tool.get("kind") in ("read", "search") and not self._diffs(tool) and named and all(handed(self._spec, name) for name in named)
         if (self._connected(tool) or reads) and "allow_once" in options:
             self._reply(request_id, options, True)
             return
@@ -278,14 +276,11 @@ class AgySession:
 
     # Paths -----------------------------------------------------------------------------
     def _within(self, name):
-        """A file's path from the top of the workspace, or None if it's outside or belongs to Git."""
-        top = PurePosixPath(self._spec.seen_as)
-        target = PurePosixPath(posixpath.normpath(top / str(name).removeprefix("file://")))
-        inside = target.relative_to(top) if target.is_relative_to(top) else None
-        return None if inside is None or ".git" in (part.casefold() for part in inside.parts) else inside
+        return inside(self._spec, name)
 
     def _short(self, name):
-        return str(self._within(name) or name)
+        found = self._within(name)
+        return found.as_posix() if found else str(name)
 
     def _paths(self, tool):
         found = [d["path"] for d in self._diffs(tool)] or [place["path"] for place in tool.get("locations") or [] if place.get("path")]

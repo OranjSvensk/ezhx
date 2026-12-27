@@ -1,22 +1,21 @@
 """Codex, run as its own unmodified program with the ChatGPT plan it is signed in to.
 
-It works only in a box. Its own sandbox needs powers a box takes away, so that is
-switched off and the box is the boundary. It still asks before edits and commands.
+In a box, its own sandbox needs powers the box takes away, so that is switched off and the box is
+the boundary. On this computer (here.py) it stays on. It asks before edits and commands in both.
 """
 
 import json
-import posixpath
 import re
 import tempfile
 from contextlib import nullcontext
 from datetime import datetime, timezone
-from pathlib import PurePosixPath
 
 from .. import __version__
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, find
 from ..runtime.ezbx import TOOLS
 from .claude import ANSWER_SECONDS, KEPT, check_model, messages
+from .paths import inside
 
 NAME, TESTED = "Codex", (0, 172, 0)
 COMMAND, EDIT = "item/commandExecution/requestApproval", "item/fileChange/requestApproval"
@@ -105,7 +104,7 @@ class Codex:
         return nullcontext()
 
     def open(self, spec: RunSpec):
-        raise HarnessError("Codex runs only in its box. Set it up with: ezhx box codex")
+        raise HarnessError("Set Codex's box up first with: ezhx box codex")
 
     def check(self):
         """Its version, plan and models. No model is asked anything."""
@@ -140,12 +139,13 @@ class CodexSession:
     def events(self):
         self._talk.hello()
         self._talk.plan()  # checked before the prompt is sent
-        settings = {"cwd": self._spec.seen_as, "sandbox": "danger-full-access", **ASKING, **({"model": self._spec.model} if self._spec.model else {})}
+        settings = {**self._settings(), **ASKING, **({"model": self._spec.model} if self._spec.model else {})}
         started = (self._talk.ask("thread/resume", {"threadId": self._spec.conversation, **settings}) if self._spec.conversation
                    else self._talk.ask("thread/start", settings))
         if any(started.get(name) != wanted for name, wanted in ASKING.items()):
             raise HarnessError(f"{NAME} didn't agree to ask before acting, so it was stopped.")
         self._thread = started["thread"]["id"]
+        self._ready()
         yield Event("conversation", {"id": self._thread})
         pictures = [{"type": "image", "url": f"data:{image.kind};base64,{image.data}"} for image in self._spec.images]
         turn = self._talk.ask("turn/start", {"threadId": self._thread, "input": [*pictures, {"type": "text", "text": self._spec.prompt + self._spec.hint, "text_elements": []}]})
@@ -174,6 +174,12 @@ class CodexSession:
                     yield Event("failed", {"detail": str((ended.get("error") or {}).get("message") or ended.get("status"))[:300]})
                 return
         yield Event("failed", {"detail": f"{NAME} closed early. {self._process.last_error()}".strip()})
+
+    def _settings(self):
+        return {"cwd": self._spec.seen_as, "sandbox": "danger-full-access"}  # the box is the boundary
+
+    def _ready(self):
+        """A last look before the prompt is sent."""
 
     # What it does ----------------------------------------------------------------
     def _check(self, kind):
@@ -241,14 +247,11 @@ class CodexSession:
 
     # Paths ---------------------------------------------------------------------------
     def _within(self, name):
-        """A file's path from the top of the workspace, or None if it's outside or belongs to Git."""
-        top = PurePosixPath(self._spec.seen_as)
-        target = PurePosixPath(posixpath.normpath(top / str(name)))
-        inside = target.relative_to(top) if target.is_relative_to(top) else None
-        return None if inside is None or ".git" in (part.casefold() for part in inside.parts) else inside
+        return inside(self._spec, name)
 
     def _short(self, name):
-        return str(self._within(name) or name)
+        found = self._within(name)
+        return found.as_posix() if found else str(name)
 
     def _paths(self, item):
         return ", ".join(self._short(change["path"]) for change in item.get("changes") or [])

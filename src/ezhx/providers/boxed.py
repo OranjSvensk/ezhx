@@ -10,8 +10,9 @@ from ..core.model import HarnessError, RunSpec
 from ..process import Process
 from ..runtime.ezbx import TOOLS, Box, git_env
 from .agy import Agy, AgySession, rules
-from .claude import HANDED, QUIET, Claude, ClaudeSession, check_model, plan_of, talk, tools_for
+from .claude import QUIET, Claude, ClaudeSession, check_model, plan_of, talk, tools_for
 from .codex import Codex, CodexSession, switches
+from .paths import HANDED
 
 SKILLS_CARD = ".agents/.claude-plugin/plugin.json"  # makes Claude Code take the folder as a set of skills called "yours"
 LOCAL_SETTINGS = ["--settings", "/home/agent/.claude/settings.json"]  # written by ezbx: where the local model is
@@ -88,7 +89,7 @@ class BoxedAgy(Agy):
         self.box.prepare_git(where)
         self.box.lay_out({**spec.skills, **rules(spec.abilities)})
         process = Process(self.box.command("agy", "acp", cwd=where, env=git_env(where)), self.box.folder, self.box.env)
-        return BoxedAgySession(process, replace(spec, seen_as=where), self.box)
+        return BoxedAgySession(process, replace(spec, seen_as=where), self.box, {"type": "http", "name": "tools", "url": TOOLS, "headers": []} if "tools" in spec.abilities else None)
 
 
 class StopsBox:
@@ -116,8 +117,8 @@ class BoxedCodexSession(StopsBox, CodexSession):
 
 
 class BoxedAgySession(StopsBox, AgySession):
-    def __init__(self, process, spec, box):
-        super().__init__(process, spec)
+    def __init__(self, process, spec, box, server):
+        super().__init__(process, spec, server)
         self._box = box
 
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 from ezhx import history
 from ezhx.core.model import Event, HarnessError, RunSpec
 from ezhx.core.store import Store
-from ezhx.providers.claude import handed
+from ezhx.providers.paths import handed
 from ezhx.workspace import Workspaces
 
 from .test_tools import InABox
@@ -119,7 +119,7 @@ class HistoryTests(InABox):
         for name, fine in (("/home/agent/.agents/skills/a/SKILL.md", True), ("../../home/agent/.agents/history/index.md", True), ("/home/agent/.agents", True),
                            ("/home/agent/.agents/../.claude/.credentials.json", False), ("/home/agent/.agentsx/a", False), ("app.py", False)):
             with self.subTest(name):
-                self.assertEqual(handed("/workspace/x", name), fine)
+                self.assertEqual(handed(RunSpec("agy", "x", Path("x"), seen_as="/workspace/x"), name), fine)
         app = self.app("agy")
         for mode, wanted in (("reads-skill", "once"), ("reads-secret", "no"), ("edits-skill", "no")):
             with self.subTest(mode):

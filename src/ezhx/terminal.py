@@ -46,25 +46,31 @@ def show(event):
         print(f"\nRun {data['status']}.{' ' + plain(data['detail']) if data['detail'] else ''}")
 
 
+def covered(event, careful):
+    """Whether a yes to everything in a run covers this. Outside a box that is only edits, which stay in the copy."""
+    return not careful or event.data["tool"] in ("Edit", "Write")
+
+
 class TerminalApprover:
-    def __init__(self):
-        self._all, self._each = False, set()
+    def __init__(self, careful=False):
+        self._all, self._each, self._careful = False, set(), careful
 
     def ask(self, event):
         tool, given = event.data["tool"], event.data["input"]
         print(f"\n{plain(tool)} {plain(event.data.get('path', ''))}\n{plain(proposed(tool, given))}")
         each = event.data.get("each")
-        if each in self._each if each else self._all:
+        if each in self._each if each else self._all and covered(event, self._careful):
             print("Allowed, as you chose for this run.")
             return Decision(True)
         try:
-            reply = input("Allow this? [y]es, [n]o, [a]ll like this in this run, or type what to do instead: ").strip()
+            choices = "[y]es, [n]o, [a]ll like this in this run" if each or covered(event, self._careful) else "[y]es, [n]o"
+            reply = input(f"Allow this? {choices}, or type what to do instead: ").strip()
         except EOFError:
             return Decision(False, "Nobody was there to answer.")
         if reply.casefold() in ("a", "all"):
             if each:
                 self._each.add(each)
-            else:
+            elif covered(event, self._careful):
                 self._all = True
         if reply.casefold() in ("y", "yes", "a", "all"):
             return Decision(True)

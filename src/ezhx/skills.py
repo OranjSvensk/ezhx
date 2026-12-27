@@ -84,6 +84,12 @@ def remove(store, name):
     return listed(store)
 
 
+def hint(files, folder):
+    """What to tell an agent that can't find them by itself."""
+    found = [f"- {name.split('/')[-2]}: {about(data.decode('utf-8', 'replace'))}" for name, (data, _) in files.items() if name.startswith(f"{TOP}/") and name.count("/") == 3 and name.endswith("/SKILL.md")]
+    return f"\n\n[From the harness: more skills are in {folder}/skills. When a task fits one, read its SKILL.md there first.\n" + "\n".join(found) + "]" if found else ""
+
+
 def _in_project(repo, commit, top):
     if not git("-C", repo, "ls-tree", "-d", "--name-only", commit, "--", top).strip():
         return {}

@@ -3,7 +3,7 @@
 My harness for AI coding agents, and the companion to [ezbx](https://github.com/OranjSvensk/ezbx). One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is v0.1, and I've only tried it on small edits. It's a desktop app for Windows, and the same things work from the terminal. Claude Code runs with or without a box. Codex, Antigravity and local models run in a box.
+> This is v0.1, and I've only tried it on small edits. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
 
 ## The idea
 
@@ -72,7 +72,7 @@ You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.
 | Set up a box for a model on this computer | `ezhx box local --url http://127.0.0.1:8080` |
 | Use Codex or Antigravity | `ezhx run codex "..." --write`, `ezhx run agy "..." --write` |
 | Use the local model | `ezhx run local "..." --write` |
-| Run Claude outside its box | `ezhx run claude "..." --no-box` |
+| Run one straight on my PC, without a box | `ezhx run claude "..." --no-box` |
 
 Once Claude's box is set up, `ezhx run claude` always uses it. If the box can't start, the run doesn't happen. The local box has no internet access, and the others reach only the sites they need.
 
@@ -113,6 +113,25 @@ Set `EZHX_ENGINE` to the full path of another `ezhx` command to use that engine 
 
 The page inside the window can't open files, run programs or reach the internet. It only sends messages to the engine, which checks them.
 
+### In a box, or on this PC
+
+Each run starts in the agent's box unless I pick **On this PC**. That works for Claude Code, Codex and Antigravity, with the programs and sign-ins I already have, and it can use what's installed here, such as Python.
+
+| | In its box | On this PC |
+|---|---|---|
+| Works on | A copy of the project | A copy of the project |
+| Changes | I review them before keeping any | I review them before keeping any |
+| A command can reach | The copy, and that maker's sites | **Anything I can, including my other files and the internet** |
+| "Allow all" covers | Everything in the run except connected tools | Edits only. Each command is asked about |
+
+**There is no wall around a run on the PC.** Asking first is the main protection, so I only allow commands I understand. Claude Code and Codex don't ask before commands they consider harmless, and those can read files outside the project.
+
+- Git commands use a throwaway history, as in a box, so an ordinary `git push` or `git reset` doesn't reach the real one.
+- API keys and tokens in my settings aren't passed on.
+- Codex keeps its own sandbox on, without internet. Plugins, hooks and tools from my own Codex, such as ones that control a browser, are switched off for the run, and it stops before the prompt is sent if one is left.
+- Antigravity can't be stopped from searching or starting helpers before it does, without changing my own settings. It is told not to, and the run stops if it does. It may also use tools set up in my own Antigravity, which it asks about.
+- Whatever a command leaves running in the background may go on after the run ends. The changes I keep are always exactly the ones I reviewed.
+
 ### Web search, helper agents and skills
 
 | | Web search | Helper agents | Skills |
@@ -122,7 +141,7 @@ The page inside the window can't open files, run programs or reach the internet.
 | Antigravity | Set to ask before each search | Can start them by itself | Mine, the project's and its built-in ones. The last two can't be switched off |
 | Local model | Not available, since its box has no internet | Asks before each one starts | Same as Claude Code |
 
-A skill is a folder with a `SKILL.md` in it. Adding one in the app copies it to `skills` in the harness's folder. A project's skills are read from `.claude/skills` and `.agents/skills` in the commit a run starts from. Skills need a box.
+A skill is a folder with a `SKILL.md` in it. Adding one in the app copies it to `skills` in the harness's folder. A project's skills are read from `.claude/skills` and `.agents/skills` in the commit a run starts from. Skills need a box, or **On this PC**.
 
 Helpers can only use what the agent itself may use, and their edits and commands are asked about in the same way. They use up a plan faster.
 
@@ -132,7 +151,7 @@ What an agent searches for is sent to its maker, so a search can carry something
 
 Each conversation is also saved as a readable file, in `history`, then the project's name, then the agent's, in the harness's folder. They're outside the project, so they can't be committed by accident. They're made from the logs, so a file I edit or delete changes nothing else, and it may be written again.
 
-With **Past chats** on, which it is to start with, an agent gets copies of its own earlier conversations about that project and can look back at them. It needs a box.
+With **Past chats** on, which it is to start with, an agent gets copies of its own earlier conversations about that project and can look back at them. It needs a box, or **On this PC**.
 
 - **An agent never gets another agent's conversations,** or ones about another project.
 - **They're copies.** Nothing it does to them reaches the real ones.
@@ -149,7 +168,7 @@ An agent in a box can use outside tools that speak the [Model Context Protocol](
 - **A project can't bring its own.** Settings such as `.mcp.json` in a project are ignored, because whoever wrote them would be choosing what runs on my PC.
 - **What a tool sends back goes to the agent as it is.** A web page or an issue could hold words meant to mislead it, so read what it asks for next.
 
-Tools that need a browser sign-in (OAuth) don't work yet. Neither do connected tools without a box, or saving a key anywhere but Windows.
+Tools that need a browser sign-in (OAuth) don't work yet. Neither does saving a key anywhere but Windows.
 
 ### GitHub
 
@@ -163,7 +182,7 @@ A change I've kept can go to GitHub as a new branch and a draft pull request. It
 
 ## Limits for now
 
-- Outside a box, Claude gets file tools, and web search and helpers if I switch them on. It has no terminal. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
+- If Claude has no box yet and I haven't picked **On this PC**, it gets file tools, and web search and helpers if I switch them on, but no terminal. Claude Code itself keeps it inside the run's folder, which isn't a hard boundary.
 - In a box, an agent can also run commands. Claude Code and Codex ask before most of them, but not before ones they consider harmless, such as `grep`. They all show on screen. The agent can read the sign-in kept in that box, so the box can only reach that maker's sites.
 - A box does one thing at a time. Changes waiting in it have to be accepted or rejected before a new run starts there.
 - Antigravity has no off switch of its own for web search and helpers. The harness gives it a rule that refuses them, and stops the run if one gets through anyway.

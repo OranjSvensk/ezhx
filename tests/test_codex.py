@@ -66,8 +66,8 @@ class CodexTests(BoxedTest):
                 if mode in ("api-key", "careless"):
                     self.assertNotIn("turn/start", [each.get("method") for each in self.noted("codex")["got"]])
 
-    def test_it_never_runs_outside_a_box(self):
-        self.assertIn("Only Claude can run without a box", self.go("--no-box", kind="codex")[1])
+    def test_it_never_runs_outside_a_box_by_itself(self):
+        self.assertIn("runs only in its box", self.go("--no-box", kind="local")[1])
         with self.assertRaises(HarnessError):
             Codex(["x"]).open(RunSpec("codex", "x", self.repo, "write"))
 

@@ -8,6 +8,8 @@ from .core import runner
 from .core.model import ABILITIES, HarnessError, RunSpec
 from .providers import PROVIDERS
 from .providers.boxed import boxed as in_box
+from .providers.here import HereAgy, given
+from .providers.here import here as on_this_computer
 from .runtime.ezbx import Box, set_up_boxes
 from .workspace import Workspaces, git
 
@@ -24,14 +26,20 @@ class Engine:
         self.store, self.work = store, Workspaces(store)
 
     def provider(self, agent, no_box=False):
-        """Claude runs in its box once that is set up, and the others always do. Nothing falls back to running outside by itself."""
+        """In its box, unless you chose this computer with "no_box". Claude without a box set up gets file tools only."""
         if agent not in AGENTS:
             raise HarnessError("Unknown agent.")
-        if no_box and agent != "claude":
-            raise HarnessError("Only Claude can run without a box.")
-        if agent != "claude" or (Box(self.store, agent).is_set_up and not no_box):
+        if no_box and agent == "local":
+            raise HarnessError("The local model runs only in its box.")
+        if no_box:
+            return on_this_computer(agent)
+        if agent != "claude" or Box(self.store, agent).is_set_up:
             return in_box(Box(self.store, agent))
         return PROVIDERS[agent]()
+
+    def outside(self, no_box, into):
+        """Whether a run is straight on this computer. A follow-up stays where its copy was started."""
+        return bool(no_box or (into and self.work.get(into).get("here")))
 
     def run(self, agent, prompt, project, approver, *, write=False, model=None, base="HEAD", into=None, no_box=False,
             images=(), abilities=(), show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
@@ -45,29 +53,33 @@ class Engine:
             raise HarnessError("Unknown ability.")
         if agent == "local" and "search" in abilities:
             raise HarnessError("The local model's box has no internet, so it can't search the web.")
-        provider = self.provider(agent, no_box)
+        here = self.outside(no_box, into)
+        provider = self.provider(agent, here)
         boxed = provider.box.kind if hasattr(provider, "box") else None
         record = self.work.open_record(into) if into else None
-        if record and record.get("box") != boxed:
+        if record and (record.get("box") != boxed or bool(record.get("here")) != here):
             raise HarnessError("That copy belongs to a different place to run. Use the same agent as before.")
-        notice(f"Running in the {boxed} box, where it can also run commands." if boxed else "Running without a box, so it gets file tools only.")
+        notice(f"Running in the {boxed} box, where it can also run commands." if boxed
+               else "Running on this computer, outside any box. A command you allow can reach anything you can, and it may read files without asking." if here
+               else "Running without a box, so it gets file tools only.")
+        full = boxed or here
         wanted = {}
         if "tools" in abilities:
             wanted = tools.chosen(self.store, record["repo"] if record else git("-C", project, "rev-parse", "--show-toplevel"))
-            if wanted and not boxed:
+            if wanted and not full:
                 notice("Connected tools need a box, so none are used in this run.")
-            if not wanted or not boxed:
+            if not wanted or not full:
                 abilities, wanted = abilities - {"tools"}, {}
-        with (tools.Gate(wanted, notice) if wanted else nullcontext()) as gate, provider.ready(**({"gate": gate} if boxed else {})):
+        with (tools.Gate(wanted, notice) if wanted else nullcontext()) as gate, provider.ready(**({"gate": gate} if full else {})):
             self._check_plan(provider, boxed, model, notice)
             if stop and stop.is_set():
                 raise HarnessError("Stopped before it began.")
             if not record:
-                record = self.work.create(project, base, boxed)
+                record = self.work.create(project, base, boxed, here)
                 if record["left_out"]:
                     notice(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
             packed = {}
-            if "skills" in abilities and boxed:
+            if "skills" in abilities and full:
                 packed = skills.gather(self.store, record["repo"], record["base"], finds_own=agent in ("codex", "agy"))
             elif "skills" in abilities:
                 notice("Skills need a box, so none are used in this run.")
@@ -75,14 +87,20 @@ class Engine:
             elif agent == "agy":
                 notice("Yours are off, but Antigravity can still use its built-in skills and any in this project.")
             past = {}
-            if "memory" in abilities and boxed:
+            if "memory" in abilities and full:
                 past = history.gather(self.store, self.work, record["repo"], agent, but=record["id"])
             elif "memory" in abilities:
                 notice("Past conversations need a box, so none are used in this run.")
                 abilities -= {"memory"}
+            folder = str(given(Path(record["tree"]))) if here else None
+            hint = history.hint(past, folder) if here else history.hint(past)
+            if here and agent != "claude":
+                hint += skills.hint(packed, folder)
+            if here and agent == "agy":
+                hint += HereAgy.told(abilities)
             earlier = record.get("conversations", {}).get(agent)
             spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, conversation=earlier, images=images,
-                           abilities=abilities, skills={**packed, **past}, hint=history.hint(past))
+                           abilities=abilities, skills={**packed, **past}, hint=hint, given=folder)
             answered = []
 
             def follow(event):

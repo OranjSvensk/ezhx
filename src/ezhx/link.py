@@ -17,6 +17,7 @@ from .engine import AGENTS, Engine
 from .process import stop_tree
 from .providers import PROVIDERS
 from .runtime.ezbx import BOXES, Box, servers
+from .terminal import covered
 from .workspace import git
 
 CLOSING_SECONDS = 30
@@ -27,25 +28,27 @@ REPLY_SECONDS = 5
 class Asker:
     """Waits for the app's answer to each question."""
 
+    careful = False  # outside a box, a yes to everything covers only edits, which stay in the copy
+
     def __init__(self):
         self._answers, self._open, self._all, self._each, self._lock = queue.Queue(), None, False, set(), threading.Lock()
 
     def ask(self, event):
         with self._lock:
             each = event.data.get("each")  # a connected tool, which a yes to everything else doesn't cover
-            if each in self._each if each else self._all:
+            if each in self._each if each else self._all and covered(event, self.careful):
                 return Decision(True)
-            self._open = event.data["id"], each
+            self._open = event.data["id"], each, covered(event, self.careful)
         return self._answers.get()
 
     def answer(self, request_id, decision, rest):
         with self._lock:
             if self._open is None or self._open[0] != request_id:
                 raise HarnessError("That question isn't open any more.")
-            each, self._open = self._open[1], None
+            (_, each, covers), self._open = self._open, None
             if rest and decision.allow and each:
                 self._each.add(each)
-            elif rest and decision.allow:
+            elif rest and decision.allow and covers:
                 self._all = True
         self._answers.put(decision)
 
@@ -143,7 +146,7 @@ class Link:
         for each in self.store.runs():
             record = records.get(each["workspace"]) or {}
             runs.append({name: each[name] for name in ("id", "provider", "mode", "prompt", "status", "detail", "started", "ended")}
-                        | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"),
+                        | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"), "here": bool(record.get("here")),
                            "branch": record.get("branch"), "pull": record.get("pull")})
         return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES}}
 
@@ -247,7 +250,7 @@ class Link:
             return tools.choose(self.store, project, name, on)
 
     # Running ---------------------------------------------------------------------------
-    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=()):
+    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=(), no_box=False):
         """Begin a run and return a ticket for it at once, because starting a box takes a few seconds."""
         if not into and project not in self._projects():
             raise HarnessError("Add that project first.")
@@ -255,15 +258,17 @@ class Link:
         if not isinstance(abilities, (list, tuple)) or not all(isinstance(each, str) for each in abilities):
             raise HarnessError("Unknown ability.")
         live = Live()
+        no_box = no_box is True
+        live.asker.careful = self.engine.outside(no_box, into)
         with self._lock:
             self._count += 1
             ticket = f"t{self._count}"
             self._live[ticket] = live
-        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities), daemon=True)
+        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities, no_box), daemon=True)
         live.thread.start()
         return {"ticket": ticket}
 
-    def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities):
+    def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities, no_box):
         def began(run_id, record):
             live.run_id, live.box, live.workspace = run_id, record.get("box"), record["id"]
             self._send(event="began", ticket=ticket, run=run_id, workspace=record["id"])
@@ -271,7 +276,7 @@ class Link:
         try:
             with self._looking:  # a review that is still stopping the box goes first
                 self._close_consoles(agent)  # an agent gets its box to itself when it starts
-            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, images=images, abilities=abilities, stop=live.stop, began=began,
+            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, into=into, no_box=no_box, images=images, abilities=abilities, stop=live.stop, began=began,
                                              show=lambda event: self._send(event="run", ticket=ticket, kind=event.kind, data=event.data),
                                              notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
             ended = {"run": run_id, "workspace": record["id"] if record else None, "status": self.store.run(run_id)["status"]}

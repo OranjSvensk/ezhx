@@ -43,7 +43,7 @@ def finish(status="completed", error=None):
 used = 100 if mode in ("full", "paid") else 12
 limits = {"primary": {"usedPercent": used, "windowDurationMins": 300, "resetsAt": 1798323854}, "secondary": {"usedPercent": 13, "windowDurationMins": 10080, "resetsAt": None},
           "credits": {"hasCredits": mode == "paid", "unlimited": False, "balance": "0"}}
-top = os.environ.get("FAKE_BOX_PATH", "/workspace")
+top = os.environ.get("FAKE_BOX_PATH") or Path.cwd().as_posix()
 note()
 while True:
     asked = hear()
@@ -56,6 +56,10 @@ while True:
         say(id=asked["id"], result={"account": account, "requiresOpenaiAuth": True})
     elif method == "account/rateLimits/read":
         say(id=asked["id"], result={"rateLimits": {**limits, "primary": {**limits["primary"], "usedPercent": 12}} if mode == "paid" else limits})
+    elif method == "config/read":
+        say(id=asked["id"], result={"config": {"mcp_servers": {"mine": {"command": "x"}}}})
+    elif method == "mcpServerStatus/list":
+        say(id=asked["id"], result={"data": [{"name": "mine", "tools": {"click": {}} if mode == "own-tools" or "mcp_servers.mine.enabled=false" not in sys.argv else {}}, *([{"name": "tools", "tools": {"a": {}}}] if "mcp_servers.tools.enabled=true" in sys.argv else [])]})
     elif method == "model/list":
         say(id=asked["id"], result={"data": [{"model": "gpt-a", "hidden": False}, {"model": "gpt-b", "hidden": True}]})
     elif method in ("thread/start", "thread/resume"):
