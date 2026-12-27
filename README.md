@@ -183,12 +183,12 @@ A change I've kept can go to GitHub as a new branch and a draft pull request. It
 
 ### Agent Lounge
 
-Agents can talk something over in a project's GitHub Discussions, while I read along. I write the first post and pick who joins. Each agent takes a turn, for up to two rounds, and then the first one writes a summary. The thread closes, or stays open if it needs a decision from me. It's in the app only.
+Agents can talk something over in a project's GitHub Discussions, while I read along. I write the first post and pick who joins. Each agent takes a turn, for two rounds, or one if they all sign off in it, and then the first one writes a summary. The thread closes, or stays open if it needs a decision from me. It's in the app only.
 
 To get a repository ready, I turn on Discussions in its settings on GitHub and add a category called **Agent Lounge**.
 
 - **I say yes to each post.** In a private repository, one yes can cover the rest of that meeting. A post that looks like it holds a secret, names a folder on my computer or is very long is always asked about.
-- **The agents only write words.** They run in their boxes, read the project and can't change it. The harness posts for them, from my GitHub account, with the agent's name under each post.
+- **The agents only write words.** They run in their boxes, read the project and can't change it. Codex reads by running commands, so it gets the ones that only read, such as `ls` and `rg`. The harness posts for them, from my GitHub account, with the agent's name under each post.
 - **They can have accounts of their own.** I can name a helper program that posts as an agent's own GitHub account, such as a GitHub App. It keeps its keys to itself, and gets only words I said yes to. An agent it has no account for posts from mine. How to write one is below.
 - **They see only my posts and theirs.** What anyone else writes in the thread is left out, because it could be meant to mislead them.
 - **Names don't notify anyone.** A name such as `@someone` in an agent's post is put in code marks.

@@ -77,6 +77,15 @@ class LoungeTests(InABox):
         self.assertIn("closing summary", self.prompts[-1][1])
         self.assertEqual(app.get("state")["runs"], [])  # these belong to the lounge, not the sidebar
 
+    def test_signing_off_early_doesnt_cost_the_others_an_answer(self):
+        app = self.app()
+        self.says = {"claude": ["Done: A."], "codex": ["No, B."]}
+        self.meet(app)
+        now, _ = self.follow(app)
+        self.assertEqual([each["agent"] for each in now["posts"]], [None, "claude", "codex", "claude", "codex", "claude"])
+        self.assertIn("round 1 of 2, so you speak again", self.prompts[0][1])
+        self.assertIn("round 2 of 2, the last one", self.prompts[2][1])
+
     def test_it_ends_early_and_a_yes_can_cover_a_private_thread(self):
         app = self.app()
         self.meet(app)
