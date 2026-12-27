@@ -3,7 +3,7 @@
 {
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
 const $ = id => document.getElementById(id), main = $('main');
-const ICONS = { plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>', leaf: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>' };
+const ICONS = { plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>', folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>', leaf: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>' };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 // Characters that could hide or reorder text are made visible, so what you approve is what it says.
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
@@ -11,7 +11,7 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, project: null, model: '', closing: false,
-  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null, skills: null, pulls: {}, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, tools: true } };
+  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null, skills: null, pulls: {}, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
 try { for (const [key, on] of Object.entries(JSON.parse(localStorage.getItem('use')) ?? {})) if (key in S.use) S.use[key] = on === true; } catch { /* the usual choices */ }
 
 // Talking to the engine -------------------------------------------------------
@@ -165,12 +165,17 @@ const field = id => esc(S.fields[id] ?? '');
 
 function side() {
   const all = groups();
-  const row = group => {
+  const row = (group, inside) => {
     const [text, needs] = LABELS[group.status], live = needs || group.status === 'work';
-    return `<button class="run ${group.status === 'work' ? 'live' : ''}" data-run="${esc(group.key)}" aria-current="${S.view === 'run' && S.at === group.key}">${mark(group.agent, group.live || group.status === 'review' || glad[group.key] ? poseOf(group) : 'sleep')}<span><b>${esc(group.title)}</b><small class="${needs ? 'need' : ''}">${live ? '<i class="dot"></i>' : ''}${text}${live ? '' : ` · ${when(group.started)}`}</small></span></button>`;
+    return `<button class="run ${inside ? 'inside' : ''} ${group.status === 'work' ? 'live' : ''}" data-run="${esc(group.key)}" aria-current="${S.view === 'run' && S.at === group.key}">${inside ? '' : mark(group.agent, poseOf(group))}<span><b>${esc(group.title)}</b><small class="${needs ? 'need' : ''}">${live ? '<i class="dot"></i>' : ''}${text}${live ? '' : ` · ${when(group.started)}`}</small></span></button>`;
   };
+  // Each project has a folder for each agent that worked on it.
+  const folders = project => Object.keys(AGENTS).map(agent => {
+    const list = rest.filter(group => group.project === project && group.agent === agent), key = `${agent} ${project}`, busy = list.find(group => group.live || glad[group.key] > Date.now());
+    return list.length ? `<details class="agent" data-folder="${esc(key)}" ${S.shut.has(key) ? '' : 'open'}><summary>${mark(agent, busy ? poseOf(busy) : 'sleep')}<b>${esc(called(agent))}</b><small>${list.length}</small><button class="show" data-show="${agent}" data-project="${esc(project)}" aria-label="Open the folder with these conversations" title="Open the folder with these conversations">${icon('folder')}</button></summary>${list.map(group => row(group, true)).join('')}</details>` : '';
+  }).join('');
   const first = all.filter(group => LABELS[group.status][1]), rest = all.filter(group => !LABELS[group.status][1]);
-  return `<nav class="side" aria-label="Runs"><button class="new" id="new">${icon('plus')}New run<kbd>Ctrl N</kbd></button><div class="list">${first.length ? `<h3>Waiting for you</h3>${first.map(row).join('')}` : ''}${[...new Set(rest.map(group => group.project))].map(project => `<h3>${esc(folder(project))}</h3>${rest.filter(group => group.project === project).map(row).join('')}`).join('')}${all.length ? '' : '<p class="empty">Your runs will appear here.</p>'}</div>
+  return `<nav class="side" aria-label="Runs"><button class="new" id="new">${icon('plus')}New run<kbd>Ctrl N</kbd></button><div class="list">${first.length ? `<h3>Waiting for you</h3>${first.map(group => row(group)).join('')}` : ''}${[...new Set(rest.map(group => group.project))].map(project => `<h3>${esc(folder(project))}</h3>${folders(project)}`).join('')}${all.length ? '' : '<p class="empty">Your runs will appear here.</p>'}</div>
   <div class="foot"><button id="boxes">${icon('box')}Boxes and projects</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
 }
 
@@ -279,7 +284,7 @@ async function hub(send) {
   draw();
 }
 
-const USES = { search: ['Web search', 'It can look things up online'], helpers: ['Helper agents', 'It can split up the work. This uses your plan faster'], skills: ['Skills', 'It can read your skills and the project’s'], tools: ['Connected tools', 'It can ask to use the tools you chose for this project'] };
+const USES = { search: ['Web search', 'It can look things up online'], helpers: ['Helper agents', 'It can split up the work. This uses your plan faster'], skills: ['Skills', 'It can read your skills and the project’s'], memory: ['Past chats', 'It can look back at its own earlier conversations about this project'], tools: ['Connected tools', 'It can ask to use the tools you chose for this project'] };
 const toolsOf = project => S.tools.projects[project] ?? [];
 const allowed = (agent, project) => Object.keys(USES).filter(key => S.use[key] && !(key === 'search' && agent === 'local') && !(key === 'tools' && !toolsOf(project).length));
 const uses = (agents, project) => `<div class="uses" role="group" aria-label="What it may use">${Object.entries(USES).filter(([key]) => key !== 'tools' || toolsOf(project).length).map(([key, [name, about]]) => {
@@ -631,7 +636,8 @@ document.addEventListener('click', event => {
   const at = event.target.closest('button, #shade');
   if (!at) return;
   const { run, tab, pick, step, kind, forget } = at.dataset;
-  if (run) go('run', run);
+  if (at.dataset.show) { event.preventDefault(); attempt(call('open_history', { project: at.dataset.project, agent: at.dataset.show })); }
+  else if (run) go('run', run);
   else if (tab) { S.tab = tab; if (tab !== 'chat') S.pane = tab; load(); draw(); }
   else if (at.dataset.drop) { S.attached.splice(+at.dataset.drop, 1); draw(); }
   else if (at.dataset.look != null) attempt(look(at.dataset.look));
@@ -664,7 +670,7 @@ document.addEventListener('submit', event => {
 });
 document.addEventListener('input', ({ target }) => { if (target.dataset.name) { Crew.save({ names: { ...Crew.look.names, [target.dataset.name]: target.value.trim() } }); draw(); } if (target.matches('.compose textarea')) suggest(target); if (target.id === 'filter') { S.fields.filter = target.value; draw(); return; } if (target.id === 'msg') S.fields['msg' + S.at] = target.value; else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value; });
 document.addEventListener('change', ({ target }) => { if (['crew-on', 'season', 'accent'].includes(target.id)) { Crew.save(target.id === 'crew-on' ? { crew: target.checked } : { [target.id]: target.value }); draw(); } if (target.dataset.tools) attempt(call('choose_tools', { project: target.dataset.project, name: target.dataset.tools, on: target.checked }).then(found => { S.tools = found; draw(); }, error => { findTools(); throw error; })); if (target.dataset.use) { S.use[target.dataset.use] = target.checked; try { localStorage.setItem('use', JSON.stringify(S.use)); } catch { /* it lasts until the app closes */ } } if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } if (target.id === 'model') S.model = target.value; });
-document.addEventListener('toggle', ({ target }) => { if (target.dataset?.file) target.open ? S.shut.delete(target.dataset.file) : S.shut.add(target.dataset.file); }, true);
+document.addEventListener('toggle', ({ target }) => { const key = target.dataset?.file ?? target.dataset?.folder; if (key) target.open ? S.shut.delete(key) : S.shut.add(key); }, true);
 document.addEventListener('compositionstart', () => { composing = true; });
 document.addEventListener('compositionend', () => { composing = false; });
 document.addEventListener('keydown', event => {

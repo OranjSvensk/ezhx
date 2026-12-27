@@ -14,6 +14,7 @@ from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, child_env, find
 
 NAME, TESTED = "Claude Code", (2, 1, 325)
+HANDED = "/home/agent/.agents"  # what the harness puts in a box: skills and past conversations
 READ, WRITE = ("Read", "Grep", "Glob"), ("Edit", "Write")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
 ANSWER_SECONDS = 45
@@ -66,6 +67,11 @@ def plan_of(hello):
     if not plan or account.get("apiKeySource") not in (None, "none") or account.get("apiProvider") not in (None, "firstParty"):
         raise HarnessError(f"{NAME} isn't signed in with a plan, so this could cost extra. Run: claude auth login")
     return plan
+
+
+def handed(top, name):
+    """Whether a path in a box is in the folder the harness fills before each run."""
+    return PurePosixPath(posixpath.normpath(PurePosixPath(top) / str(name))).is_relative_to(HANDED)
 
 
 def check_model(spec):
@@ -166,7 +172,7 @@ class ClaudeSession:
 
     def _content(self):
         pictures = [{"type": "image", "source": {"type": "base64", "media_type": image.kind, "data": image.data}} for image in self._spec.images]
-        return [*pictures, {"type": "text", "text": self._spec.prompt}] if pictures else self._spec.prompt
+        return [*pictures, {"type": "text", "text": self._spec.prompt + self._spec.hint}] if pictures else self._spec.prompt + self._spec.hint
 
     def _message(self, kind, message):
         content = message.get("content")
@@ -199,6 +205,9 @@ class ClaudeSession:
         if self._connected(tool):
             self._allow(request_id, given, True, "")
             return
+        if tool in READ and tool in self._tools and self._given(given):
+            self._allow(request_id, given, True, "")
+            return
         if tool not in self._tools or not self._inside(given):
             self._allow(request_id, given, False, "That is outside what this run may do.")
             yield Event("tool_finished", {"id": request.get("tool_use_id"), "worked": False, "result": f"Refused {tool} outside the run's folder or tools."})
@@ -220,6 +229,11 @@ class ClaudeSession:
     def _inside(self, given):
         found = [self._within(given[name]) for name in ("file_path", "path") if given.get(name)]
         return all(path is not None and ".git" not in (part.casefold() for part in path.parts) for path in found)
+
+    def _given(self, given):
+        """Whether it only looks at what the harness put in its box: skills and its own past conversations."""
+        name = given.get("file_path") or given.get("path")
+        return bool(self._spec.seen_as and name) and handed(self._spec.seen_as, name)
 
     def _shown(self, given):
         """The short path to show, or the full one when it's outside the workspace."""

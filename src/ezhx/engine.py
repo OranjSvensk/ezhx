@@ -3,7 +3,7 @@
 from contextlib import nullcontext
 from pathlib import Path
 
-from . import skills, tools
+from . import history, skills, tools
 from .core import runner
 from .core.model import ABILITIES, HarnessError, RunSpec
 from .providers import PROVIDERS
@@ -74,9 +74,15 @@ class Engine:
                 abilities -= {"skills"}
             elif agent == "agy":
                 notice("Yours are off, but Antigravity can still use its built-in skills and any in this project.")
+            past = {}
+            if "memory" in abilities and boxed:
+                past = history.gather(self.store, self.work, record["repo"], agent, but=record["id"])
+            elif "memory" in abilities:
+                notice("Past conversations need a box, so none are used in this run.")
+                abilities -= {"memory"}
             earlier = record.get("conversations", {}).get(agent)
             spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, conversation=earlier, images=images,
-                           abilities=abilities, skills=packed)
+                           abilities=abilities, skills={**packed, **past}, hint=history.hint(past))
             answered = []
 
             def follow(event):
@@ -87,6 +93,10 @@ class Engine:
                 show(event)
 
             run_id = runner.run(self.store, spec, (lambda spec: tools.Gated(provider.open(spec), gate)) if gate else provider.open, approver, follow, began=lambda run_id: began(run_id, record), stop=stop)
+            try:
+                history.sync(self.store, self.work, record["id"])
+            except OSError:
+                notice("The readable copy of this conversation couldn't be saved. The log is fine.")
             if earlier and not answered and self.store.run(run_id)["status"] == "failed":
                 self.work.remember(record["id"], agent, None)
                 notice("The earlier conversation couldn't be carried on. Send your message again to start a new one here.")

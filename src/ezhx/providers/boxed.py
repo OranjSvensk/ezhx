@@ -10,7 +10,7 @@ from ..core.model import HarnessError, RunSpec
 from ..process import Process
 from ..runtime.ezbx import TOOLS, Box, git_env
 from .agy import Agy, AgySession, rules
-from .claude import QUIET, Claude, ClaudeSession, check_model, plan_of, talk, tools_for
+from .claude import HANDED, QUIET, Claude, ClaudeSession, check_model, plan_of, talk, tools_for
 from .codex import Codex, CodexSession, switches
 
 SKILLS_CARD = ".agents/.claude-plugin/plugin.json"  # makes Claude Code take the folder as a set of skills called "yours"
@@ -38,8 +38,8 @@ class BoxedClaude(Claude):
         tools = tools_for(spec, *(["Bash"] if spec.mode == "write" else []))
         self.box.prepare_git(where)
         self.box.lay_out({SKILLS_CARD: (b'{"name": "yours"}', False), **spec.skills})
-        command = self.box.command("claude", *talk(tools, spec.conversation, keep=True, skills="/home/agent/.agents" if "skills" in spec.abilities else None),
-                                   *(["--mcp-config", json.dumps({"mcpServers": {"tools": {"type": "http", "url": TOOLS}}})] if "tools" in spec.abilities else []), *(LOCAL_SETTINGS if self.local else []),
+        command = self.box.command("claude", *talk(tools, spec.conversation, keep=True, skills=HANDED if "skills" in spec.abilities else None),
+                                   *(["--mcp-config", json.dumps({"mcpServers": {"tools": {"type": "http", "url": TOOLS}}})] if "tools" in spec.abilities else []), *(LOCAL_SETTINGS if self.local else []), *(["--add-dir", f"{HANDED}/history"] if spec.hint else []),
                                    *(["--model", spec.model] if spec.model else []), cwd=where,
                                    env=[*git_env(where), *(f"{name}={value}" for name, value in QUIET.items())])
         return BoxedSession(self._start(command), replace(spec, seen_as=where), set(tools), self.box, None if self.local else plan_of)

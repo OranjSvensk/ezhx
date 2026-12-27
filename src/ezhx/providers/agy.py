@@ -15,7 +15,7 @@ from .. import __version__
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import NO_WINDOW, Process, child_env, find
 from ..runtime.ezbx import TOOLS
-from .claude import ANSWER_SECONDS, KEPT, messages
+from .claude import ANSWER_SECONDS, KEPT, handed, messages
 
 NAME, TESTED = "Antigravity", (1, 6, 4)
 PLANS = ("g1-", "free")  # how Google's personal plans are named. Business ones can bill by use
@@ -153,7 +153,7 @@ class AgySession:
         self._talk.ask("session/set_mode", {"sessionId": session, "modeId": ASKING})
         if self._spec.model:
             self._talk.ask("session/set_model", {"sessionId": session, "modelId": self._spec.model})
-        prompt, pictures = self._spec.prompt, [{"type": "image", "mimeType": image.kind, "data": image.data} for image in self._spec.images]
+        prompt, pictures = self._spec.prompt + self._spec.hint, [{"type": "image", "mimeType": image.kind, "data": image.data} for image in self._spec.images]
         while prompt:
             turn, prompt, pictures = self._prompt(session, prompt, pictures), None, []
             for found in self._talk.news():
@@ -253,7 +253,9 @@ class AgySession:
         tool = self._merge(given.get("toolCall") or {})
         options = {option.get("kind"): option.get("optionId") for option in given.get("options") or []}
         named = [d["path"] for d in self._diffs(tool)] + [place.get("path") for place in tool.get("locations") or [] if place.get("path")]
-        if self._connected(tool) and "allow_once" in options:
+        # Reading what the harness itself put in the box: skills and its own past conversations.
+        reads = tool.get("kind") in ("read", "search") and not self._diffs(tool) and named and all(handed(self._spec.seen_as, name.removeprefix("file://")) for name in named)
+        if (self._connected(tool) or reads) and "allow_once" in options:
             self._reply(request_id, options, True)
             return
         # Only a one-time yes is ever given, and only when it's offered.

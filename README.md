@@ -52,7 +52,7 @@ The last command makes a copy of the project you're in, asks before each edit an
 | Ask a question about a project | `ezhx run claude "..."` |
 | Have changes made | `ezhx run claude "..." --write` |
 | Let it search the web, or use helper agents | add `--search` or `--helpers` |
-| Leave skills or connected tools out | add `--no-skills` or `--no-tools` |
+| Leave skills, connected tools or past conversations out | add `--no-skills`, `--no-tools` or `--no-memory` |
 | Send it back with a note | `ezhx run claude "..." --write --in ID` |
 | See past runs, or the changes again | `ezhx runs`, `ezhx diff` |
 | Keep or discard the changes | `ezhx accept -m "..."`, `ezhx reject` |
@@ -88,6 +88,7 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 - **Web search, helper agents and skills** have a switch each. Web search and helpers start switched off, and the app remembers what I choose.
 - **Attach** images or text files with the paperclip, by pasting or by dropping them in.
 - **Type `@`** in a message to pick a file from the project.
+- **Each project has a folder for each agent** in the sidebar, with its conversations inside. The folder button opens the same ones on my PC.
 - **Carry on** by writing under a run. The agent remembers what was said.
 - **The crew** shows what each agent is really doing: Milo the clementine is Claude, Finn the lime is Codex, Remy the banana is Antigravity and Casey the strawberry is the local model.
 - **Crew and look** is where I rename them at any time, pick a season and a colour, or switch the crew and the weather off. They rest while the window is minimised, and sit still if animation effects are off in Windows.
@@ -126,6 +127,17 @@ A skill is a folder with a `SKILL.md` in it. Adding one in the app copies it to 
 Helpers can only use what the agent itself may use, and their edits and commands are asked about in the same way. They use up a plan faster.
 
 What an agent searches for is sent to its maker, so a search can carry something from the project with it.
+
+### Past conversations
+
+Each conversation is also saved as a readable file, in `history`, then the project's name, then the agent's, in the harness's folder. They're outside the project, so they can't be committed by accident. They're made from the logs, so a file I edit or delete changes nothing else, and it may be written again.
+
+With **Past chats** on, which it is to start with, an agent gets copies of its own earlier conversations about that project and can look back at them. It needs a box.
+
+- **An agent never gets another agent's conversations,** or ones about another project.
+- **They're copies.** Nothing it does to them reaches the real ones.
+- **What it reads is sent to its maker,** like everything else it reads, and uses a little more of a plan.
+- **They leave out what each step sent back,** and anything that looks like a secret is taken out. An agent gets its newest 100, and the middle of a very long one is cut.
 
 ### Connected tools
 

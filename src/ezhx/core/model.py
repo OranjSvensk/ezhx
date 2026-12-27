@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 FROM_AGENT = {"conversation", "text", "tool_started", "tool_finished", "approval_needed", "file_changed", "usage", "done", "failed"}
-ABILITIES = ("search", "helpers", "skills", "tools")  # what you can switch on for a run: web search, helper agents, skills and connected tools
+ABILITIES = ("search", "helpers", "skills", "tools", "memory")  # what you can switch on for a run: web search, helper agents, skills, connected tools and its own past conversations
 FROM_HARNESS = {"prompt", "approval_answered", "ended"}
 
 
@@ -42,6 +42,7 @@ class RunSpec:
     images: tuple[Image, ...] = ()
     abilities: frozenset[str] = frozenset()
     skills: dict[str, tuple[bytes, bool]] = field(default_factory=dict)  # files for the box's home folder
+    hint: str = ""  # sent after the prompt, and not saved as part of it
 
     def __post_init__(self):
         if self.mode not in ("read", "write"):

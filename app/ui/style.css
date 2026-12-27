@@ -167,3 +167,7 @@ select,input:not([type=checkbox]){border:1px solid var(--line);border-radius:8px
 .cast{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:12px 0}.cast label{display:grid;gap:8px;justify-items:start;font-weight:600}.cast small{display:block;font-weight:400;color:var(--soft);font-size:13px}.cast input{width:100%}
 .pick{justify-content:space-between;font-weight:600}.pick select{font-weight:400}.plan .switch{padding:0;font-weight:600;font-size:15px}
 .fresh{animation:arrive .22s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(6px)}}
+.agent summary{display:flex;gap:8px;align-items:center;padding:4px 4px 4px 8px;min-height:36px;border-radius:8px;cursor:pointer;list-style:none}.agent summary::-webkit-details-marker{display:none}.agent summary:hover{background:var(--hover)}
+.agent summary b{font-weight:600;font-size:14px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.agent summary small{color:var(--soft);font-size:13px}.agent:not([open]) summary{color:var(--soft)}
+.show{min-height:28px;padding:0 6px;color:var(--soft);display:grid;place-items:center}.show svg{width:16px;height:16px}
+.run.inside{grid-template-columns:minmax(0,1fr);min-height:44px;padding:6px 8px 6px 14px;margin-left:19px;width:calc(100% - 19px);border-left:1px solid var(--line);border-radius:0 8px 8px 0}

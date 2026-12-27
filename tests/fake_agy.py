@@ -86,10 +86,13 @@ elif mode in ("connected", "other-server"):  # as version 1.6.4 sent it for real
         with urllib.request.urlopen(asked_gate, timeout=30) as reply:
             note(reply=reply.read().decode())
     update(sessionUpdate="tool_call_update", status="completed", toolCallId="t1", **what)
+elif mode in ("reads-skill", "reads-secret", "edits-skill"):  # as version 1.6.4 sent it for real
+    path = "/home/agent/.gemini/key.json" if mode == "reads-secret" else "/home/agent/.agents/skills/greet/SKILL.md"
+    update(sessionUpdate="tool_call", status="pending", toolCallId="t1", title="File SKILL.md", kind="edit" if mode == "edits-skill" else "read", locations=[{"path": path}])
 elif mode == "command":
     tool = {"toolCallId": "t1", "title": "Run npm test", "kind": "execute", "rawInput": {"CommandLine": "npm test"}}
     update(sessionUpdate="tool_call", status="pending", **tool)
-if mode in ("edit", "outside", "always-only", "command"):
+if mode in ("edit", "outside", "always-only", "command", "reads-skill", "reads-secret", "edits-skill"):
     options = [{"optionId": "always", "name": "Always", "kind": "allow_always"}, {"optionId": "once", "name": "Yes", "kind": "allow_once"}, {"optionId": "no", "name": "No", "kind": "reject_once"}]
     say(id="p1", method="session/request_permission", params={"sessionId": "S", "toolCall": {"toolCallId": "t1"}, "options": options[:1] if mode == "always-only" else options})
     outcome = hear()["result"]["outcome"]

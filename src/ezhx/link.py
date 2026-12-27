@@ -10,7 +10,7 @@ import re
 import sys
 import threading
 
-from . import __version__, files, github, skills, tools
+from . import __version__, files, github, history, skills, tools
 from .console import Console
 from .core.model import Decision, HarnessError
 from .engine import AGENTS, Engine
@@ -69,7 +69,7 @@ class Link:
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
                           "box_set_up", "box_check", "servers", "skills", "add_skill", "remove_skill",
-                          "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send")}
+                          "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send", "open_history")}
         self._builds, self._sending = {}, threading.Lock()
         self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
 
@@ -85,6 +85,10 @@ class Link:
     def serve(self):
         self.store.recover()
         self.engine.work.tidy()
+        try:
+            history.sync(self.store, self.engine.work)
+        except (OSError, HarnessError):
+            pass  # the logs are what counts, and the app still has them
         try:
             for line in self._in:
                 asked = None
@@ -211,6 +215,10 @@ class Link:
 
     def do_remove_skill(self, name):
         return skills.remove(self.store, name)
+
+    # History ----------------------------------------------------------------------------
+    def do_open_history(self, project, agent):
+        history.show(self.store, self.engine.work, project, agent)
 
     # GitHub -----------------------------------------------------------------------------
     def do_github_look(self, workspace):

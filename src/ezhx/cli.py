@@ -212,6 +212,7 @@ def parser():
     p.add_argument("--helpers", action="store_true", help="let it start helper agents, which use up a plan faster")
     p.add_argument("--no-tools", dest="tools", action="store_false", help="leave out the connected tools chosen for this project")
     p.add_argument("--no-skills", dest="skills", action="store_false", help="leave out your skills and the project's")
+    p.add_argument("--no-memory", dest="memory", action="store_false", help="don't let it read its own past conversations about this project")
     p.add_argument("--base", default="HEAD", help="the commit or branch to start from")
     add(runs, "List runs, newest first").add_argument("--limit", type=int, default=20)
     for action, text in ((diff, "Show what an agent changed"), (accept, "Keep the changes you looked at, as one commit on a new branch"),

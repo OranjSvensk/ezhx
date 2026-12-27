@@ -148,7 +148,7 @@ class CodexSession:
         self._thread = started["thread"]["id"]
         yield Event("conversation", {"id": self._thread})
         pictures = [{"type": "image", "url": f"data:{image.kind};base64,{image.data}"} for image in self._spec.images]
-        turn = self._talk.ask("turn/start", {"threadId": self._thread, "input": [*pictures, {"type": "text", "text": self._spec.prompt, "text_elements": []}]})
+        turn = self._talk.ask("turn/start", {"threadId": self._thread, "input": [*pictures, {"type": "text", "text": self._spec.prompt + self._spec.hint, "text_elements": []}]})
         self._turn, tokens = (turn.get("turn") or {}).get("id"), {}
         for found in self._talk.news():
             method, given = found.get("method"), found.get("params") or {}
