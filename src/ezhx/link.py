@@ -19,7 +19,7 @@ from .engine import AGENTS, Engine
 from .process import stop_tree
 from .providers import PROVIDERS
 from .runtime.ezbx import BOXES, Box, servers
-from .terminal import covered
+from .terminal import Remembered, covered
 from .workspace import git
 
 CLOSING_SECONDS = 30
@@ -30,17 +30,23 @@ REPLY_SECONDS = 5
 class Asker:
     """Waits for the app's answer to each question."""
 
-    careful = False  # outside a box, a yes to everything covers only edits, which stay in the copy
-
     def __init__(self):
-        self._answers, self._open, self._all, self._each, self._lock = queue.Queue(), None, False, set(), threading.Lock()
+        self._answers, self._open, self._memory, self._lock = queue.Queue(), None, Remembered(), threading.Lock()
+
+    @property
+    def careful(self):
+        # outside a box, a yes to everything covers only edits, which stay in the copy
+        return self._memory.careful
+
+    @careful.setter
+    def careful(self, value):
+        self._memory.careful = value
 
     def ask(self, event):
         with self._lock:
-            each = event.data.get("each")  # a connected tool, which a yes to everything else doesn't cover
-            if each in self._each if each else self._all and covered(event, self.careful):
+            if self._memory.allows(event):
                 return Decision(True)
-            self._open = event.data["id"], each, covered(event, self.careful)
+            self._open = event.data["id"], event.data.get("each"), covered(event, self.careful)
         return self._answers.get()
 
     def answer(self, request_id, decision, rest):
@@ -48,10 +54,7 @@ class Asker:
             if self._open is None or self._open[0] != request_id:
                 raise HarnessError("That question isn't open any more.")
             (_, each, covers), self._open = self._open, None
-            if rest and decision.allow and each:
-                self._each.add(each)
-            elif rest and decision.allow and covers:
-                self._all = True
+            self._memory.remember(each, covers, decision.allow, rest)
         self._answers.put(decision)
 
     def give_up(self):

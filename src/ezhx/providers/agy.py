@@ -14,7 +14,7 @@ from .. import __version__
 from ..choices import by_family
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import NO_WINDOW, Process, child_env, find
-from .claude import ANSWER_SECONDS, KEPT, messages
+from .common import ANSWER_SECONDS, KEPT, RpcTalk
 from .paths import handed, inside
 
 NAME, TESTED = "Antigravity", (1, 6, 4)
@@ -38,27 +38,9 @@ def rules(abilities=()):
     return {RULES: (json.dumps(found).encode(), False)}
 
 
-class Talk:
-    def __init__(self, process):
-        self._process, self._last, self.waiting = process, 0, []
-
-    def send(self, **message):
-        self._process.send(json.dumps({"jsonrpc": "2.0", **message}))
-
-    def request(self, method, params):
-        self._last += 1
-        self.send(id=self._last, method=method, params=params)
-        return self._last
-
-    def ask(self, method, params):
-        wanted = self.request(method, params)
-        for found in messages(self._process, ANSWER_SECONDS):
-            if found.get("id") == wanted and "method" not in found:
-                if found.get("error"):
-                    raise HarnessError(f"{NAME}: {str(found['error'].get('message'))[:300]}")
-                return found.get("result") or {}
-            self.waiting.append(found)
-        raise HarnessError(f"{NAME} closed before it was ready. {self._process.last_error()}".strip())
+class Talk(RpcTalk):
+    name = NAME
+    envelope = {"jsonrpc": "2.0"}
 
     def hello(self):
         return self.ask("initialize", {"protocolVersion": 1, "clientInfo": {"name": "ezhx", "title": "ezhx", "version": __version__},
@@ -72,11 +54,6 @@ class Talk:
         if not str(tier.get("id")).startswith(PLANS):
             raise HarnessError(f"{NAME} isn't signed in with a personal Google AI plan, so this could cost extra.")
         return found, str(tier.get("name"))
-
-    def news(self):
-        while self.waiting:
-            yield self.waiting.pop(0)
-        yield from messages(self._process)
 
 
 def usage_of(output):

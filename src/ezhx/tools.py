@@ -301,6 +301,28 @@ def connect(each):
         raise
 
 
+def _exceeds_size(value, limit):
+    """Estimate JSON byte length and bail out as soon as it exceeds limit."""
+    total, stack = 0, [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            total += len(item) + 2
+        elif isinstance(item, dict):
+            total += 2 + len(item) * 2
+            for key, val in item.items():
+                total += len(str(key)) + 2
+                stack.append(val)
+        elif isinstance(item, (list, tuple)):
+            total += 2 + len(item)
+            stack.extend(item)
+        else:
+            total += 8
+        if total > limit:
+            return True
+    return False
+
+
 # The gate ------------------------------------------------------------------------------------
 class Gate:
     """One address for an agent's tool calls. Nothing is passed on until you say yes."""
@@ -450,7 +472,7 @@ class Gate:
         else:
             try:
                 result = self._servers[server].ask("tools/call", {"name": tool, "arguments": arguments}, CALL_SECONDS)
-                if len(json.dumps(result)) > REPLY:
+                if _exceeds_size(result, REPLY):
                     result = said("Its answer was too large.")
             except HarnessError as error:
                 result = said(str(error))

@@ -18,9 +18,10 @@ from ..runtime.ezbx import KEY_NAME
 from ..workspace import git
 from .agy import NAME as AGY
 from .agy import Agy, AgySession
-from .claude import QUIET, Claude, ClaudeSession, check_model, effort_of, plan_of, talk, tools_for
+from .claude import QUIET, Claude, ClaudeSession, effort_of, plan_of, talk, tools_for
 from .codex import NAME as CODEX
 from .codex import Codex, CodexSession, Talk, switches
+from .common import check_model
 
 SKILLS_CARD = ".claude-plugin/plugin.json"
 # What your own Codex app may add. These could act without the harness asking you, so they stay off here.

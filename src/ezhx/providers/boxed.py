@@ -10,8 +10,9 @@ from ..core.model import HarnessError, RunSpec
 from ..process import Process
 from ..runtime.ezbx import TOOLS, Box, git_env
 from .agy import Agy, AgySession, rules
-from .claude import QUIET, Claude, ClaudeSession, check_model, effort_of, plan_of, talk, tools_for
+from .claude import QUIET, Claude, ClaudeSession, effort_of, plan_of, talk, tools_for
 from .codex import Codex, CodexSession, switches
+from .common import check_model
 from .paths import HANDED
 
 SKILLS_CARD = ".agents/.claude-plugin/plugin.json"  # makes Claude Code take the folder as a set of skills called "yours"

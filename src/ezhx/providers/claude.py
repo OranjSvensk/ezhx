@@ -12,19 +12,17 @@ from contextlib import nullcontext
 from ..choices import choice
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, child_env, find
+from .common import ANSWER_SECONDS, KEPT, check_model, messages
 from .paths import handed, inside, within
 
 NAME, TESTED = "Claude Code", (2, 1, 325)
 READ, WRITE = ("Read", "Grep", "Glob"), ("Edit", "Write")
-MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
-ANSWER_SECONDS = 45
 # The tools behind each ability. The helper tool goes by two names. None of them can change a file by itself.
 ABILITY_TOOLS = {"search": ("WebSearch",), "helpers": ("Agent", "Task"), "skills": ("Skill",)}
 # A helper left working in the background would be cut off when the run ends.
 QUIET = {"MCP_TOOL_TIMEOUT": "86400000", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}
 CONNECTED = "mcp__tools__"  # how it names connected tools. The gate asks about those, so they aren't asked about here too
 SENT = re.compile(r"launched in background\. Task ID: ([\w-]+)")  # how Claude Code says a workflow has begun
-KEPT = 2000  # characters of each tool result kept in the log
 LIMITS = {"session": "5 hours", "weekly_all": "Week"}
 
 
@@ -80,11 +78,6 @@ def effort_of(spec):
     if not spec.effort:
         return []
     return ["--effort", spec.effort, *(["--settings", '{"enableWorkflows":true}'] if spec.effort == "ultracode" else [])]
-
-
-def check_model(spec):
-    if spec.model and not MODEL.fullmatch(spec.model):
-        raise HarnessError("That isn't a model name.")
 
 
 class Claude:

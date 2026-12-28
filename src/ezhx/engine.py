@@ -42,9 +42,7 @@ class Engine:
         """Whether a run is straight on this computer. A follow-up stays where its copy was started."""
         return bool(no_box or (into and self.work.get(into).get("here")))
 
-    def run(self, agent, prompt, project, approver, *, write=False, model=None, effort=None, base="HEAD", into=None, no_box=False, light=False,
-            images=(), abilities=(), show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
-        """Run an agent from its prompt to its ending. Returns the run's ID, and its copy's record if there is something to look at."""
+    def _validate_run(self, agent, prompt, model, effort, abilities, light, here):
         if self.store.paused:
             raise HarnessError("The harness is paused. Resume it first.")
         if not prompt.strip():
@@ -60,9 +58,38 @@ class Engine:
             abilities |= {"helpers"}  # it plans work for many of them
         if agent == "local" and "search" in abilities:
             raise HarnessError("The local model's box has no internet, so it can't search the web.")
-        here = self.outside(no_box, into)
         if light and not (here and agent == "codex"):
             raise HarnessError("The lighter sandbox is only for Codex on this computer.")
+        return abilities
+
+    def _gather_context(self, agent, record, abilities, full, here, notice):
+        packed = {}
+        if "skills" in abilities and full:
+            packed = skills.gather(self.store, record["repo"], record["base"], finds_own=agent in ("codex", "agy"))
+        elif "skills" in abilities:
+            notice("Skills need a box, so none are used in this run.")
+            abilities -= {"skills"}
+        elif agent == "agy":
+            notice("Yours are off, but Antigravity can still use its built-in skills and any in this project.")
+        past = {}
+        if "memory" in abilities and full:
+            past = history.gather(self.store, self.work, record["repo"], agent, but=record["id"])
+        elif "memory" in abilities:
+            notice("Past conversations need a box, so none are used in this run.")
+            abilities -= {"memory"}
+        folder = str(given(Path(record["tree"]))) if here else None
+        hint = history.hint(past, folder) if here else history.hint(past)
+        if here and agent != "claude":
+            hint += skills.hint(packed, folder)
+        if here and agent == "agy":
+            hint += HereAgy.told(abilities)
+        return abilities, {**packed, **past}, hint, folder
+
+    def run(self, agent, prompt, project, approver, *, write=False, model=None, effort=None, base="HEAD", into=None, no_box=False, light=False,
+            images=(), abilities=(), show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
+        """Run an agent from its prompt to its ending. Returns the run's ID, and its copy's record if there is something to look at."""
+        here = self.outside(no_box, into)
+        abilities = self._validate_run(agent, prompt, model, effort, abilities, light, here)
         provider = self.provider(agent, here)
         boxed = provider.box.kind if hasattr(provider, "box") else None
         record = self.work.get(into) if into else None
@@ -95,29 +122,10 @@ class Engine:
                     record = self.work.create(project, base, boxed, here)
                     if record["left_out"]:
                         notice(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
-                packed = {}
-                if "skills" in abilities and full:
-                    packed = skills.gather(self.store, record["repo"], record["base"], finds_own=agent in ("codex", "agy"))
-                elif "skills" in abilities:
-                    notice("Skills need a box, so none are used in this run.")
-                    abilities -= {"skills"}
-                elif agent == "agy":
-                    notice("Yours are off, but Antigravity can still use its built-in skills and any in this project.")
-                past = {}
-                if "memory" in abilities and full:
-                    past = history.gather(self.store, self.work, record["repo"], agent, but=record["id"])
-                elif "memory" in abilities:
-                    notice("Past conversations need a box, so none are used in this run.")
-                    abilities -= {"memory"}
-                folder = str(given(Path(record["tree"]))) if here else None
-                hint = history.hint(past, folder) if here else history.hint(past)
-                if here and agent != "claude":
-                    hint += skills.hint(packed, folder)
-                if here and agent == "agy":
-                    hint += HereAgy.told(abilities)
+                abilities, extra_files, hint, folder = self._gather_context(agent, record, abilities, full, here, notice)
                 earlier = record.get("conversations", {}).get(agent)
                 spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, effort=effort, conversation=earlier, images=images,
-                               abilities=abilities, skills={**packed, **past}, hint=hint, given=folder, light=light)
+                               abilities=abilities, skills=extra_files, hint=hint, given=folder, light=light)
                 answered = []
 
                 def follow(event):
@@ -127,7 +135,8 @@ class Engine:
                         answered.append(True)
                     show(event)
 
-                run_id = runner.run(self.store, spec, (lambda spec: tools.Gated(provider.open(spec), gate)) if gate else provider.open, approver, follow, began=lambda run_id: began(run_id, record), stop=stop)
+                opener = (lambda run_spec: tools.Gated(provider.open(run_spec), gate)) if gate else provider.open
+                run_id = runner.run(self.store, spec, opener, approver, follow, began=lambda run_id: began(run_id, record), stop=stop)
                 try:
                     history.sync(self.store, self.work, record["id"])
                 except OSError:

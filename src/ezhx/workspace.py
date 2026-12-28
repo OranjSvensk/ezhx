@@ -72,12 +72,26 @@ def names(inside, *ends):
     return [name for name in inside(*DIFF, "--no-renames", "--name-only", "-z", *ends).split("\0") if name]
 
 
-def problems(inside, *ends):
+def name_statuses(inside, *ends):
+    """(all_names, kept_names) between two commits in one git diff-tree call."""
+    tokens = inside(*DIFF, "--no-renames", "--name-status", "-z", *ends).split("\0")
+    all_names, kept = [], []
+    for status, name in zip(tokens[0::2], tokens[1::2]):
+        if not name:
+            continue
+        all_names.append(name)
+        if not status.startswith("D"):
+            kept.append(name)
+    return all_names, kept
+
+
+def problems(inside, *ends, file_names=None, kept_names=None):
     """Private files, and added lines that look like secrets, between two commits. Says where, never what."""
-    kept = inside(*DIFF, "--no-renames", "--diff-filter=d", "--name-only", "-z", *ends).split("\0")
-    found = [f"{name} is a private file" for name in kept if name and private_path(name)]
-    found += [f"the name of a file holds {kind}" for name in kept for kind in secrets_in(name)]
-    listed = iter(names(inside, *ends))  # the patch lists files in the same order
+    if file_names is None or kept_names is None:
+        file_names, kept_names = name_statuses(inside, *ends)
+    found = [f"{name} is a private file" for name in kept_names if private_path(name)]
+    found += [f"the name of a file holds {kind}" for name in kept_names for kind in secrets_in(name)]
+    listed = iter(file_names)  # the patch lists files in the same order
     name, line, old, new = "", 0, 0, 0
     for text in inside(*DIFF, "--no-renames", "--text", "-U0", "-p", *ends, text=False).split(b"\n"):
         if old or new:  # inside a changed block, so this can't be a heading
@@ -225,9 +239,11 @@ class Workspaces:
         # Attributes come from the starting commit, so the agent can't mark its changes as binary to hide them.
         between = [f"--attr-source={record['base']}", *DIFF]
         ends = [record["base"], record["snapshot"]]
+        all_names, kept_names = name_statuses(lambda *args, **extra: self.inside(record, *args, **extra), *ends)
         ignored = self.inside(record, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
-        return Review(record["snapshot"], self._names(record, *ends),
-                      self.inside(record, *between, "-p", "-M", *ends), self._problems(record, *ends),
+        return Review(record["snapshot"], all_names,
+                      self.inside(record, *between, "-p", "-M", *ends),
+                      problems(lambda *args, **extra: self.inside(record, *args, **extra), *ends, file_names=all_names, kept_names=kept_names),
                       [name for name in ignored.split("\0") if name])
 
     def remember(self, workspace_id, agent, conversation):
@@ -308,12 +324,6 @@ class Workspaces:
         if found:
             more = f"; and {len(found) - 5} more" if len(found) > 5 else ""
             raise HarnessError("Windows can't keep these files. Ask the agent to rename or replace them: " + "; ".join(found[:5]) + more)
-
-    def _names(self, record, *ends):
-        return names(lambda *args, **extra: self.inside(record, *args, **extra), *ends)
-
-    def _problems(self, record, *ends):
-        return problems(lambda *args, **extra: self.inside(record, *args, **extra), *ends)
 
     def _clean(self, record):
         """Remove the folder and its saved snapshot. If a file is still in use, tidy() can finish later."""

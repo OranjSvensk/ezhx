@@ -33,13 +33,20 @@ def proposed(tool, given):
     return "\n".join(f"{name}: {value}" for name, value in given.items())
 
 
+def _tool_subject(data):
+    given = data["input"]
+    connected = f"{given.get('server')}: {given.get('name')}" if data["tool"] == "Connected" else ""
+    first = str(given.get("command") or given.get("pattern") or given.get("query") or given.get("skill")
+                or given.get("description") or connected or ("" if data.get("path") else given.get("what", "")))
+    return " ".join(part for part in (first, data.get("path", "")) if part)
+
+
 def show(event):
     data = event.data
     if event.kind == "text":
         print(f"\n{plain(data['text'])}")
     elif event.kind == "tool_started":
-        given = data["input"]
-        print(f"  > {plain(data['tool'])} {plain(' '.join(part for part in (str(given.get('command') or given.get('pattern') or given.get('query') or given.get('skill') or given.get('description') or (f"{given.get('server')}: {given.get('name')}" if data['tool'] == 'Connected' else '') or ('' if data.get('path') else given.get('what', ''))), data.get('path', '')) if part))}")
+        print(f"  > {plain(data['tool'])} {plain(_tool_subject(data))}")
     elif event.kind == "tool_finished" and not data["worked"]:
         print(f"  ! {plain(data['result'])[:300]}")
     elif event.kind == "ended":
@@ -51,27 +58,42 @@ def covered(event, careful):
     return not careful or event.data["tool"] in ("Edit", "Write")
 
 
+class Remembered:
+    """Tracks "allow all" and per-tool approvals within a single run."""
+
+    def __init__(self, careful=False):
+        self.careful, self._all, self._each = careful, False, set()
+
+    def allows(self, event):
+        each = event.data.get("each")
+        return each in self._each if each else self._all and covered(event, self.careful)
+
+    def remember(self, each, covers, allow, rest):
+        if rest and allow and each:
+            self._each.add(each)
+        elif rest and allow and covers:
+            self._all = True
+
+
 class TerminalApprover:
     def __init__(self, careful=False):
-        self._all, self._each, self._careful = False, set(), careful
+        self._memory = Remembered(careful)
 
     def ask(self, event):
         tool, given = event.data["tool"], event.data["input"]
         print(f"\n{plain(tool)} {plain(event.data.get('path', ''))}\n{plain(proposed(tool, given))}")
         each = event.data.get("each")
-        if each in self._each if each else self._all and covered(event, self._careful):
+        if self._memory.allows(event):
             print("Allowed, as you chose for this run.")
             return Decision(True)
         try:
-            choices = "[y]es, [n]o, [a]ll like this in this run" if each or covered(event, self._careful) else "[y]es, [n]o"
+            covers = covered(event, self._memory.careful)
+            choices = "[y]es, [n]o, [a]ll like this in this run" if each or covers else "[y]es, [n]o"
             reply = input(f"Allow this? {choices}, or type what to do instead: ").strip()
         except EOFError:
             return Decision(False, "Nobody was there to answer.")
-        if reply.casefold() in ("a", "all"):
-            if each:
-                self._each.add(each)
-            elif covered(event, self._careful):
-                self._all = True
-        if reply.casefold() in ("y", "yes", "a", "all"):
+        allow = reply.casefold() in ("y", "yes", "a", "all")
+        self._memory.remember(each, covers, allow, reply.casefold() in ("a", "all"))
+        if allow:
             return Decision(True)
         return Decision(False, "" if reply.casefold() in ("", "n", "no") else reply)

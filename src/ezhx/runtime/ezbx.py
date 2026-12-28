@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ..core.model import HarnessError
 from ..core.store import default_home
-from ..process import NO_WINDOW, child_env, find
+from ..process import NO_WINDOW, child_env, find, stop_tree
 
 BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan", "agy": "Antigravity with your plan",
          "local": "Claude Code with your local model"}
@@ -108,8 +108,12 @@ class Box:
         with subprocess.Popen([*program(), "build", "--box", self.name], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if said else None,
                               stderr=subprocess.STDOUT if said else None, text=True, encoding="utf-8", errors="replace", start_new_session=bool(said), creationflags=NO_WINDOW) as process:
             began(process)
-            for line in process.stdout or ():
-                said(line.rstrip())
+            try:
+                for line in process.stdout or ():
+                    said(line.rstrip())
+            except BaseException:
+                stop_tree(process)
+                raise
         if process.returncode:
             raise HarnessError("The box couldn't be built.")
 

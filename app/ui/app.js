@@ -779,14 +779,15 @@ async function begin(prompt, agents, project, write, into, images = [], here = f
   stay ? draw() : go('run', first);
 }
 const imageMime = b64 => b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('R0lGOD') ? 'image/gif' : 'image/webp';
+function restoreQueued(said, images) {
+  S.fields.more = [said, S.fields.more].filter(Boolean).join('\n');
+  for (const data of images) S.attached.push({ name: 'image', url: `data:${imageMime(data)};base64,${data}` });
+}
 // Your next message, written while the agent worked.
 async function next(live, went) {
   const { words: said, images, write } = live.queued, group = groups().find(each => each.key === keyOf(live));
   if (went && !S.data.paused) try { await begin(said, [live.agent], live.project, write, group?.workspace ?? undefined, images, !!live.here, { group, stay: S.at !== keyOf(live) }); return; } catch (error) { toast(error.message); }
-  if (S.at === keyOf(live)) {
-    S.fields.more = [said, S.fields.more].filter(Boolean).join('\n');
-    for (const data of images) S.attached.push({ name: 'image', url: `data:${imageMime(data)};base64,${data}` });
-  }
+  if (S.at === keyOf(live)) restoreQueued(said, images);
   draw();
 }
 function answer(allow, rest = false, note = '') {
@@ -813,15 +814,49 @@ async function close() {
 }
 const frame = () => window.__TAURI__.window.getCurrentWindow();
 const CLICKS = {
-  new: () => go('start'), usage: () => go('usage'), boxes: () => { attempt(refresh()); findServers(); findSkills(); findTools(); go('boxes'); }, looks: () => go('looks'), archive: () => go('archive'), tidy: () => attempt(call('archive_older').then(many => { toast(`${many} chat${many === 1 ? '' : 's'} archived. They’re under Archive.`); return refresh(); })), 'sure-yes': () => { const { doing } = S.sure; S.sure = null; sure(); doing(); }, 'sure-no': () => { S.sure = null; sure(); draw(); }, 'delete-all': () => remove(groups().filter(group => group.archived).map(group => group.key)), lounge: () => { attempt(findLounge()); attempt(call('lounge_helper').then(found => { S.lounge.helper = found.command; draw(); })); go('lounge'); findPlace(); }, 'l-look': () => findPlace(), hero: () => Crew.poke(), menu: () => { S.open = !S.open; draw(); }, shade: () => { S.open = false; draw(); },
-  pause: () => attempt(call(S.data.paused ? 'resume' : 'pause').then(refresh)), unpause: () => attempt(call('resume').then(refresh)),
-  yes: () => answer(true), all: () => answer(true, true), deny: () => answer(false), add: () => attempt(add()), skill: () => attempt(addSkill()),
+  new: () => go('start'),
+  usage: () => go('usage'),
+  boxes: () => { attempt(refresh()); findServers(); findSkills(); findTools(); go('boxes'); },
+  looks: () => go('looks'),
+  archive: () => go('archive'),
+  tidy: () => attempt(call('archive_older').then(many => { toast(`${many} chat${many === 1 ? '' : 's'} archived. They’re under Archive.`); return refresh(); })),
+  'sure-yes': () => { const { doing } = S.sure; S.sure = null; sure(); doing(); },
+  'sure-no': () => { S.sure = null; sure(); draw(); },
+  'delete-all': () => remove(groups().filter(group => group.archived).map(group => group.key)),
+  lounge: () => {
+    attempt(findLounge());
+    attempt(call('lounge_helper').then(found => { S.lounge.helper = found.command; draw(); }));
+    go('lounge');
+    findPlace();
+  },
+  'l-look': () => findPlace(),
+  hero: () => Crew.poke(),
+  menu: () => { S.open = !S.open; draw(); },
+  shade: () => { S.open = false; draw(); },
+  pause: () => attempt(call(S.data.paused ? 'resume' : 'pause').then(refresh)),
+  unpause: () => attempt(call('resume').then(refresh)),
+  yes: () => answer(true),
+  all: () => answer(true, true),
+  deny: () => answer(false),
+  add: () => attempt(add()),
+  skill: () => attempt(addSkill()),
   stop: () => attempt(call('stop', { ticket: current().live.ticket })),
   discard: () => { const { workspace } = current(); attempt(call('reject', { workspace }).then(refresh)); },
-  'more-models': () => { S.menu.more = true; menu(); }, unqueue: () => { const { live } = current(), { words: said, images } = live.queued; live.queued = null; S.fields.more = [said, S.fields.more].filter(Boolean).join('\n'); for (const data of images) S.attached.push({ name: 'image', url: `data:${imageMime(data)};base64,${data}` }); draw(); }, 'link-open': () => { const url = S.link; S.link = null; ask(); invoke('open_link', { url }).catch(toast); }, 'link-stop': () => { S.link = null; ask(); },
-  attach: choose, back: () => { S.look = null; draw(); }, connect: () => attempt(openTerminal()), hangup: () => attempt(call('terminal_close', { terminal: S.term.id })),
-  'hub-look': () => attempt(hub(false)), 'hub-stop': () => { delete S.pulls[current().workspace]; draw(); },
-  small: () => frame().minimize(), big: () => frame().toggleMaximize(), shut: () => attempt(close()), leave: () => attempt(close()), stay: () => { S.closing = false; draw(); },
+  'more-models': () => { S.menu.more = true; menu(); },
+  unqueue: () => { const { live } = current(), { words: said, images } = live.queued; live.queued = null; restoreQueued(said, images); draw(); },
+  'link-open': () => { const url = S.link; S.link = null; ask(); invoke('open_link', { url }).catch(toast); },
+  'link-stop': () => { S.link = null; ask(); },
+  attach: choose,
+  back: () => { S.look = null; draw(); },
+  connect: () => attempt(openTerminal()),
+  hangup: () => attempt(call('terminal_close', { terminal: S.term.id })),
+  'hub-look': () => attempt(hub(false)),
+  'hub-stop': () => { delete S.pulls[current().workspace]; draw(); },
+  small: () => frame().minimize(),
+  big: () => frame().toggleMaximize(),
+  shut: () => attempt(close()),
+  leave: () => attempt(close()),
+  stay: () => { S.closing = false; draw(); },
 };
 document.addEventListener('click', event => {
   const at = event.target.closest('button, #shade');
@@ -874,8 +909,46 @@ document.addEventListener('submit', event => {
     attempt(call('accept', { workspace: group.workspace, snapshot, message: $('msg').value }).then(() => { cheer(group.key); Crew.party(); return refresh(); }, error => { delete S.reviews[group.workspace]; load(); throw error; }));
   }
 });
-document.addEventListener('input', ({ target }) => { if (target.dataset.name) { Crew.save({ names: { ...Crew.look.names, [target.dataset.name]: target.value.trim() } }); draw(); } if (target.matches('.compose textarea')) suggest(target); if (target.id === 'filter') { S.fields.filter = target.value; draw(); return; } if (target.id === 'msg') S.fields['msg' + S.at] = target.value; else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value; });
-document.addEventListener('change', ({ target }) => { if (['crew-on', 'season', 'accent'].includes(target.id)) { Crew.save(target.id === 'crew-on' ? { crew: target.checked } : { [target.id]: target.value }); draw(); } if (target.dataset.tools) attempt(call('choose_tools', { project: target.dataset.project, name: target.dataset.tools, on: target.checked }).then(found => { S.tools = found; draw(); }, error => { findTools(); throw error; })); if (target.dataset.use) { S.use[target.dataset.use] = target.checked; try { localStorage.setItem('use', JSON.stringify(S.use)); } catch { /* it lasts until the app closes */ } } if (target.id === 'where') { S.here = target.value === 'here'; S.pick = S.pick.filter(ready); if (!S.pick.length) S.pick = ['claude']; draw(); } if (target.id === 'l-where') { S.lounge.here = target.value === 'here'; draw(); } if (target.id === 'l-project') { S.project = target.value; findPlace(); } if (target.id === 'timer' || target.id === 'timer-on') { const on = target.id === 'timer' || target.checked; attempt(timer(on ? Math.round(+($('timer')?.value || 30)) : null)); } if (target.id === 'notify') { S.notify = target.checked; try { localStorage.setItem('notify', S.notify ? 'on' : 'off'); } catch { /* until the app closes */ } } if (target.id === 'light') S.light = target.checked; if (target.id === 'reply-write') { S.chats[`write ${S.at}`] = target.checked; draw(); } if (target.dataset.bill || target.dataset.every) { const key = target.dataset.bill ?? target.dataset.every, date = $(`bill-${key}`).value; if (target.dataset.bill || date) attempt(call('set_billing', { agent: key, day: date || null, every: $(`every-${key}`).value }).then(found => { S.billing = found; draw(); })); } if (target.id === 'write') S.write = target.checked; if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); } });
+document.addEventListener('input', ({ target }) => {
+  if (target.dataset.name) { Crew.save({ names: { ...Crew.look.names, [target.dataset.name]: target.value.trim() } }); draw(); }
+  if (target.matches('.compose textarea')) suggest(target);
+  if (target.id === 'filter') { S.fields.filter = target.value; draw(); return; }
+  if (target.id === 'msg') S.fields['msg' + S.at] = target.value;
+  else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value;
+});
+document.addEventListener('change', ({ target }) => {
+  if (['crew-on', 'season', 'accent'].includes(target.id)) {
+    Crew.save(target.id === 'crew-on' ? { crew: target.checked } : { [target.id]: target.value });
+    draw();
+  }
+  if (target.dataset.tools) {
+    attempt(call('choose_tools', { project: target.dataset.project, name: target.dataset.tools, on: target.checked })
+      .then(found => { S.tools = found; draw(); }, error => { findTools(); throw error; }));
+  }
+  if (target.dataset.use) {
+    S.use[target.dataset.use] = target.checked;
+    try { localStorage.setItem('use', JSON.stringify(S.use)); } catch { /* it lasts until the app closes */ }
+  }
+  if (target.id === 'where') { S.here = target.value === 'here'; S.pick = S.pick.filter(ready); if (!S.pick.length) S.pick = ['claude']; draw(); }
+  if (target.id === 'l-where') { S.lounge.here = target.value === 'here'; draw(); }
+  if (target.id === 'l-project') { S.project = target.value; findPlace(); }
+  if (target.id === 'timer' || target.id === 'timer-on') {
+    const on = target.id === 'timer' || target.checked;
+    attempt(timer(on ? Math.round(+($('timer')?.value || 30)) : null));
+  }
+  if (target.id === 'notify') {
+    S.notify = target.checked;
+    try { localStorage.setItem('notify', S.notify ? 'on' : 'off'); } catch { /* until the app closes */ }
+  }
+  if (target.id === 'light') S.light = target.checked;
+  if (target.id === 'reply-write') { S.chats[`write ${S.at}`] = target.checked; draw(); }
+  if (target.dataset.bill || target.dataset.every) {
+    const key = target.dataset.bill ?? target.dataset.every, date = $(`bill-${key}`).value;
+    if (target.dataset.bill || date) attempt(call('set_billing', { agent: key, day: date || null, every: $(`every-${key}`).value }).then(found => { S.billing = found; draw(); }));
+  }
+  if (target.id === 'write') S.write = target.checked;
+  if (target.id === 'project') { S.project = target.value; loadFiles({ project: S.project }); }
+});
 document.addEventListener('toggle', ({ target }) => { const key = target.dataset?.file ?? target.dataset?.folder; if (key) target.open ? S.shut.delete(key) : S.shut.add(key); }, true);
 document.addEventListener('compositionstart', () => { composing = true; });
 document.addEventListener('compositionend', () => { composing = false; });

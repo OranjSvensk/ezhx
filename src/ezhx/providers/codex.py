@@ -15,7 +15,7 @@ from ..choices import choice
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, find
 from ..runtime.ezbx import TOOLS
-from .claude import ANSWER_SECONDS, KEPT, check_model, messages
+from .common import KEPT, RpcTalk
 from .paths import inside
 from .reading import only_reads
 
@@ -40,25 +40,10 @@ def switches(abilities=()):
     return [part for name, value in chosen.items() for part in ("-c", f"{name}={value}")]
 
 
-class Talk:
+class Talk(RpcTalk):
     """Requests and replies with Codex's app server."""
 
-    def __init__(self, process):
-        self._process, self._last, self.waiting = process, 0, []
-
-    def send(self, **message):
-        self._process.send(json.dumps(message))
-
-    def ask(self, method, params=None):
-        self._last += 1
-        self.send(id=self._last, method=method, params=params)
-        for found in messages(self._process, ANSWER_SECONDS):
-            if found.get("id") == self._last and "method" not in found:
-                if "error" in found:
-                    raise HarnessError(f"{NAME}: {str(found['error'].get('message'))[:300]}")
-                return found.get("result") or {}
-            self.waiting.append(found)  # news that arrived first, kept in order
-        raise HarnessError(f"{NAME} closed before it was ready. {self._process.last_error()}".strip())
+    name = NAME
 
     def hello(self):
         found = self.ask("initialize", {"clientInfo": {"name": "ezhx", "title": "ezhx", "version": __version__},
@@ -72,11 +57,6 @@ class Talk:
         if account.get("type") != "chatgpt" or not account.get("planType"):
             raise HarnessError(f"{NAME} isn't signed in with a ChatGPT plan, so this could cost extra.")
         return f"ChatGPT {str(account['planType']).title()}"
-
-    def news(self):
-        while self.waiting:
-            yield self.waiting.pop(0)
-        yield from messages(self._process)
 
 
 def limits_of(found):
