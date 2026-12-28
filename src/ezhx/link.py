@@ -168,36 +168,42 @@ class Link:
     # The archive -------------------------------------------------------------------
     def _expire(self):
         """Delete what has been archived long enough, at most once an hour."""
-        if time.monotonic() - self._expired >= 3600:
-            self._expired = time.monotonic()
-            try:
-                archive.expire(self.store, self.engine.work)
-            except (HarnessError, OSError):
-                pass  # it tries again in an hour
+        with self._lock:
+            if time.monotonic() - self._expired >= 3600:
+                self._expired = time.monotonic()
+                try:
+                    archive.expire(self.store, self.engine.work)
+                except (HarnessError, OSError):
+                    pass  # it tries again in an hour
 
     def do_archive(self):
         return {"days": archive.listed(self.store)["days"], "older": len(archive.older(self.store, self.engine.work))}
 
     def do_archive_put(self, keys):
-        return archive.away(self.store, self.engine.work, [str(key) for key in keys])
+        with self._lock:
+            return archive.away(self.store, self.engine.work, [str(key) for key in keys])
 
     def do_archive_back(self, keys):
-        archive.back(self.store, {str(key) for key in keys})
+        with self._lock:
+            archive.back(self.store, {str(key) for key in keys})
 
     def do_archive_older(self):
-        return archive.away(self.store, self.engine.work, archive.older(self.store, self.engine.work))
+        with self._lock:
+            return archive.away(self.store, self.engine.work, archive.older(self.store, self.engine.work))
 
     def do_archive_delete(self, keys):
-        return archive.delete(self.store, self.engine.work, [str(key) for key in keys])
+        with self._lock:
+            return archive.delete(self.store, self.engine.work, [str(key) for key in keys])
 
     def do_archive_days(self, days=None, sure=False):
         """Set the timer. If that would delete some at once, it says how many first."""
         archive.check_days(days)
-        waiting = len(archive.due(self.store, days))
-        if waiting and sure is not True:
-            return {"due": waiting}
-        archive.set_days(self.store, days)
-        return {"due": 0, "deleted": archive.expire(self.store, self.engine.work)}
+        with self._lock:
+            waiting = len(archive.due(self.store, days))
+            if waiting and sure is not True:
+                return {"due": waiting}
+            archive.set_days(self.store, days)
+            return {"due": 0, "deleted": archive.expire(self.store, self.engine.work)}
 
     def do_events(self, run):
         return self.store.events(run)
@@ -376,12 +382,12 @@ class Link:
         pictures = files.images_from(list(images))
         if not isinstance(abilities, (list, tuple)) or not all(isinstance(each, str) for each in abilities):
             raise HarnessError("Unknown ability.")
-        if into:
-            archive.back(self.store, {str(into)})  # you went on with it, so it isn't put away any more
         live = Live()
         no_box = no_box is True
         live.asker.careful = self.engine.outside(no_box, into)
         with self._lock:
+            if into:
+                archive.back(self.store, {str(into)})  # you went on with it, so it isn't put away any more
             self._count += 1
             ticket = f"t{self._count}"
             self._live[ticket] = live

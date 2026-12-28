@@ -12,7 +12,9 @@ def _under(spec, name, folder):
     """The path from the top of a folder, or None if it's somewhere else."""
     name = str(name)
     if spec.seen_as:  # the agent is in a box, so its paths are the box's
-        target = PurePosixPath(posixpath.normpath(PurePosixPath(spec.seen_as) / name.removeprefix("file://")))
+        if name.startswith("file://"):
+            name = unquote(name.removeprefix("file://"))
+        target = PurePosixPath(posixpath.normpath(PurePosixPath(spec.seen_as) / name))
         folder = PurePosixPath(folder)
     else:
         if name.startswith("file://"):

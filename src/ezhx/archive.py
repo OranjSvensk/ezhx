@@ -6,7 +6,6 @@ working, can't be put away or deleted. Deleting takes the log and the readable f
 
 import json
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from . import history, lounge
 from .core.model import HarnessError
@@ -34,10 +33,10 @@ def listed(store):
 
 def _chats(store, work):
     """Every chat, newest first, as its name, agent, runs and copy's record."""
-    records, talks, chats = {record["id"]: record for record in work.all()}, {run for each in lounge.listed(store) for run in each["runs"]}, {}
+    records, talks, chats = {record["tree"]: record for record in work.all()}, {run for each in lounge.listed(store) for run in each["runs"]}, {}
     for run in store.runs():
         if run["id"] not in talks:
-            record = records.get(Path(run["workspace"].replace("\\", "/")).name)
+            record = records.get(run["workspace"])
             key = record["id"] if record else run["id"]
             chats.setdefault(key, {"key": key, "agent": run["provider"], "runs": [], "record": record})["runs"].append(run)
     return list(chats.values())

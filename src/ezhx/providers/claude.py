@@ -235,8 +235,8 @@ class ClaudeSession:
 
     def _given(self, given):
         """Whether it only looks at what the harness gave it: skills and its own past conversations."""
-        name = given.get("file_path") or given.get("path")
-        return bool(name) and handed(self._spec, name)
+        names = [given[name] for name in ("file_path", "path") if given.get(name)]
+        return bool(names) and all(handed(self._spec, name) for name in names)
 
     def _shown(self, given):
         """The short path to show, or the full one when it's outside the workspace."""

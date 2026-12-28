@@ -160,6 +160,7 @@ class Box:
                 self._ask("start", "--box", self.name)
                 yield self
             finally:
+                self.env.pop(KEY_NAME, None)
                 self._stop()
 
     def ensure_stopped(self):

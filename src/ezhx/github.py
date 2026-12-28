@@ -7,6 +7,7 @@ sign-in itself. Nothing here can merge, force a push or push to the main branch.
 import json
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 from pathlib import Path
@@ -80,7 +81,7 @@ def origin(repo):
 
 def _transport(repo, *args):
     """Run Git from an empty folder of its own, so nothing in the project's settings can send your sign-in elsewhere."""
-    helper = "!" + " ".join(f"'{part}'" for part in [Path(program()[0]).as_posix(), *program()[1:]]) + " auth git-credential"
+    helper = "!" + " ".join(shlex.quote(part) for part in [Path(program()[0]).as_posix(), *program()[1:]]) + " auth git-credential"
     settings = {"credential.helper": helper, "http.followRedirects": "false", "http.sslVerify": "true", "core.hooksPath": os.devnull}
     env = {**_env(), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_ALLOW_PROTOCOL": PROTOCOL,
            "GIT_ALTERNATE_OBJECT_DIRECTORIES": git("-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "objects"), "GIT_CONFIG_COUNT": str(len(settings))}

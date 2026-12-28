@@ -5,6 +5,7 @@ It works with the Google AI plan it is signed in to, in a box (boxed.py) or on t
 
 import json
 import re
+import shlex
 import subprocess
 import tempfile
 from contextlib import nullcontext
@@ -30,7 +31,7 @@ def rules(abilities=()):
     It has no single switch for these. This works as a setting, not as a wall: the box is the wall."""
     def rule(tools, decision, reason):
         said = json.dumps({"decision": decision, "reason": reason})
-        return {"PreToolUse": [{"matcher": "|".join(tools), "hooks": [{"type": "command", "command": f"echo '{said}'", "timeout": 10}]}]}
+        return {"PreToolUse": [{"matcher": "|".join(tools), "hooks": [{"type": "command", "command": f"echo {shlex.quote(said)}", "timeout": 10}]}]}
     found = {"ezhx-web": rule(WEB, "force_ask", "Web access is asked about each time.") if "search" in abilities else rule(WEB, "deny", "Web search is switched off for this run.")}
     if "helpers" not in abilities:
         found["ezhx-helpers"] = rule(HELPERS, "deny", "Helper agents are switched off for this run.")

@@ -103,8 +103,9 @@ class HereCodex(Here, Codex):
 
     def open(self, spec: RunSpec):
         check_model(spec)
-        env = {**child_env(), **lay_out(spec), **self._key()}
-        off = [f"mcp_servers.{name}.enabled=false" for name in self._own_tools(spec, env)]
+        base_env = {**child_env(), **lay_out(spec)}
+        off = [f"mcp_servers.{name}.enabled=false" for name in self._own_tools(spec, base_env)]
+        env = {**base_env, **self._key()}
         if self.gate:
             off += [f'mcp_servers.tools.url="{self.gate.url}"', f'mcp_servers.tools.bearer_token_env_var="{KEY_NAME}"', "mcp_servers.tools.enabled=true",
                     "mcp_servers.tools.tool_timeout_sec=86400", 'mcp_servers.tools.default_tools_approval_mode="approve"']

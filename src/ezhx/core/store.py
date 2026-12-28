@@ -120,20 +120,25 @@ class Store:
             yield held
         finally:
             lock.close()
-            if held:
-                path.unlink(missing_ok=True)
 
     @contextmanager
     def running(self, spec: RunSpec):
         """Record a run and keep it marked as alive. Yields its ID."""
         run_id = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
-        with self._alive(run_id) as held:  # locked before it is listed, so recover() never sees it unlocked
-            if not held:
-                raise HarnessError("The run couldn't be started.")
-            with self._db() as db:
-                db.execute("INSERT INTO runs VALUES (?,?,?,?,?,'running','',?,NULL)",
-                           (run_id, spec.provider, spec.mode, str(spec.workspace), redact(spec.prompt), now()))
-            yield run_id
+        lock_path = self._file(run_id, ".lock")
+        try:
+            with self._alive(run_id) as held:  # locked before it is listed, so recover() never sees it unlocked
+                if not held:
+                    raise HarnessError("The run couldn't be started.")
+                with self._db() as db:
+                    db.execute("INSERT INTO runs VALUES (?,?,?,?,?,'running','',?,NULL)",
+                               (run_id, spec.provider, spec.mode, str(spec.workspace), redact(spec.prompt), now()))
+                yield run_id
+        finally:
+            try:
+                lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass  # another process (such as recover) may still hold it
 
     def finish(self, run_id, status, detail=""):
         """Record how a run ended. The first ending wins. Returns whether this was it."""
