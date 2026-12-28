@@ -3,7 +3,6 @@
 import re
 
 LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "ultracode")
-LEVEL = re.compile(r"[a-z]{2,12}")
 
 
 def choice(id, name=None, about="", efforts=(), usual=None):

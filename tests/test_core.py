@@ -181,7 +181,6 @@ class BoundaryTests(unittest.TestCase):
 class StartingProgramsTests(unittest.TestCase):
     def test_no_program_shares_the_apps_connection(self):
         """The app talks to the engine over standard input. On Windows, a program that inherits it can freeze."""
-        import ast
         import ezhx
         for path in Path(ezhx.__file__).parent.rglob("*.py"):
             if path.name == "cli.py":  # only used from a terminal, where you type to the program

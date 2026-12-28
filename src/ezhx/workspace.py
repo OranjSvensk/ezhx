@@ -67,11 +67,6 @@ def raw(path):
     return f"\\\\?\\{path}" if os.name == "nt" else str(path)
 
 
-def names(inside, *ends):
-    """The files that differ between two commits. "inside" runs Git in the right place."""
-    return [name for name in inside(*DIFF, "--no-renames", "--name-only", "-z", *ends).split("\0") if name]
-
-
 def name_statuses(inside, *ends):
     """(all_names, kept_names) between two commits in one git diff-tree call."""
     tokens = inside(*DIFF, "--no-renames", "--name-status", "-z", *ends).split("\0")

@@ -3,7 +3,6 @@
 
 // The crew: a small pixel character for each agent that shows what it is really doing, and the weather around them.
 const Crew = (() => {
-const round = cuts => cuts.map(cut => [7 + cut, 18 - 2 * cut]);
 // rows: where each row of the body starts and how wide it is, on a grid of 32 by 32, with the last row at 26.
 // tones: outline, deep shade, shade, body, warm, light and sparkle. marks: small spots of another tone, as column, row and tone.
 // eyes: the left eye's column and its row in the body. hat: its column, width and row. legs: their columns and first row.

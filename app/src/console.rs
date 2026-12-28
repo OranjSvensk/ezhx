@@ -6,6 +6,7 @@
 
 use std::process::Command;
 
+#[cfg(windows)]
 use crate::engine::program;
 
 /// The harness arguments for a step, or why it isn't allowed.
@@ -32,7 +33,6 @@ pub fn open(step: &str, kind: &str) -> Result<(), String> {
 #[cfg(not(windows))]
 pub fn open(step: &str, kind: &str) -> Result<(), String> {
     let arguments = arguments(step, kind)?.join(" ");
-    _ = (Command::new("true"), program()?);
     Err(format!("Run this in a terminal: ezhx {arguments}"))
 }
 
