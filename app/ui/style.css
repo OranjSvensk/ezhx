@@ -203,3 +203,17 @@ background:linear-gradient(var(--a) 0 4px,var(--b) 4px calc(100% - 4px),var(--c)
 .tier.clay{--a:#eb9a7e;--b:#d97757;--c:#a9502f}.tier.sky{--a:#7fb0ff;--b:#4a80ee;--c:#2c56b8}.tier.mint{--a:#4cc99a;--b:#1f9d72;--c:#0f6b4c}.tier.slate{--a:#8494ad;--b:#5c6c86;--c:#3c4960}
 .tier.gold{--a:#ffe9a0;--b:#f2bd3c;--c:#b97e12;--ink:#4a2f00;text-shadow:0 1px 0 #fff6}.tier.gold::after{animation:glint 5s steps(60) infinite;width:10px}.tier.gold svg{filter:drop-shadow(0 1px 0 #7a500088)}
 @media(prefers-reduced-motion:reduce){.tier::after{animation:none!important}}
+/* Time-of-day washes, holiday lights, UI shimmer, and per-agent accessories */
+:root[data-tod=morning] .bar{box-shadow:inset 0 2px 0 color-mix(in srgb,#ffb87a 65%,transparent)}
+:root[data-tod=golden] .bar{box-shadow:inset 0 2px 0 color-mix(in srgb,#f5a623 70%,transparent)}
+:root[data-tod=golden] .side{background:color-mix(in srgb,var(--side) 88%,#f5a623)}
+:root[data-tod=night] .bar{box-shadow:inset 0 2px 0 color-mix(in srgb,#7ea6ff 45%,transparent)}
+:root[data-holiday=christmas] .bar{position:relative}
+:root[data-holiday=christmas] .bar::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:4px;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 18px,#ff6f61 18px 22px,transparent 22px 40px,#ffd84a 40px 44px,transparent 44px 62px,#8ff0a4 62px 66px,transparent 66px 84px,#7ea6ff 84px 88px);opacity:.7;animation:twinkle 3.2s steps(2) infinite}
+@keyframes twinkle{50%{opacity:.32}}
+:root[data-fx=on] .meter i{background-image:linear-gradient(90deg,transparent 0,#fff3 50%,transparent 100%);background-size:120px 100%;background-repeat:no-repeat;animation:meter-shine 3.5s linear infinite}
+@keyframes meter-shine{from{background-position:-120px 0}to{background-position:calc(100% + 120px) 0}}
+:root[data-fx=on] .who [data-pick][aria-pressed=true] .crew{transition:transform .12s ease}
+:root[data-fx=on] .who [data-pick]:hover .crew{transform:translateY(-2px)}
+.gear{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:8px}.gear label{display:grid;gap:4px;font-size:13px;color:var(--soft)}
+@media(prefers-reduced-motion:reduce){:root[data-holiday=christmas] .bar::after,:root[data-fx=on] .meter i{animation:none!important}}

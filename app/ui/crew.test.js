@@ -32,8 +32,38 @@ test('follows the calendar unless a season is picked', () => {
   assert.equal(Crew.seasonOf('off', 0), 'off');
 });
 
-test('every character can be drawn in every pose and season', () => {
+test('detects holidays and time of day cleanly', () => {
+  assert.equal(Crew.holidayOf(new Date(2026, 11, 25)), 'christmas');
+  assert.equal(Crew.holidayOf(new Date(2026, 11, 31)), 'newyear');
+  assert.equal(Crew.holidayOf(new Date(2026, 0, 1)), 'newyear');
+  assert.equal(Crew.holidayOf(new Date(2026, 9, 31)), 'halloween');
+  assert.equal(Crew.holidayOf(new Date(2026, 1, 14)), 'valentine');
+  assert.equal(Crew.holidayOf(new Date(2026, 6, 4)), 'none');
+  assert.deepEqual([6, 12, 17, 23, 2].map(h => Crew.timeOfDayOf('auto', h)), ['morning', 'off', 'golden', 'night', 'night']);
+  assert.equal(Crew.timeOfDayOf('night', 12), 'night');
+});
+
+test('resolves accessories by off, custom, holiday, and season', () => {
+  Crew.save({ accessories: 'off', holidays: true });
+  assert.equal(Crew.accessoryOf('claude', 'winter', new Date(2026, 11, 25)), 'none');
+  Crew.save({ accessories: 'auto', holidays: true });
+  assert.equal(Crew.accessoryOf('claude', 'winter', new Date(2026, 11, 25)), 'santa');
+  assert.equal(Crew.accessoryOf('codex', 'autumn', new Date(2026, 9, 30)), 'witch');
+  assert.equal(Crew.accessoryOf('agy', 'summer', new Date(2026, 6, 1)), 'shades');
+  Crew.save({ accessories: 'custom', perAgent: { claude: 'crown' } });
+  assert.equal(Crew.accessoryOf('claude', 'winter', new Date(2026, 11, 25)), 'crown');
+  assert.equal(Crew.accessoryOf('codex', 'winter', new Date(2026, 6, 1)), 'scarf');
+  Crew.save({ accessories: 'auto', perAgent: {} });
+});
+
+test('every character can be drawn in every pose, accessory, and badge', () => {
   const pen = { setTransform() {}, fillRect(...at) { assert.ok(at.every(Number.isFinite), at.join()); assert.match(this.fillStyle, /^#/); } };
-  for (const who of Object.keys(Crew.CREW)) for (const pose of ['idle', 'think', 'read', 'edit', 'cmd', 'search', 'ask', 'done', 'oops', 'sad', 'sleep'])
-    for (const wear of ['off', ...Crew.SEASONS]) for (const small of [true, false]) for (let t = 0; t < 64; t++) Crew.sketch(pen, who, pose, { t, wear, small, poke: t % 9 - 1 });
+  const poses = ['idle', 'think', 'read', 'edit', 'cmd', 'search', 'ask', 'done', 'oops', 'sad', 'sleep', 'queue', 'lounge', 'mug', 'yoyo', 'dizzy', 'tired'];
+  for (const who of Object.keys(Crew.CREW)) for (const pose of poses)
+    for (const wear of ['off', ...Crew.ACCESSORIES]) for (const badge of ['', 'box', 'here'])
+      for (const small of [true, false]) for (let t = 0; t < 8; t++) Crew.sketch(pen, who, pose, { t, wear, badge, small, poke: t % 9 - 1 });
+  assert.equal(typeof Crew.sayOf('think', 'is thinking', 1), 'string');
+  Crew.save({ uiEffects: false });
+  assert.equal(Crew.sayOf('think', 'is thinking', 1), 'is thinking');
+  Crew.save({ uiEffects: true });
 });

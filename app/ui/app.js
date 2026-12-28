@@ -55,13 +55,13 @@ function hear(line) {
   }
   if (found.event === 'run') {
     (S.logs[live.run] ??= []).push({ kind: found.kind, data: found.data });
-    if (found.kind === 'approval_needed') { live.question = found.data; if (!live.rest || live.here || found.data.each) nudge(`${who(live.agent)} needs your answer`, live.prompt.trim().split('\n')[0], keyOf(live)); }
+    if (found.kind === 'approval_needed') { live.question = found.data; if (!live.rest || live.here || found.data.each) { Crew.chime('ask'); nudge(`${who(live.agent)} needs your answer`, live.prompt.trim().split('\n')[0], keyOf(live)); } }
     if (found.kind === 'approval_answered' || found.kind === 'ended') live.question = null;
   }
   if (found.event === 'finished') {
     if (found.error) toast(found.error);
     if (!live.run && S.at === keyOf(live)) { S.fields.draft = live.prompt; go('start'); }  // it never began, so the words come back
-    if (!found.error && S.logs[live.run]?.findLast(event => event.kind === 'ended')?.data.status === 'done') cheer(keyOf(live));
+    if (!found.error && S.logs[live.run]?.findLast(event => event.kind === 'ended')?.data.status === 'done') { cheer(keyOf(live)); Crew.chime('done'); }
     delete S.live[found.ticket];
     delete S.reviews[live.workspace];
     delete S.files[live.workspace];
@@ -141,19 +141,20 @@ const called = agent => Crew.look.crew && agent in AGENTS ? `${Crew.name(agent)}
 const glad = {};  // what just went well, for a few seconds
 function cheer(key) { glad[key] = Date.now() + 4000; setTimeout(draw, 4100); }
 function poseOf({ key, live, status }) {
-  if (live) return live.question ? 'ask' : live.run ? Crew.doing(S.logs[live.run] ?? [], tool => DOING[tool]?.[0]) : 'think';
+  if (live) return live.question ? 'ask' : live.queued && !live.run ? 'queue' : live.run ? Crew.doing(S.logs[live.run] ?? [], tool => DOING[tool]?.[0]) : 'think';
   if (S.data.paused) return 'sleep';
   if (glad[key] > Date.now()) return 'done';
   return ['blocked', 'failed'].includes(status) ? 'sad' : 'idle';
 }
-const SAYS = { think: 'is thinking', read: 'is reading', edit: 'is editing', cmd: 'is running something', search: 'is searching', ask: 'needs your answer', oops: 'hit a problem', sad: 'needs a hand', done: 'is done!', sleep: 'is asleep while everything is paused', idle: 'is ready when you are' };
+const SAYS = { think: 'is thinking', read: 'is reading', edit: 'is editing', cmd: 'is running something', search: 'is searching', ask: 'needs your answer', oops: 'hit a problem', sad: 'needs a hand', done: 'is done!', sleep: 'is asleep while everything is paused', idle: 'is ready when you are', queue: 'has your next note ready', mug: 'is taking a cozy sip', yoyo: 'is practicing a trick', dizzy: 'is a little dizzy!', lounge: 'is chiming in', tired: 'is running low on energy' };
 const SEATS = { edit: 24, cmd: 48, search: 12, done: 36, oops: 36, sad: 36 };
 // The character that sits on the message box of a conversation.
 function perch(group) {
   if (!Crew.look.crew || !(group.agent in AGENTS)) return '';
-  const pose = poseOf(group);
+  const pose = poseOf(group), badge = group.box ? 'box' : group.here ? 'here' : '';
+  const seed = group.key.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
   Crew.walk.to = SEATS[pose] ?? 0;
-  return `<div class="perch"><button type="button" id="hero" tabindex="-1" aria-hidden="true">${Crew.canvas(group.agent, pose, 3, false)}</button><p role="status"><b>${esc(Crew.name(group.agent))}</b> ${group.live && !group.live.run ? 'is getting ready' : SAYS[pose]}</p></div>`;
+  return `<div class="perch"><button type="button" id="hero" tabindex="-1" aria-hidden="true">${Crew.canvas(group.agent, pose, 3, false, badge)}</button><p role="status"><b>${esc(Crew.name(group.agent))}</b> ${group.live && !group.live.run ? 'is getting ready' : Crew.sayOf(pose, SAYS[pose], seed)}</p></div>`;
 }
 function when(stamp) {
   const then = new Date(stamp), minutes = Math.round((Date.now() - then) / 60000);
@@ -184,7 +185,7 @@ function side() {
     return list.length ? `<details class="agent" data-folder="${esc(key)}" ${S.shut.has(key) ? '' : 'open'}><summary>${mark(agent, busy ? poseOf(busy) : 'sleep')}<b>${esc(called(agent))}</b><small>${list.length}</small><button class="show" data-show="${agent}" data-project="${esc(project)}" aria-label="Open the folder with these conversations" title="Open the folder with these conversations">${icon('folder')}</button></summary>${list.map(group => row(group, true)).join('')}</details>` : '';
   }).join('');
   const first = all.filter(group => LABELS[group.status][1]), rest = all.filter(group => !LABELS[group.status][1]);
-  return `<nav class="side" aria-label="Runs"><button class="new" id="new">${icon('plus')}New run<kbd>Ctrl N</kbd></button><div class="list">${first.length ? `<h3>Waiting for you</h3>${first.map(group => row(group)).join('')}` : ''}${[...new Set(rest.map(group => group.project))].map(project => `<h3>${esc(folder(project))}</h3>${folders(project)}`).join('')}${all.length ? '' : `<p class="empty">${put ? 'Every chat is in the archive.' : 'Your runs will appear here.'}</p>`}${S.archive.older ? `<button class="tidy" id="tidy" title="Keeps the newest three of each agent, and any that wait for you">${icon('store')}Archive ${S.archive.older} older chat${S.archive.older > 1 ? 's' : ''}</button>` : ''}</div>
+  return `<nav class="side" aria-label="Runs"><button class="new" id="new" data-ledge="new">${icon('plus')}New run<kbd>Ctrl N</kbd></button><div class="list">${first.length ? `<h3>Waiting for you</h3>${first.map(group => row(group)).join('')}` : ''}${[...new Set(rest.map(group => group.project))].map(project => `<h3>${esc(folder(project))}</h3>${folders(project)}`).join('')}${all.length ? '' : `<p class="empty">${put ? 'Every chat is in the archive.' : 'Your runs will appear here.'}</p>`}${S.archive.older ? `<button class="tidy" id="tidy" title="Keeps the newest three of each agent, and any that wait for you">${icon('store')}Archive ${S.archive.older} older chat${S.archive.older > 1 ? 's' : ''}</button>` : ''}</div>
   <div class="foot"><button id="archive">${icon('store')}Archive${put ? `<small>${put}</small>` : ''}</button><button id="boxes">${icon('box')}Boxes and projects</button><button id="lounge" class="${talks().some(asks) ? 'need' : ''}">${icon('talk')}Agent Lounge${talks().some(asks) ? '<i class="dot"></i>' : ''}</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
 }
 
@@ -225,7 +226,7 @@ function log(run, agent) {
 }
 function question(data, here) {
   const parts = Diff.proposed(data.tool, data.input), command = data.input.command, asks = ASKS[data.tool], what = asks && subject(data);
-  return `<section class="ask" aria-label="Approval needed"><header>${icon(asks ? DOING[data.tool][0] : command ? 'cmd' : 'edit')}${asks ? asks : command ? 'Run this command?' : parts ? 'Make this edit?' : `Allow this? ${esc(data.tool)}`} <code>${command ? '' : esc(data.path)}</code></header>
+  return `<section class="ask" data-ledge="ask" aria-label="Approval needed"><header>${icon(asks ? DOING[data.tool][0] : command ? 'cmd' : 'edit')}${asks ? asks : command ? 'Run this command?' : parts ? 'Make this edit?' : `Allow this? ${esc(data.tool)}`} <code>${command ? '' : esc(data.path)}</code></header>
   ${command ? `<pre class="diff" tabindex="0">${esc(command).split('\n').map((line, n) => `<div><span></span><span>${n ? '' : '$'}</span><span>${line}</span></div>`).join('')}</pre>${data.input.reason ? `<p class="pad">${esc(data.input.reason)}</p>` : ''}`
     : what ? `<p class="pad"><b>${esc(what)}</b></p>${data.input.prompt ? `<pre class="diff pad" tabindex="0">${esc(data.input.prompt)}</pre>` : ''}${data.input.arguments ? `<pre class="diff pad" tabindex="0">${esc(JSON.stringify(data.input.arguments, null, 2))}</pre><p class="pad">This is outside the box, so it can reach whatever this tool can.</p>` : ''}`
     : parts ? parts.map(part => (parts.length > 1 ? `<p class="pad mono">${esc(part.name)}</p>` : '') + rows(part.rows)).join('') : `<pre class="diff pad" tabindex="0">${esc(JSON.stringify(data.input, null, 2))}</pre>`}
@@ -357,8 +358,9 @@ function start() {
   ${S.data.projects.length ? `<form class="compose" id="begin" data-ledge="begin">${attached()}<textarea id="draft" rows="3" aria-label="What should be done" placeholder="Describe a change, or ask a question about the project. Type @ to mention a file">${field('draft')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files">${icon('clip')}</button><select id="project" aria-label="Project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === S.project ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select>${S.pick.map(agent => pickModel(agent)).join('')}<select id="where" aria-label="Where it runs"><option value="box">In its box</option><option value="here" ${S.here ? 'selected' : ''}>On this PC</option></select><label class="switch"><input type="checkbox" id="write" ${S.write ? 'checked' : ''}>Can make changes</label><button class="go" ${S.data.paused ? 'disabled' : ''}>${S.pick.length > 1 ? `Start ${S.pick.length} runs` : 'Start'}</button></div>${uses(S.pick, S.project)}${S.here ? `<p class="open-air">${icon('info')}<span><b>No box around this one.</b> It works in a copy of the project and asks before edits and commands. But a command you allow can reach anything on this PC, and it may read files without asking.</span></p>${S.pick.includes('codex') ? lighter() : ''}` : ''}</form>`
     : '<p>Add a project to begin. It has to be a folder that uses Git. Agents only ever work on a copy of it.</p><div class="row"><button class="go" id="add">Add a project</button></div>'}
   <div class="who" role="group" aria-label="Agents">${Object.entries(AGENTS).map(([key, each]) => {
-    const all = S.usage[key]?.limits ?? [], week = all.find(limit => /week/i.test(limit.label)) ?? all[0];
-    return `<div class="card">${tier(key)}<button type="button" data-pick="${key}" aria-pressed="${S.pick.includes(key)}" ${ready(key) ? '' : 'disabled'}>${mark(key, S.pick.includes(key) && !S.data.paused ? 'idle' : 'sleep', 2)}<b>${esc(Crew.look.crew ? Crew.name(key) : each.name)}</b><small>${Crew.look.crew ? `${each.name}<br>` : ''}${!ready(key) ? S.here ? 'Only runs in its box' : 'Set up its box first' : key === 'local' ? 'Free, on this PC' : week ? `${100 - Math.round(week.used)}% ${/week/i.test(week.label) ? 'of the week ' : ''}left` : ' '}${bills(key)}</small></button></div>`;
+    const all = S.usage[key]?.limits ?? [], week = all.find(limit => /week/i.test(limit.label)) ?? all[0], tired = week && week.used >= 85;
+    const pose = !ready(key) || S.data.paused ? 'sleep' : tired ? 'tired' : S.pick.includes(key) ? 'idle' : 'sleep';
+    return `<div class="card">${tier(key)}<button type="button" data-pick="${key}" aria-pressed="${S.pick.includes(key)}" ${ready(key) ? '' : 'disabled'}>${mark(key, pose, 2)}<b>${esc(Crew.look.crew ? Crew.name(key) : each.name)}</b><small>${Crew.look.crew ? `${each.name}<br>` : ''}${!ready(key) ? S.here ? 'Only runs in its box' : 'Set up its box first' : key === 'local' ? 'Free, on this PC' : week ? `${100 - Math.round(week.used)}% ${/week/i.test(week.label) ? 'of the week ' : ''}left` : ' '}${bills(key)}</small></button></div>`;
   }).join('')}</div><p class="note">Pick more than one to give them the same job and compare. Each works on its own copy of the project.</p></div></section>`;
 }
 
@@ -373,14 +375,19 @@ function usage() {
   }).join('')}<p class="note">The agents’ own programs don’t say when you’re billed, so type each date in once. It moves on by itself after that.</p></div></section>`;
 }
 
-const SEASON_NAMES = { auto: 'Follow the calendar', winter: 'Winter snow', spring: 'Spring petals', summer: 'Summer fireflies', autumn: 'Autumn leaves', off: 'Off' };
+const SEASON_NAMES = { auto: 'Follow the calendar', winter: 'Winter snow', spring: 'Spring petals & rain', summer: 'Summer fireflies', autumn: 'Autumn leaves', off: 'Off' };
 const ACCENT_NAMES = { orange: 'Orange', lime: 'Lime', blueberry: 'Blueberry', strawberry: 'Strawberry' };
+const TIME_NAMES = { auto: 'Follow the clock', morning: 'Morning glow', golden: 'Golden hour', night: 'Night stars', off: 'Off' };
+const GEAR_MODES = { auto: 'Match season & holidays', custom: 'Pick for each agent', off: 'None' };
+const GEAR_NAMES = { auto: 'Auto', none: 'None', scarf: 'Scarf', flower: 'Flower', shades: 'Sunglasses', hat: 'Autumn hat', santa: 'Santa hat', witch: 'Witch hat', beanie: 'Beanie', crown: 'Crown', bow: 'Bow', headphones: 'Headphones', wizard: 'Wizard hat' };
 function looks() {
   const { look } = Crew, option = (names, picked) => key => `<option value="${key}" ${key === picked ? 'selected' : ''}>${names[key]}</option>`;
   return `<section class="page"><div><h1>Crew and look</h1><p>Each agent has a character that shows what it’s really doing. A new name shows everywhere straight away, and an empty box brings the first name back.</p>
   <div class="cast">${Object.entries(AGENTS).map(([key, each]) => `<label>${Crew.canvas(key, 'idle', 3, false)}<span>${each.name}<small>${Crew.CREW[key].fruit}</small></span><input id="name-${key}" data-name="${key}" value="${esc(S.fields[`name-${key}`] ?? Crew.look.names[key] ?? Crew.name(key))}" placeholder="${Crew.CREW[key].name}" maxlength="16" autocomplete="off" spellcheck="false" aria-label="Name for ${each.name}"></label>`).join('')}</div>
-  <div class="plan"><label class="switch"><input type="checkbox" id="crew-on" ${look.crew ? 'checked' : ''}>Show the crew</label></div>
-  <div class="plan"><label class="row wrap pick">Seasons<select id="season">${['auto', ...Crew.SEASONS, 'off'].map(option(SEASON_NAMES, look.season)).join('')}</select></label><p class="note">Brush the snow away with your mouse. It stays behind the words, and never falls over changes you review.</p></div>
+  <div class="plan"><label class="switch"><input type="checkbox" id="crew-on" ${look.crew ? 'checked' : ''}>Show the crew</label><label class="switch"><input type="checkbox" id="weather-on" ${look.weather ? 'checked' : ''}>Falling weather &amp; ledge piles</label><label class="switch"><input type="checkbox" id="holidays-on" ${look.holidays ? 'checked' : ''}>Holiday extras (lights, bats, hearts, fireworks)</label><label class="switch"><input type="checkbox" id="fidgets-on" ${look.fidgets ? 'checked' : ''}>Idle fidgets &amp; poke easter eggs</label><label class="switch"><input type="checkbox" id="fx-on" ${look.uiEffects ? 'checked' : ''}>UI shimmer, playful lines &amp; themed bursts</label><label class="switch"><input type="checkbox" id="sound-on" ${look.sound ? 'checked' : ''}>Gentle 8-bit chimes</label></div>
+  <div class="plan"><label class="row wrap pick">Seasons<select id="season">${['auto', ...Crew.SEASONS, 'off'].map(option(SEASON_NAMES, look.season)).join('')}</select></label><p class="note">Brush snow or autumn leaves away with your mouse. Spring adds occasional gentle rain and a growing sprout during long runs.</p></div>
+  <div class="plan"><label class="row wrap pick">Time of day<select id="day-night">${['auto', ...Crew.TIMES].map(option(TIME_NAMES, look.dayNight)).join('')}</select></label><p class="note">Adds a warm morning or golden-hour tint, or twinkling pixel stars and occasional shooting stars at night.</p></div>
+  <div class="plan"><label class="row wrap pick">Accessories<select id="accessories">${Object.keys(GEAR_MODES).map(option(GEAR_MODES, look.accessories)).join('')}</select></label>${look.accessories === 'custom' ? `<div class="gear">${Object.entries(AGENTS).map(([key, each]) => `<label>${esc(Crew.name(key))} (${each.name})<select data-gear="${key}">${Crew.ACCESSORIES.map(option(GEAR_NAMES, look.perAgent[key] ?? 'auto')).join('')}</select></label>`).join('')}</div>` : ''}</div>
   <div class="plan"><label class="row wrap pick">Colour<select id="accent">${Crew.ACCENTS.map(option(ACCENT_NAMES, look.accent)).join('')}</select></label></div>
   <div class="plan"><label class="switch"><input type="checkbox" id="notify" ${S.notify ? 'checked' : ''}>Windows notifications</label><p class="note">When an agent is done or needs you, and you’re looking at something else.</p></div>
   <p class="note">If animation effects are off in Windows, the crew sits still and there’s no weather.</p></div></section>`;
@@ -439,7 +446,7 @@ function lounge() {
   const button = (what, text, meeting, kind = 'plain', request = '') => `<button class="${kind}" data-talk="${what}" data-meeting="${esc(meeting.id)}" data-request="${esc(request)}" ${what === 'again' && off ? 'disabled' : ''}>${text}</button>`;
   const card = each => `<details class="plan meeting" data-folder="talk ${esc(each.id)}" ${S.shut.has(`talk ${each.id}`) ? '' : 'open'}><summary><b>${esc(each.topic)}</b>${each.here ? ' <span class="tag open" title="These agents ran on this PC, outside any box">On this PC</span>' : ''}<small class="${asks(each) ? 'need' : ''}">${TALKS[each.state]} · ${esc(each.repository)} · ${when(each.started)}</small></summary>
   ${each.posts.map(one => post(one, each)).join('')}
-  ${each.turn ? `<p class="step">${mark(each.turn, 'think')}${esc(each.names[each.turn])} is ${each.last ? 'writing the summary' : 'writing'}…</p>` : ''}
+  ${each.turn ? `<p class="step">${mark(each.turn, 'lounge')}${esc(each.names[each.turn])} is ${each.last ? 'writing the summary' : 'writing'}…</p>` : ''}
   ${each.asking ? `<section class="ask" aria-label="Approval needed"><header>${icon('talk')}Post this for ${esc(each.names[each.asking.agent])}?</header><div class="body"><p class="step">It goes to ${esc(each.repository)}, which is ${each.asking.rest ? 'private' : 'public'}, from ${esc(each.accounts?.[each.asking.agent] ?? each.account)}.</p>${words(each.asking.text)}${each.asking.worries.map(one => `<p class="warn">${esc(one)}</p>`).join('')}</div><footer>${button('yes', 'Post it', each, 'go', each.asking.id)}${each.asking.rest ? button('rest', 'Post it and the rest', each, 'plain', each.asking.id) : ''}${button('no', 'Don’t post', each, 'plain', each.asking.id)}</footer></section>` : ''}
   ${each.note ? `<p class="step">${icon('info')}<span>${esc(each.note)}</span></p>` : ''}
   <div class="row wrap"><button class="plain" data-pull="${esc(each.url)}">Open on GitHub</button>${each.state === 'talking' ? button('stop', 'Stop', each, 'bad') : ''}${['open', 'stopped'].includes(each.state) ? button('again', 'Carry on', each) + button('close', 'Close the thread', each) : ''}</div></details>`;
@@ -794,6 +801,7 @@ function answer(allow, rest = false, note = '') {
   const live = current()?.live;
   if (!live?.question) return;
   const request = live.question.id;
+  if (allow) Crew.burstLedge('ask');
   live.question = null;
   live.rest ||= rest;
   delete S.fields.instead;
@@ -819,7 +827,7 @@ const CLICKS = {
   boxes: () => { attempt(refresh()); findServers(); findSkills(); findTools(); go('boxes'); },
   looks: () => go('looks'),
   archive: () => go('archive'),
-  tidy: () => attempt(call('archive_older').then(many => { toast(`${many} chat${many === 1 ? '' : 's'} archived. They’re under Archive.`); return refresh(); })),
+  tidy: () => attempt(call('archive_older').then(many => { Crew.burstLedge('new'); toast(`${many} chat${many === 1 ? '' : 's'} archived. They’re under Archive.`); return refresh(); })),
   'sure-yes': () => { const { doing } = S.sure; S.sure = null; sure(); doing(); },
   'sure-no': () => { S.sure = null; sure(); draw(); },
   'delete-all': () => remove(groups().filter(group => group.archived).map(group => group.key)),
@@ -872,7 +880,7 @@ document.addEventListener('click', event => {
   else if (pick) { S.pick = S.pick.includes(pick) ? S.pick.filter(each => each !== pick) : [...S.pick, pick]; if (!S.pick.length) S.pick = [pick]; S.menu = null; draw(); }
   else if (at.dataset.box) attempt(tend(at.dataset.box, kind));
   else if (step) invoke('open_console', { step, kind }).then(() => toast('Finish in the terminal that opened, then come back here.'), toast);
-  else if (at.dataset.put) attempt(call('archive_put', { keys: [at.dataset.put] }).then(() => { if (S.view === 'run' && S.at === at.dataset.put) go('start'); return refresh(); }));
+  else if (at.dataset.put) attempt(call('archive_put', { keys: [at.dataset.put] }).then(() => { Crew.burstLedge('new'); if (S.view === 'run' && S.at === at.dataset.put) go('start'); return refresh(); }));
   else if (at.dataset.back) attempt(call('archive_back', { keys: [at.dataset.back] }).then(refresh));
   else if (at.dataset.delete) remove([at.dataset.delete]);
   else if (at.dataset.tier) go('usage');
@@ -906,7 +914,7 @@ document.addEventListener('submit', event => {
   }
   if (event.target.id === 'keep') {
     const { snapshot } = S.reviews[group.workspace];
-    attempt(call('accept', { workspace: group.workspace, snapshot, message: $('msg').value }).then(() => { cheer(group.key); Crew.party(); return refresh(); }, error => { delete S.reviews[group.workspace]; load(); throw error; }));
+    attempt(call('accept', { workspace: group.workspace, snapshot, message: $('msg').value }).then(() => { cheer(group.key); Crew.party(); Crew.burstLedge('reply'); Crew.chime('keep'); return refresh(); }, error => { delete S.reviews[group.workspace]; load(); throw error; }));
   }
 });
 document.addEventListener('input', ({ target }) => {
@@ -917,8 +925,19 @@ document.addEventListener('input', ({ target }) => {
   else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value;
 });
 document.addEventListener('change', ({ target }) => {
-  if (['crew-on', 'season', 'accent'].includes(target.id)) {
-    Crew.save(target.id === 'crew-on' ? { crew: target.checked } : { [target.id]: target.value });
+  const crewChecks = { 'crew-on': 'crew', 'weather-on': 'weather', 'holidays-on': 'holidays', 'fidgets-on': 'fidgets', 'fx-on': 'uiEffects', 'sound-on': 'sound' };
+  const crewSelects = { season: 'season', accent: 'accent', 'day-night': 'dayNight', accessories: 'accessories' };
+  if (target.id in crewChecks) {
+    Crew.save({ [crewChecks[target.id]]: target.checked });
+    if (target.id === 'sound-on' && target.checked) Crew.chime('poke');
+    draw();
+  }
+  if (target.id in crewSelects) {
+    Crew.save({ [crewSelects[target.id]]: target.value });
+    draw();
+  }
+  if (target.dataset.gear) {
+    Crew.save({ perAgent: { ...Crew.look.perAgent, [target.dataset.gear]: target.value } });
     draw();
   }
   if (target.dataset.tools) {
