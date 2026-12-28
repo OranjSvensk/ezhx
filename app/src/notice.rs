@@ -43,19 +43,29 @@ fn windows_notice(app: AppHandle, title: &str, body: &str, about: String) -> win
 
     let id = HSTRING::from(app.config().identifier.as_str());
     // Windows only shows these for programs it knows by name, and this one has no installer to tell it.
-    let name: Vec<u16> = "ezhx\0".encode_utf16().collect();
-    let key = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{id}"));
-    unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            &key,
-            w!("DisplayName"),
-            REG_SZ.0,
-            Some(name.as_ptr().cast()),
-            (name.len() * 2) as u32,
-        )
+    static REGISTERED: std::sync::Once = std::sync::Once::new();
+    let mut reg_err = None;
+    REGISTERED.call_once(|| {
+        let name: Vec<u16> = "ezhx\0".encode_utf16().collect();
+        let key = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{id}"));
+        if let Err(err) = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                w!("DisplayName"),
+                REG_SZ.0,
+                Some(name.as_ptr().cast()),
+                (name.len() * 2) as u32,
+            )
+        }
+        .ok()
+        {
+            reg_err = Some(err);
+        }
+    });
+    if let Some(err) = reg_err {
+        return Err(err);
     }
-    .ok()?;
 
     let page: XmlDocument = ToastNotificationManager::GetTemplateContent(ToastTemplateType::ToastText02)?;
     let lines = page.GetElementsByTagName(h!("text"))?;

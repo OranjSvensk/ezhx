@@ -165,8 +165,11 @@ class Program:
                 if "method" in found:
                     if "id" in found:  # it may not ask for anything back, such as a prompt for a model
                         self._send(id=found["id"], error={"code": -32601, "message": "Not available here."})
-                elif place := self._waiting.pop(found.get("id"), None):
-                    place.put(found)
+                elif "id" in found:
+                    with self._lock:
+                        place = self._waiting.pop(found.get("id"), None)
+                    if place:
+                        place.put(found)
         finally:
             with self._lock:
                 self._over = True
@@ -189,7 +192,8 @@ class Program:
         except queue.Empty:
             raise HarnessError("It took too long to answer.") from None
         finally:
-            self._waiting.pop(number, None)
+            with self._lock:
+                self._waiting.pop(number, None)
 
     def tell(self, method):
         self._send(method=method)
@@ -455,10 +459,13 @@ class Gate:
         return result
 
     def owns(self, number):
-        return number in self._waiting
+        with self._lock:
+            return number in self._waiting
 
     def answer(self, number, decision):
-        if place := self._waiting.get(number):
+        with self._lock:
+            place = self._waiting.get(number)
+        if place:
             place.put(decision)
 
 

@@ -33,7 +33,7 @@ pub fn open(step: &str, kind: &str) -> Result<(), String> {
 pub fn open(step: &str, kind: &str) -> Result<(), String> {
     let arguments = arguments(step, kind)?.join(" ");
     _ = (Command::new("true"), program()?);
-    Err(format!("Run this in a terminal: harness {arguments}"))
+    Err(format!("Run this in a terminal: ezhx {arguments}"))
 }
 
 /// Whether an address is one pull request or discussion on GitHub, and nothing else.

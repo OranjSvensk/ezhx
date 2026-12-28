@@ -58,7 +58,11 @@ def connect(process):
     process.send(json.dumps({"type": "control_request", "request_id": "hello", "request": {"subtype": "initialize"}}))
     for found in messages(process, ANSWER_SECONDS):
         if found.get("type") == "control_response":
-            return found["response"].get("response") or {}
+            response = found.get("response") or {}
+            if response.get("subtype") == "error":
+                detail = response.get("error") or "couldn't start"
+                raise HarnessError(f"{NAME}: {str(detail)[:300]}")
+            return response.get("response") or {}
     raise HarnessError(f"{NAME} closed before it was ready. {process.last_error()}".strip())
 
 

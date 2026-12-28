@@ -55,7 +55,7 @@ function hear(line) {
   }
   if (found.event === 'run') {
     (S.logs[live.run] ??= []).push({ kind: found.kind, data: found.data });
-    if (found.kind === 'approval_needed') { live.question = found.data; if (!live.rest || live.here) nudge(`${who(live.agent)} needs your answer`, live.prompt.trim().split('\n')[0], keyOf(live)); }
+    if (found.kind === 'approval_needed') { live.question = found.data; if (!live.rest || live.here || found.data.each) nudge(`${who(live.agent)} needs your answer`, live.prompt.trim().split('\n')[0], keyOf(live)); }
     if (found.kind === 'approval_answered' || found.kind === 'ended') live.question = null;
   }
   if (found.event === 'finished') {
@@ -376,12 +376,12 @@ function usage() {
 const SEASON_NAMES = { auto: 'Follow the calendar', winter: 'Winter snow', spring: 'Spring petals', summer: 'Summer fireflies', autumn: 'Autumn leaves', off: 'Off' };
 const ACCENT_NAMES = { orange: 'Orange', lime: 'Lime', blueberry: 'Blueberry', strawberry: 'Strawberry' };
 function looks() {
-  const { look } = Crew, option = names => key => `<option value="${key}" ${[look.season, look.accent].includes(key) ? 'selected' : ''}>${names[key]}</option>`;
+  const { look } = Crew, option = (names, picked) => key => `<option value="${key}" ${key === picked ? 'selected' : ''}>${names[key]}</option>`;
   return `<section class="page"><div><h1>Crew and look</h1><p>Each agent has a character that shows what it’s really doing. A new name shows everywhere straight away, and an empty box brings the first name back.</p>
   <div class="cast">${Object.entries(AGENTS).map(([key, each]) => `<label>${Crew.canvas(key, 'idle', 3, false)}<span>${each.name}<small>${Crew.CREW[key].fruit}</small></span><input id="name-${key}" data-name="${key}" value="${esc(S.fields[`name-${key}`] ?? Crew.look.names[key] ?? Crew.name(key))}" placeholder="${Crew.CREW[key].name}" maxlength="16" autocomplete="off" spellcheck="false" aria-label="Name for ${each.name}"></label>`).join('')}</div>
   <div class="plan"><label class="switch"><input type="checkbox" id="crew-on" ${look.crew ? 'checked' : ''}>Show the crew</label></div>
-  <div class="plan"><label class="row wrap pick">Seasons<select id="season">${['auto', ...Crew.SEASONS, 'off'].map(option(SEASON_NAMES)).join('')}</select></label><p class="note">Brush the snow away with your mouse. It stays behind the words, and never falls over changes you review.</p></div>
-  <div class="plan"><label class="row wrap pick">Colour<select id="accent">${Crew.ACCENTS.map(option(ACCENT_NAMES)).join('')}</select></label></div>
+  <div class="plan"><label class="row wrap pick">Seasons<select id="season">${['auto', ...Crew.SEASONS, 'off'].map(option(SEASON_NAMES, look.season)).join('')}</select></label><p class="note">Brush the snow away with your mouse. It stays behind the words, and never falls over changes you review.</p></div>
+  <div class="plan"><label class="row wrap pick">Colour<select id="accent">${Crew.ACCENTS.map(option(ACCENT_NAMES, look.accent)).join('')}</select></label></div>
   <div class="plan"><label class="switch"><input type="checkbox" id="notify" ${S.notify ? 'checked' : ''}>Windows notifications</label><p class="note">When an agent is done or needs you, and you’re looking at something else.</p></div>
   <p class="note">If animation effects are off in Windows, the crew sits still and there’s no weather.</p></div></section>`;
 }
@@ -423,7 +423,13 @@ async function meet() {
   await findLounge();
 }
 async function talk(what, meeting, request) {
-  if (request) { const found = talks().find(each => each.id === meeting); if (found) found.asking = null; draw(); await call('lounge_answer', { meeting, request, allow: what !== 'no', rest: what === 'rest' }); }
+  if (request) {
+    const found = talks().find(each => each.id === meeting), before = found?.asking;
+    if (found) found.asking = null;
+    draw();
+    try { await call('lounge_answer', { meeting, request, allow: what !== 'no', rest: what === 'rest' }); }
+    catch (error) { if (found) found.asking = before; draw(); throw error; }
+  }
   else await call(`lounge_${what}`, { meeting });
   await findLounge();
 }
@@ -450,9 +456,9 @@ function lounge() {
 
 // Old chats, put away or gone ---------------------------------------------------------------------
 function sure() {
-  document.querySelector('.leave')?.remove();
+  $('sure-dialog')?.remove();
   if (!S.sure) return;
-  document.body.insertAdjacentHTML('beforeend', `<div class="leave" role="alertdialog" aria-label="Are you sure?"><p>${esc(S.sure.ask)}</p><span>${esc(S.sure.more)}</span><div class="row"><button class="go stop" id="sure-yes">${esc(S.sure.yes)}</button><button class="plain" id="sure-no">Cancel</button></div></div>`);
+  document.body.insertAdjacentHTML('beforeend', `<div id="sure-dialog" class="leave" role="alertdialog" aria-label="Are you sure?"><p>${esc(S.sure.ask)}</p><span>${esc(S.sure.more)}</span><div class="row"><button class="go stop" id="sure-yes">${esc(S.sure.yes)}</button><button class="plain" id="sure-no">Cancel</button></div></div>`);
   $('sure-no').focus();
 }
 function remove(keys) {
@@ -553,7 +559,7 @@ function browser(group) {
 }
 
 // A terminal in the agent's box -------------------------------------------------------
-const early = [];
+const early = [], earlyEnded = new Map();
 function shell(group) {
   const mineNow = S.term?.workspace === group.workspace && group.workspace, can = group.box && group.workspace && (group.changes === 'open');
   return `<section class="review" aria-label="Terminal"><header class="head"><div><h1>Terminal</h1><p>${group.box ? 'Inside the box, not on your PC' : 'Only for runs in a box'}</p></div>${mineNow ? '<button class="plain" id="hangup">Close</button>' : ''}</header>${panes(group)}${mineNow ? '<div class="shell" id="slot"></div>'
@@ -572,7 +578,7 @@ async function openTerminal() {
     const { terminal } = await call('terminal_open', { workspace, columns: screen.cols, rows: screen.rows });
     S.term.id = terminal;
     for (const each of early.splice(0)) if (each.terminal === terminal) screen.write(each.text);
-    if (early.ended?.[terminal] !== undefined) return closedTerminal(terminal, early.ended[terminal]);
+    if (earlyEnded.has(terminal)) { const problem = earlyEnded.get(terminal); earlyEnded.delete(terminal); return closedTerminal(terminal, problem); }
   } catch (error) { S.term.screen.dispose(); S.term = null; load(); draw(); throw error; }
   screen.onData(keys => { S.term.queue += keys; sendKeys(); });
   let settle;
@@ -588,7 +594,7 @@ async function sendKeys() {
   term.sending = false;
 }
 function closedTerminal(id, problem) {
-  if (!S.term?.id || S.term.id !== id) { (early.ended ??= {})[id] = problem; return; }
+  if (!S.term?.id || S.term.id !== id) { earlyEnded.set(id, problem); return; }
   const { workspace, screen } = S.term;
   screen.dispose();
   S.term = null;
@@ -731,8 +737,8 @@ function paint() {
 }
 // A link shows where it really goes before it opens, because its words can say anything.
 function ask() {
-  document.querySelector('.leave')?.remove();
-  if (S.link) { document.body.insertAdjacentHTML('beforeend', `<div class="leave" role="dialog" aria-label="Open this link?"><p>Open this in your browser?</p><code>${esc(S.link)}</code><div class="row"><button class="go" id="link-open">Open</button><button class="plain" id="link-stop">Cancel</button></div></div>`); $('link-open').focus(); }
+  $('link-dialog')?.remove();
+  if (S.link) { document.body.insertAdjacentHTML('beforeend', `<div id="link-dialog" class="leave" role="dialog" aria-label="Open this link?"><p>Open this in your browser?</p><code>${esc(S.link)}</code><div class="row"><button class="go" id="link-open">Open</button><button class="plain" id="link-stop">Cancel</button></div></div>`); $('link-open').focus(); }
 }
 let fading;
 function toast(text) {
@@ -772,11 +778,15 @@ async function begin(prompt, agents, project, write, into, images = [], here = f
   }
   stay ? draw() : go('run', first);
 }
+const imageMime = b64 => b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('R0lGOD') ? 'image/gif' : 'image/webp';
 // Your next message, written while the agent worked.
 async function next(live, went) {
   const { words: said, images, write } = live.queued, group = groups().find(each => each.key === keyOf(live));
   if (went && !S.data.paused) try { await begin(said, [live.agent], live.project, write, group?.workspace ?? undefined, images, !!live.here, { group, stay: S.at !== keyOf(live) }); return; } catch (error) { toast(error.message); }
-  if (S.at === keyOf(live)) S.fields.more = [said, S.fields.more].filter(Boolean).join('\n');
+  if (S.at === keyOf(live)) {
+    S.fields.more = [said, S.fields.more].filter(Boolean).join('\n');
+    for (const data of images) S.attached.push({ name: 'image', url: `data:${imageMime(data)};base64,${data}` });
+  }
   draw();
 }
 function answer(allow, rest = false, note = '') {
@@ -808,7 +818,7 @@ const CLICKS = {
   yes: () => answer(true), all: () => answer(true, true), deny: () => answer(false), add: () => attempt(add()), skill: () => attempt(addSkill()),
   stop: () => attempt(call('stop', { ticket: current().live.ticket })),
   discard: () => { const { workspace } = current(); attempt(call('reject', { workspace }).then(refresh)); },
-  'more-models': () => { S.menu.more = true; menu(); }, unqueue: () => { const { live } = current(), { words: said } = live.queued; live.queued = null; S.fields.more = [said, S.fields.more].filter(Boolean).join('\n'); draw(); }, 'link-open': () => { const url = S.link; S.link = null; ask(); invoke('open_link', { url }).catch(toast); }, 'link-stop': () => { S.link = null; ask(); },
+  'more-models': () => { S.menu.more = true; menu(); }, unqueue: () => { const { live } = current(), { words: said, images } = live.queued; live.queued = null; S.fields.more = [said, S.fields.more].filter(Boolean).join('\n'); for (const data of images) S.attached.push({ name: 'image', url: `data:${imageMime(data)};base64,${data}` }); draw(); }, 'link-open': () => { const url = S.link; S.link = null; ask(); invoke('open_link', { url }).catch(toast); }, 'link-stop': () => { S.link = null; ask(); },
   attach: choose, back: () => { S.look = null; draw(); }, connect: () => attempt(openTerminal()), hangup: () => attempt(call('terminal_close', { terminal: S.term.id })),
   'hub-look': () => attempt(hub(false)), 'hub-stop': () => { delete S.pulls[current().workspace]; draw(); },
   small: () => frame().minimize(), big: () => frame().toggleMaximize(), shut: () => attempt(close()), leave: () => attempt(close()), stay: () => { S.closing = false; draw(); },

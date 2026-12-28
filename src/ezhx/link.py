@@ -472,7 +472,7 @@ class Link:
             console = Console(Box(self.store, record["box"]), workspace, columns, rows,
                               lambda name, text: self._send(event="terminal", terminal=name, text=text), self._console_ended)
             self._consoles[console.id] = console
-        console.start(shared=bool(busy))
+            console.start(shared=bool(busy))
         return {"terminal": console.id}
 
     def _console_ended(self, name, problem):

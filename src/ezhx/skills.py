@@ -70,9 +70,19 @@ def add(store, path):
         target = staged / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-    if kept.exists():
-        shutil.rmtree(kept)
-    staged.rename(kept)
+    backup = store.home / "skills" / f".{source.name}.old"
+    shutil.rmtree(backup, ignore_errors=True)
+    had = kept.exists()
+    if had:
+        kept.rename(backup)
+    try:
+        staged.rename(kept)
+    except OSError:
+        if had and backup.exists():
+            backup.rename(kept)
+        raise
+    if had:
+        shutil.rmtree(backup, ignore_errors=True)
     return listed(store)
 
 

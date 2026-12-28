@@ -66,7 +66,10 @@ class Console:
         finally:
             if self._process:
                 stop_tree(self._process)
-                self._process.wait(10)
+                try:
+                    self._process.wait(10)
+                except subprocess.TimeoutExpired:
+                    pass
                 for pipe in (self._process.stdin, self._process.stdout):
                     try:
                         pipe.close()
@@ -84,9 +87,16 @@ class Console:
 
     def resize(self, columns, rows):
         columns, rows = self._size(columns, rows)
+        if self._stop.is_set():
+            return
         self._ready.wait(30)
-        subprocess.run(self.box.command("sh", "-c", f'stty -F "$(cat {self._note})" cols {columns} rows {rows}'), env=self.box.env, capture_output=True,
-                       stdin=subprocess.DEVNULL, timeout=20, creationflags=NO_WINDOW)
+        if self._stop.is_set():
+            return
+        try:
+            subprocess.run(self.box.command("sh", "-c", f'stty -F "$(cat {self._note})" cols {columns} rows {rows}'), env=self.box.env, capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=20, creationflags=NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
     def close(self, seconds=40):
         """End it, and wait until its box is stopped if it was the one holding it."""

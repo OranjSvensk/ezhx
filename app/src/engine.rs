@@ -63,7 +63,7 @@ impl Engine {
         let mut child = hidden(Command::new(program()?).arg("connect"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .spawn()
             .map_err(|error| format!("The harness engine couldn't start ({error})."))?;
         *self.input.lock().unwrap() = child.stdin.take();

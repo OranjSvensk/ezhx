@@ -116,7 +116,13 @@ class Workspaces:
             raise HarnessError("Unknown workspace.") from None
 
     def all(self):
-        return [self.get(path.stem) for path in sorted(self.folder.glob("*.json"), reverse=True)]
+        found = []
+        for path in sorted(self.folder.glob("*.json"), reverse=True):
+            try:
+                found.append(self.get(path.stem))
+            except (HarnessError, ValueError, OSError):
+                continue  # removed concurrently or damaged
+        return found
 
     def _save(self, record, **changes):
         record.update(changes)

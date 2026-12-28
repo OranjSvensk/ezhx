@@ -254,7 +254,7 @@ It tries to find planted secrets, change logs, gain power, reach my PC and home 
 The app has its own small tests.
 
 ```sh
-node --test app/ui/diff.test.js app/ui/crew.test.js
+node --test app/ui/diff.test.js app/ui/crew.test.js app/ui/text.test.js
 cd app && cargo test
 ```
 

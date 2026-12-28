@@ -16,7 +16,14 @@ const Diff = {
       else if (i < a.length && (j >= b.length || same[i + 1][j] >= same[i][j + 1])) { rows.push(['-', i + 1, a[i]]); i++; }
       else { rows.push(['+', j + 1, b[j]]); j++; }
     }
-    return rows.filter((row, n) => rows.slice(Math.max(0, n - 3), n + 4).some(near => near[0] !== ' '));
+    const keep = rows.map((_, n) => rows.slice(Math.max(0, n - 3), n + 4).some(near => near[0] !== ' '));
+    const out = [];
+    for (let n = 0; n < rows.length; n++) {
+      if (!keep[n]) continue;
+      if (out.length && !keep[n - 1]) out.push([' ', '…', '']);
+      out.push(rows[n]);
+    }
+    return out;
   },
 
   // One file's part of a patch.

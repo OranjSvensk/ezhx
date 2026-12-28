@@ -9,6 +9,8 @@ test('compares two versions of a file', () => {
   assert.deepEqual(Diff.compare('', 'x\ny'), [['+', 1, 'x'], ['+', 2, 'y']]);
   const long = Array.from({ length: 40 }, (_, n) => `line ${n}`), changed = long.with(20, 'new');
   assert.equal(Diff.compare(long.join('\n'), changed.join('\n')).length, 8);
+  const twoHunks = long.with(0, 'top').with(39, 'bottom');
+  assert.ok(Diff.compare(long.join('\n'), twoHunks.join('\n')).some(row => row[1] === '…'));
 });
 
 test('splits a patch into files', () => {
