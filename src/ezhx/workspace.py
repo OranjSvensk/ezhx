@@ -18,7 +18,7 @@ from pathlib import Path
 from .core.model import HarnessError
 from .core.safety import private_path, secrets_in
 from .core.store import Store, put, read
-from .process import find
+from .process import NO_WINDOW, find
 from .runtime.ezbx import Box
 
 WORKSPACE_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
@@ -47,7 +47,7 @@ def git(*args, text=True):
         raise HarnessError("Git isn't installed.")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1")
-    done = subprocess.run([program, *SAFE, *map(str, args)], env=env, capture_output=True, stdin=subprocess.DEVNULL)
+    done = subprocess.run([program, *SAFE, *map(str, args)], env=env, capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     if done.returncode:
         reason = done.stderr.decode("utf-8", "replace").strip().splitlines()
         raise HarnessError(f"Git had a problem: {reason[-1][:300] if reason else 'no reason given'}")

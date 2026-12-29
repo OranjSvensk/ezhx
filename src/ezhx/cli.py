@@ -11,7 +11,6 @@ from .core.model import ABILITIES, HarnessError
 from .core.store import Store, default_home
 from .engine import AGENTS, Engine
 from .link import connect as serve_app
-from .process import find
 from .providers import PROVIDERS
 from .runtime.ezbx import BOXES, NETWORK_MODES, SIGN_IN, Box, program, set_up_boxes
 from .terminal import TerminalApprover, plain, show

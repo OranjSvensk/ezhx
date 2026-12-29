@@ -4,7 +4,6 @@ In a box, its own sandbox needs powers the box takes away, so that is switched o
 the boundary. On this computer (here.py) it stays on. It asks before edits and commands in both.
 """
 
-import json
 import re
 import tempfile
 from contextlib import nullcontext

@@ -358,7 +358,7 @@ function show() {
 const DOT = 3, STEP = 4, snap = value => Math.round(value / DOT) * DOT;
 const FALLS = { spring: ['#ffb7d2', '#ffd3e3', '#ff9cc0'], summer: ['#ffd75e', '#ffe99a'], autumn: ['#e0702a', '#c9452b', '#e8a93a', '#9a5a2c'] }, PARTY = ['#ffc53d', '#ff7a9a', '#7cc4ff', '#8ff0a4'];
 const bits = [], stars = [], heaps = new Map();
-let sky, pen, wide = 0, high = 0, ledges = [], swipe = 0, gust = 0, turn = 0, rainTimer = 0, blank = true, shoot = null;
+let sky, pen, flake = '#eef5ff', wide = 0, high = 0, ledges = [], swipe = 0, gust = 0, turn = 0, rainTimer = 0, blank = true, shoot = null;
 const drop = (y = -8, special = false) => ({ x: Math.random() * wide, y, big: special || Math.random() < .3, special, v: .9 + Math.random() * 1.2, p: Math.random() * 6.3, s: 0, c: Math.floor(Math.random() * 12) });
 const burst = (x, y, many, extra = {}) => { if (!calm() && sky) for (let n = 0; n < many; n++) bits.push({ ...drop(y), x, vx: (Math.random() - .5) * 8, vy: -3 - Math.random() * 5, ...extra }); };
 function burstLedge(key) {
@@ -401,7 +401,7 @@ function blow() {
   blank = false;
   turn++;
   pen.clearRect(0, 0, wide, high);
-  const flake = getComputedStyle(sky).color, [mx, my] = mouse ?? [-999, -999];
+  const [mx, my] = mouse ?? [-999, -999];
   // Night stars and occasional shooting star
   if (tod === 'night') {
     for (const s of stars) {
@@ -535,6 +535,7 @@ function dress() {
   document.documentElement.dataset.tod = still ? 'off' : tod;
   document.documentElement.dataset.holiday = still ? 'none' : hol;
   document.documentElement.dataset.fx = still || !look.uiEffects ? 'off' : 'on';
+  if (sky) flake = getComputedStyle(sky).color;
 }
 function save(changes) {
   const beforeSeason = season(), beforeWeather = look.weather;
@@ -573,6 +574,7 @@ function begin(minimised) {
   document.documentElement.addEventListener('pointerleave', () => { mouse = null; });
   addEventListener('resize', measure);
   matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change', () => { dress(); bits.length = 0; pen.clearRect(0, 0, wide, high); show(); });
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', dress);
   let away = false;
   setInterval(async () => { away = !document.hasFocus() && await minimised().catch(() => false); }, 1000);
   addEventListener('focus', () => { away = false; });

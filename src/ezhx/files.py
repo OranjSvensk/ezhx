@@ -3,7 +3,7 @@
 import base64
 import os
 import stat
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 from .core.model import HarnessError, Image
 from .workspace import git, place

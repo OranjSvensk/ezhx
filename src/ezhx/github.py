@@ -16,7 +16,7 @@ from urllib.parse import quote
 from .core.model import HarnessError
 from .core.safety import secrets_in
 from .process import NO_WINDOW, child_env, find
-from .workspace import git, problems
+from .workspace import git, name_statuses, problems
 
 REPOSITORY = re.compile(r"(?:https://(?:[^/@\s]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?", re.I)
 NEVER = {"main", "master", "head"}
@@ -125,20 +125,23 @@ def preview(work, workspace_id):
     if not there:
         raise HarnessError(f"{repository} is empty. Push its main branch yourself first.")
     start = there["object"]["sha"]
-    if subprocess.run([find("git"), "-C", repo, "cat-file", "-e", f"{start}^{{commit}}"], capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW).returncode:
-        raise HarnessError(f"{base} on GitHub has newer commits than this project. Run git fetch in it, then try again.")
+    try:
+        git("-C", repo, "cat-file", "-e", f"{start}^{{commit}}")
+    except HarnessError:
+        raise HarnessError(f"{base} on GitHub has newer commits than this project. Run git fetch in it, then try again.") from None
     commits = [line.split("\0") for line in git("-C", repo, "log", "--topo-order", "--no-show-signature", f"--max-count={MOST + 1}", "--format=%H%x00%P%x00%an%x00%ae%x00%ce%x00%s", f"{start}..{tip}").splitlines()]
     if not commits:
         raise HarnessError("GitHub already has all of this.")
     if len(commits) > MOST:
         raise HarnessError(f"More than {MOST} commits aren't on GitHub yet. Push the earlier ones yourself first.")
     found, names = [], set()
+    inside = lambda *args, **extra: git("-C", repo, *args, **extra)  # noqa: E731
     for sha, parents, *_ in commits:  # each one, since something deleted later is still in the history
-        inside = lambda *args, **extra: git("-C", repo, *args, **extra)  # noqa: E731
         ends = [parents.split()[0] if parents else EMPTY, sha]
-        found += [f"{sha[:8]}: {each}" for each in problems(inside, *ends)]
+        all_names, kept_names = name_statuses(inside, *ends)
+        found += [f"{sha[:8]}: {each}" for each in problems(inside, *ends, file_names=all_names, kept_names=kept_names)]
         found += [f"{sha[:8]}: the commit message looks like it holds {kind}" for kind in secrets_in(git("-C", repo, "log", "-1", "--format=%B", sha))]
-        names |= {name for name in git("-C", repo, "diff-tree", "-r", "--no-commit-id", "--name-only", "-z", *ends).split("\0") if name}
+        names.update(all_names)
     warnings = []
     if not about.get("private"):
         warnings.append("This repository is public. Anyone can read what you send, and removing it later may not undo that.")
