@@ -46,7 +46,14 @@ class BoxedTest(unittest.TestCase):
 
     def noted(self, name="ezbx"):
         path = self.top / f"{name}.json"
-        return json.loads(path.read_text()) if path.exists() else {}
+        for _ in range(20):
+            if not path.exists():
+                return {}
+            try:
+                return json.loads(path.read_text())
+            except (ValueError, PermissionError):
+                time.sleep(0.02)
+        return json.loads(path.read_text())
 
     def calls(self, name):
         return [call for call in self.noted()["calls"] if call[0] == name]

@@ -29,17 +29,27 @@ def messages(process, seconds=None):
 class LiveText:
     """Buffer streamed text chunks so secret redaction sees the full message, never a split token."""
 
+    TAIL = 512
+
     def __init__(self):
-        self._parts = []
+        self._safe, self._tail = [], ""
 
     def add(self, piece):
         if not piece:
             return None
-        self._parts.append(str(piece))
-        return Event("text_delta", {"text": redact("".join(self._parts))})
+        self._tail += str(piece)
+        if len(self._tail) > self.TAIL * 2:
+            cut = len(self._tail) - self.TAIL
+            split = self._tail.rfind("\n", 0, cut)
+            if split > 0:
+                cut = split + 1
+            self._safe.append(redact(self._tail[:cut]))
+            self._tail = self._tail[cut:]
+        return Event("text_delta", {"text": "".join(self._safe) + redact(self._tail)})
 
     def reset(self):
-        self._parts.clear()
+        self._safe.clear()
+        self._tail = ""
 
 
 class RpcTalk:

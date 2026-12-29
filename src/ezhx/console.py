@@ -44,9 +44,11 @@ class Console:
                 problem = self._run()
         except HarnessError as error:
             problem = str(error)
+        except Exception as error:
+            problem = f"The terminal stopped ({type(error).__name__})."
         finally:
             self._ready.set()
-        self._ended(self.id, problem)  # by now its box is stopped, if it was the one holding it
+            self._ended(self.id, problem)  # by now its box is stopped, if it was the one holding it
 
     def _run(self):
         """Pass words along until it closes. Returns a problem to show, or nothing."""

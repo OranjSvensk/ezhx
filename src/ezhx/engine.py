@@ -145,8 +145,8 @@ class Engine:
                     self.work.remember(record["id"], agent, None)
                     notice("The earlier conversation couldn't be carried on. Send your message again to start a new one here.")
         except BaseException:
-            if into:
-                self._shut_if_empty(into)  # a finished chat that couldn't go on is finished again
+            if record:
+                self._shut_if_empty(record["id"])  # a finished or newly created empty copy is closed again
             raise
         if write or into:
             found = self.work.review(record["id"])

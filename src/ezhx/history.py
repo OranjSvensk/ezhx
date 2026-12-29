@@ -57,9 +57,12 @@ def _name(record, runs):
 
 def conversations(store, work, repo=None):
     """Every finished one as (its copy's record, the agent, its runs in order), newest first."""
+    from . import lounge
+    talks = lounge.run_ids(store)
     runs = {}
     for each in reversed(store.runs()):
-        runs.setdefault((each["workspace"], each["provider"]), []).append(each)
+        if each["id"] not in talks:
+            runs.setdefault((each["workspace"], each["provider"]), []).append(each)
     for record in work.all():
         if repo in (None, record["repo"]):
             for agent in NAMES:
@@ -71,6 +74,14 @@ def conversations(store, work, repo=None):
 def files_of(store, work, wanted):
     """The readable files for one copy."""
     return [_project(store, record["repo"]) / NAMES[agent] / _name(record, runs) for record, agent, runs in conversations(store, work, wanted["repo"]) if record["id"] == wanted["id"]]
+
+
+def all_files(store, work):
+    """Map of workspace ID to its readable history files in one pass."""
+    by_id = {}
+    for record, agent, runs in conversations(store, work):
+        by_id.setdefault(record["id"], []).append(_project(store, record["repo"]) / NAMES[agent] / _name(record, runs))
+    return by_id
 
 
 def _step(data):

@@ -186,6 +186,17 @@ class AbilityTests(InABox):
         subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "Link"], check=True)
         self.assertEqual(set(skills.gather(Store(self.home), str(self.repo), "HEAD")), {".agents/skills/greet/SKILL.md"})
 
+    @unittest.skipIf(os.name == "nt", "POSIX execute bits are not stored on Windows")
+    def test_executable_skill_script_keeps_run_bit(self):
+        folder = self.make("runner")
+        script = folder / "scripts" / "tool"
+        script.parent.mkdir(exist_ok=True)
+        script.write_text("#!/bin/sh\necho ok\n")
+        script.chmod(0o755)
+        store = Store(self.home)
+        skills.add(store, str(folder))
+        installed = store.home / "skills" / "runner" / "scripts" / "tool"
+        self.assertTrue(bool(os.lstat(installed).st_mode & 0o100))
 
 
 if __name__ == "__main__":

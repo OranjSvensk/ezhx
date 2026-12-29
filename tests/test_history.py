@@ -98,6 +98,15 @@ class HistoryTests(InABox):
         self.assertEqual(history.gather(store, work, self.project, "claude", but=record["id"]), {})
         self.assertEqual(history.hint({}), "")
 
+    def test_lounge_runs_are_excluded_from_history(self):
+        from ezhx import lounge
+        self.app()
+        store, work, _ = self.spoken(prompt="Agent Lounge: Topic", said="Thoughts")
+        run_id = store.runs()[0]["id"]
+        lounge._save(store, {"id": "m1", "runs": [run_id], "state": "closed", "started": "2026-01-01T00:00:00+00:00"})
+        self.assertEqual(list(history.conversations(store, work)), [])
+        self.assertEqual(history.gather(store, work, self.project, "claude"), {})
+
     def test_a_very_long_one_is_cut(self):
         self.app()
         store, work, _ = self.spoken(said="word " * 40_000)

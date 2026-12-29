@@ -17,7 +17,9 @@ given = {}
 
 def note(**what):
     given.update(what)
-    notes.write_text(json.dumps(given), encoding="utf-8")
+    staged = notes.with_name(f"{notes.name}.{os.getpid()}.tmp")
+    staged.write_text(json.dumps(given), encoding="utf-8")
+    staged.replace(notes)
 
 
 def say(**message):

@@ -35,7 +35,10 @@ def redact(value):
 
 def private_path(path):
     """Whether a file is one that should stay out of Git."""
-    *folders, name = PurePosixPath(path.casefold()).parts
+    parts = PurePosixPath(path.casefold()).parts
+    if not parts:
+        return False
+    *folders, name = parts
     return (bool(PRIVATE_FOLDERS.intersection(folders)) or name in {"agents.md", "claude.md", "gemini.md"}
             or name == ".env" or (name.startswith(".env.") and name != ".env.example")
             or (name.startswith("handoff") and name.endswith(".md")) or name.endswith((".pem", ".pfx", ".p12")))

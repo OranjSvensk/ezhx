@@ -285,8 +285,18 @@ class Workspaces:
         record = self.get(workspace_id)
         if record["state"] == "open":
             raise HarnessError("Keep or discard its changes first.")
-        if not record.get("cleaned") and Path(record["repo"]).exists() and not self._clean(record)["cleaned"]:
-            return False
+        if not record.get("cleaned"):
+            if Path(record["repo"]).exists():
+                if not self._clean(record)["cleaned"]:
+                    return False
+            else:
+                tree = Path(record["aside"]) if record.get("aside") else self._tree(record["id"], record.get("box"))
+                try:
+                    for each in (tree, tree.with_name(f"{tree.name}.extra")):
+                        if each.exists():
+                            shutil.rmtree(raw(each), onexc=lambda remove, path, _: (os.chmod(path, stat.S_IWRITE), remove(path)))
+                except OSError:
+                    return False
         self._path(workspace_id, ".json").unlink(missing_ok=True)
         return True
 

@@ -53,10 +53,12 @@ def lay_out(spec, more=None):
     so the real one is left alone, and no leftover Python files among the changes you review."""
     extra, history = beside(spec.workspace), beside(spec.workspace) / "run.git"
     sweep(extra)
-    for name, (data, _) in {**spec.skills, **(more or {})}.items():
+    for name, (data, runs) in {**spec.skills, **(more or {})}.items():
         path = extra / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+        if runs and os.name != "nt":
+            path.chmod(0o755)
     extra.mkdir(exist_ok=True)
     git("init", "-q", "--bare", history)
     run = (f"--git-dir={history}", f"--work-tree={spec.workspace}", "-c", "user.name=start", "-c", "user.email=start@example.com", "-c", "core.bare=false")
@@ -102,10 +104,14 @@ class HereCodex(Here, Codex):
         settings = [part for each in (*EXTRAS, *light, self._untrusted(spec.workspace), *more) for part in ("-c", each)]
         return Process([*program, *settings, *switches(spec.abilities - {"tools"}), "app-server"], spec.workspace, env)
 
+    @staticmethod
+    def _toml_key(name):
+        return name if name and all(ch.isalnum() or ch in "_-" for ch in name) else json.dumps(name)
+
     def open(self, spec: RunSpec):
         check_model(spec)
         base_env = {**child_env(), **lay_out(spec)}
-        off = [f"mcp_servers.{name}.enabled=false" for name in self._own_tools(spec, base_env)]
+        off = [f"mcp_servers.{self._toml_key(name)}.enabled=false" for name in self._own_tools(spec, base_env)]
         env = {**base_env, **self._key()}
         if self.gate:
             off += [f'mcp_servers.tools.url="{self.gate.url}"', f'mcp_servers.tools.bearer_token_env_var="{KEY_NAME}"', "mcp_servers.tools.enabled=true",

@@ -58,6 +58,14 @@ class LiveStreamingTests(unittest.TestCase):
         stream.reset()
         self.assertIsNone(stream.add(""))
         self.assertEqual(stream.add("fresh").data["text"], "fresh")
+        # Long stream past sliding window still redacts secrets split across chunks.
+        stream.reset()
+        for _ in range(30):
+            stream.add("hello world line of prose\n" * 3)
+        stream.add("secret ghp_")
+        last = stream.add("1234567890abcdef done")
+        self.assertIn("secret [removed] done", last.data["text"])
+        self.assertNotIn("1234567890abcdef", last.data["text"])
 
     def test_runner_does_not_persist_ephemeral_events(self):
         shown = []

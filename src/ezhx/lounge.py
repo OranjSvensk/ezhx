@@ -111,6 +111,11 @@ def listed(store):
     return sorted(found, key=lambda each: each["started"], reverse=True)
 
 
+def run_ids(store):
+    """Every run ID that belongs to a Lounge meeting."""
+    return {run for each in listed(store) for run in each.get("runs") or ()}
+
+
 def recover(store):
     """Mark what a crash or a closed window cut off. The thread itself is still on GitHub."""
     for each in listed(store):

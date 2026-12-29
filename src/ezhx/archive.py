@@ -33,7 +33,7 @@ def listed(store):
 
 def _chats(store, work):
     """Every chat, newest first, as its name, agent, runs and copy's record."""
-    records, talks, chats = {record["tree"]: record for record in work.all()}, {run for each in lounge.listed(store) for run in each["runs"]}, {}
+    records, talks, chats = {record["tree"]: record for record in work.all()}, lounge.run_ids(store), {}
     for run in store.runs():
         if run["id"] not in talks:
             record = records.get(run["workspace"])
@@ -76,7 +76,9 @@ def older(store, work, keep=KEEP):
 def delete(store, work, keys):
     """Delete these for good. Returns how many were."""
     keys, gone = set(keys), []
-    for chat in _chats(store, work):
+    chats = _chats(store, work)
+    history_files = history.all_files(store, work) if any(chat["key"] in keys and chat["record"] for chat in chats) else {}
+    for chat in chats:
         if chat["key"] not in keys:
             continue
         if _busy(chat):
@@ -84,10 +86,10 @@ def delete(store, work, keys):
                 raise HarnessError("Keep or discard its changes first, or wait until it has finished.")
             continue
         if record := chat["record"]:
-            for path in history.files_of(store, work, record):
-                path.unlink(missing_ok=True)
             if not work.forget(record["id"]):
                 continue  # a file in it is still in use, so it stays for next time
+            for path in history_files.get(record["id"], ()):
+                path.unlink(missing_ok=True)
         store.forget([run["id"] for run in chat["runs"]])
         gone.append(chat["key"])
     back(store, gone)

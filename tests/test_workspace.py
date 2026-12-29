@@ -229,7 +229,7 @@ class SafetyTests(unittest.TestCase):
 
     def test_private_files(self):
         self.assertTrue(all(map(private_path, (".env", "a/.env.local", "docs/CLAUDE.md", "agents/x.py", "key.PEM"))))
-        self.assertFalse(any(map(private_path, (".env.example", "src/agent.py", "README.md"))))
+        self.assertFalse(any(map(private_path, ("", ".", ".env.example", "src/agent.py", "README.md"))))
 
     def test_saved_logs_and_prompts_are_screened(self):
         with tempfile.TemporaryDirectory() as home:

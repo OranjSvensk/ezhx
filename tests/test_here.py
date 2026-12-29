@@ -206,6 +206,12 @@ class HereTests(InABox):
         self.assertFalse(handed(spec, str(given / "../run.git/config")))
         self.assertFalse(handed(RunSpec("agy", "x", copy), str(given / "a")))
 
+    def test_codex_quotes_dotted_mcp_server_names(self):
+        self.assertEqual(here.HereCodex._toml_key("mine"), "mine")
+        self.assertEqual(here.HereCodex._toml_key("my-tool_1"), "my-tool_1")
+        self.assertEqual(here.HereCodex._toml_key("my.server"), '"my.server"')
+        self.assertEqual(here.HereCodex._toml_key("my server"), '"my server"')
+
 
 if __name__ == "__main__":
     unittest.main()

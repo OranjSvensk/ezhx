@@ -66,10 +66,12 @@ def add(store, path):
     if source.resolve() == kept.resolve():
         return listed(store)
     shutil.rmtree(staged, ignore_errors=True)
-    for name, (data, _) in files.items():
+    for name, (data, runs) in files.items():
         target = staged / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
+        if runs and os.name != "nt":
+            target.chmod(0o755)
     backup = store.home / "skills" / f".{source.name}.old"
     shutil.rmtree(backup, ignore_errors=True)
     had = kept.exists()

@@ -167,7 +167,7 @@ class Link:
             tickets = {each.run_id: ticket for ticket, each in self._live.items() if each.run_id}
         self._expire()
         away = archive.listed(self.store)["chats"]
-        runs, talks = [], {run for each in lounge.listed(self.store) for run in each["runs"]}
+        runs, talks = [], lounge.run_ids(self.store)
         for each in self.store.runs():
             if each["id"] in talks:
                 continue  # the lounge shows these
@@ -417,12 +417,22 @@ class Link:
             live.run_id, live.box, live.workspace = run_id, record.get("box"), record["id"]
             self._send(event="began", ticket=ticket, run=run_id, workspace=record["id"])
 
+        last_delta = 0.0
+
+        def show(event):
+            nonlocal last_delta
+            if event.kind == "text_delta":
+                now = time.monotonic()
+                if now - last_delta < 0.05:
+                    return
+                last_delta = now
+            self._send(event="run", ticket=ticket, kind=event.kind, data=event.data)
+
         try:
             with self._looking:  # a review that is still stopping the box goes first
                 self._close_consoles(agent)  # an agent gets its box to itself when it starts
             run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, effort=effort, into=into, no_box=no_box, light=light, images=images, abilities=abilities, stop=live.stop, began=began,
-                                             show=lambda event: self._send(event="run", ticket=ticket, kind=event.kind, data=event.data),
-                                             notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
+                                             show=show, notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
             ended = {"run": run_id, "workspace": record["id"] if record else None, "status": self.store.run(run_id)["status"]}
         except HarnessError as error:
             ended = {"run": live.run_id, "workspace": None, "status": "failed", "error": str(error)}

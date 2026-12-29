@@ -507,7 +507,13 @@ class Gated:
                 self._gate.news.put(error)
 
         threading.Thread(target=follow, daemon=True).start()
-        while (found := self._gate.news.get()) is not None:
+        while True:
+            try:
+                found = self._gate.news.get(timeout=0.2)  # short waits, so Ctrl+C works on Windows
+            except queue.Empty:
+                continue
+            if found is None:
+                return
             if isinstance(found, BaseException):
                 raise found
             yield found

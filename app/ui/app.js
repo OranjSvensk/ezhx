@@ -59,14 +59,10 @@ function hear(line) {
   if (found.event === 'run') {
     if (found.kind === 'text_delta') {
       live.streaming = String(found.data?.text ?? '');
-      const el = S.view === 'run' && current()?.live === live ? $('stream') : null;
-      if (el) {
-        el.innerHTML = Text.html(live.streaming, esc);
-        const chat = $('chat');
-        if (chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120) chat.scrollTop = chat.scrollHeight;
-        return;
+      if (S.view === 'run' && current()?.live === live) {
+        if ($('stream')) paintStream(live);
+        else draw();
       }
-      draw();
       return;
     }
     if (found.kind === 'usage_live') {
@@ -101,6 +97,18 @@ function hear(line) {
 }
 
 const ended = new Set();
+let streamFrame = null;
+function paintStream(live) {
+  if (streamFrame) return;
+  streamFrame = requestAnimationFrame(() => {
+    streamFrame = null;
+    const el = S.view === 'run' && current()?.live === live ? $('stream') : null;
+    if (!el) return;
+    el.innerHTML = Text.html(live.streaming, esc);
+    const chat = $('chat');
+    if (chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120) chat.scrollTop = chat.scrollHeight;
+  });
+}
 async function refresh() {
   const [data, archived] = await Promise.all([call('state'), call('archive')]);
   Object.assign(S, { data, archive: archived });
