@@ -76,7 +76,7 @@ class Link:
         self._methods = {name: getattr(self, f"do_{name}") for name in
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
-                          "box_set_up", "box_check", "servers", "skills", "add_skill", "remove_skill",
+                          "box_set_up", "box_configure", "box_net", "box_check", "servers", "skills", "add_skill", "remove_skill",
                           "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send", "open_history",
                           "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing",
                           "archive", "archive_put", "archive_back", "archive_older", "archive_delete", "archive_days")}
@@ -166,7 +166,8 @@ class Link:
             runs.append({name: each[name] for name in ("id", "provider", "mode", "prompt", "status", "detail", "started", "ended")}
                         | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"), "here": bool(record.get("here")),
                            "branch": record.get("branch"), "pull": record.get("pull"), "archived": away.get(record.get("id") or each["id"])})
-        return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES}}
+        return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES},
+                "boxSettings": {kind: Box(self.store, kind).settings() for kind in BOXES}}
 
     # The archive -------------------------------------------------------------------
     def _expire(self):
@@ -506,15 +507,24 @@ class Link:
         self._console(terminal).close()
 
     # Boxes -----------------------------------------------------------------------------------
-    def do_box_set_up(self, kind, url=None):
+    def do_box_set_up(self, kind, url=None, tools="none", allow=(), readonly=(), network=None):
         """Set a box up, or again after an update. Each line of the build is sent as it comes."""
         self._free(kind)
         if url is not None and not LOCAL.fullmatch(str(url)):
             raise HarnessError("Use a model server on this computer, such as http://127.0.0.1:8080")
         try:
-            Box(self.store, kind).set_up(url, said=lambda line: self._send(event="box", kind=kind, text=line), began=lambda process: self._builds.__setitem__(kind, process))
+            Box(self.store, kind).set_up(url, tools=tools, allow=allow, readonly=readonly, network=network,
+                                         said=lambda line: self._send(event="box", kind=kind, text=line), began=lambda process: self._builds.__setitem__(kind, process))
         finally:
             self._builds.pop(kind, None)
+
+    def do_box_configure(self, kind, allow=None, add_allow=(), remove_allow=(), readonly=None, tools=None, network=None):
+        self._free(kind)
+        return Box(self.store, kind).configure(allow=allow, add_allow=add_allow, remove_allow=remove_allow,
+                                               readonly=readonly, tools=tools, network=network)
+
+    def do_box_net(self, kind):
+        return Box(self.store, kind).network_info()
 
     def do_box_check(self, kind):
         self._free(kind)

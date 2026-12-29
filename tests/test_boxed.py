@@ -90,6 +90,60 @@ class BoxedRunTests(BoxedTest):
         self.assertNotIn("--account", local)
         self.assertIn("--url", self.harness("box", "local")[1])
 
+    def test_box_accepts_per_agent_readonly_and_allow_settings(self):
+        docs = self.top / "docs"
+        docs.mkdir()
+        note = self.top / "note.md"
+        note.write_text("hi\n")
+        code, out = self.harness("box", "claude", "--allow", "Registry.NPMJS.org", "--readonly", docs, "--readonly", note)
+        self.assertEqual(code, 0, out)
+        created = self.calls("create")[0]
+        self.assertIn("registry.npmjs.org", created)
+        self.assertEqual(created.count("--readonly"), 2)
+        self.assertIn(str(docs.resolve()), created)
+        self.assertIn(str(note.resolve()), created)
+
+        # Single files require readonly-files from ezbx.
+        code, out = self.harness("box", "codex", "--readonly", note, mode="no-ro-files")
+        self.assertEqual(code, 1)
+        self.assertIn("readonly-files", out)
+
+        # Overlapping ezhx's own folder is refused before calling ezbx.
+        code, out = self.harness("box", "agy", "--readonly", self.home)
+        self.assertEqual(code, 1)
+        self.assertIn("ezhx's own folder", out)
+
+    def test_box_config_updates_settings_without_rebuild(self):
+        self.assertEqual(self.harness("box", "claude")[0], 0)
+        docs = self.top / "docs"
+        docs.mkdir()
+        code, out = self.harness("box-config", "claude", "--add-allow", "Example.COM", "--remove-allow", "old.example", "--readonly", docs, "--tools", "pack:coding")
+        self.assertEqual(code, 0, out)
+        update = self.calls("box")[-1]
+        self.assertEqual(update[:4], ["box", "update", "--box", "harness-claude"])
+        self.assertIn("--add-allow", update)
+        self.assertIn("example.com", update)
+        self.assertIn("--remove-allow", update)
+        self.assertIn("old.example", update)
+        self.assertIn("--readonly", update)
+        self.assertIn(str(docs.resolve()), update)
+        self.assertIn("--tools", update)
+        self.assertIn("pack:coding", update)
+        self.assertIn("rebuild", out)
+
+        # --show reads blocked hosts when running.
+        state_file = self.top / "ezbx.json"
+        state_file.write_text(json.dumps({**self.noted(), "state": "running"}))
+        code, out = self.harness("box-config", "claude", "--show")
+        self.assertEqual(code, 0, out)
+        self.assertIn("registry.npmjs.org", out)
+
+    def test_box_config_refuses_conflicting_flags(self):
+        self.harness("box", "claude")
+        code, out = self.harness("box-config", "claude", "--clear-allow", "--add-allow", "example.com")
+        self.assertEqual(code, 1)
+        self.assertIn("--clear-allow", out)
+
     def test_a_local_model_needs_no_plan(self):
         self.harness("box", "local", "--url", "http://127.0.0.1:8080")
         code, out = self.go("--model", "my-model", kind="local", mode="edit")

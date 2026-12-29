@@ -13,7 +13,7 @@ from .engine import AGENTS, Engine
 from .link import connect as serve_app
 from .process import find
 from .providers import PROVIDERS
-from .runtime.ezbx import BOXES, SIGN_IN, Box, program, set_up_boxes
+from .runtime.ezbx import BOXES, NETWORK_MODES, SIGN_IN, Box, program, set_up_boxes
 from .terminal import TerminalApprover, plain, show
 from .workspace import Workspaces, check_git
 
@@ -62,7 +62,7 @@ def doctor(args, store, work):
                 print("  Newer than the version I tested, so watch the first run closely.")
             print(f"  Models: {plain(', '.join(found['models']))}")
         except HarnessError as error:
-            good = good and name != "claude"  # the others are optional here
+            good = good and (name != "claude" or Box(store, "claude").is_set_up)
             print(f"{name}: {plain(error)}")
     for each in set_up_boxes(store):
         try:
@@ -109,10 +109,41 @@ def connect(args, store, work):
 
 def box(args, store, work):
     chosen = Box(store, args.kind)
-    chosen.set_up(args.url, args.tools)
+    chosen.set_up(args.url, args.tools, allow=args.allow, readonly=args.readonly, network=args.network)
     print(f"The {args.kind} box is ready.")
     if args.kind in SIGN_IN:
         print(f"Sign in inside it once: ezhx sign-in {args.kind}")
+
+
+def box_config(args, store, work):
+    chosen = Box(store, args.kind)
+    if args.show:
+        info = chosen.network_info()
+        saved = chosen.settings()
+        print(f"{args.kind} box ({chosen.name}):")
+        print(f"  network:  {saved['network']}")
+        print(f"  allow:    {', '.join(saved['allow']) or 'none (built-in maker domains only)'}")
+        print(f"  readonly: {', '.join(saved['readonly']) or 'none'}")
+        print(f"  tools:    {', '.join(saved['tools']) or 'none'}")
+        if info["recentlyBlocked"]:
+            hosts = ", ".join(str(b.get("host") or b) for b in info["recentlyBlocked"])
+            print(f"  blocked:  {hosts}")
+        return
+    if args.clear_allow and (args.allow is not None or args.add_allow or args.remove_allow):
+        raise HarnessError("--clear-allow can't be used with --allow, --add-allow or --remove-allow.")
+    if args.clear_readonly and args.readonly is not None:
+        raise HarnessError("--clear-readonly can't be used with --readonly.")
+    allow = [] if args.clear_allow else args.allow
+    readonly = [] if args.clear_readonly else args.readonly
+    updated = chosen.configure(allow=allow, add_allow=args.add_allow, remove_allow=args.remove_allow,
+                               readonly=readonly, tools=args.tools, network=args.network)
+    print(f"Updated {args.kind} box settings (your sign-in is kept).")
+    print(f"  network:  {updated['network']}")
+    print(f"  allow:    {', '.join(updated['allow']) or 'none'}")
+    print(f"  readonly: {', '.join(updated['readonly']) or 'none'}")
+    print(f"  tools:    {', '.join(updated['tools']) or 'none'}")
+    if args.tools is not None:
+        print(f"Run ezhx box {args.kind} to rebuild the box with the new tools.")
 
 
 def sign_in(args, store, work):
@@ -234,6 +265,20 @@ def parser():
     p.add_argument("kind", choices=BOXES, help="; ".join(f"{kind}: {text}" for kind, text in BOXES.items()))
     p.add_argument("--url", help="your model server's address, for the local box")
     p.add_argument("--tools", default="none", help="extra programs for the box, such as pack:coding (see ezbx tools list)")
+    p.add_argument("--network", choices=NETWORK_MODES, help="network mode (default: allow for plan boxes, off for local)")
+    p.add_argument("--allow", action="append", default=[], metavar="HOST", help="extra host allowed in allow mode (repeatable)")
+    p.add_argument("--readonly", action="append", default=[], metavar="PATH", help="folder or file the box may read only (repeatable)")
+    p = add(box_config, "View or change a box's approved folders, files, network hosts and tools", "box-config")
+    p.add_argument("kind", choices=BOXES)
+    p.add_argument("--show", action="store_true", help="show saved settings and recently blocked hosts")
+    p.add_argument("--network", choices=NETWORK_MODES)
+    p.add_argument("--allow", action="append", default=None, metavar="HOST", help="replace the extra allowlist (repeatable)")
+    p.add_argument("--add-allow", action="append", default=[], metavar="HOST", help="add a host to the allowlist (repeatable)")
+    p.add_argument("--remove-allow", action="append", default=[], metavar="HOST", help="remove a host from the allowlist (repeatable)")
+    p.add_argument("--clear-allow", action="store_true")
+    p.add_argument("--readonly", action="append", default=None, metavar="PATH", help="replace read-only folders and files (repeatable)")
+    p.add_argument("--clear-readonly", action="store_true")
+    p.add_argument("--tools", help="comma-separated tool packs or tools, or none")
     add(sign_in, "Sign in to an agent inside its box", "sign-in").add_argument("kind", nargs="?", choices=SIGN_IN, default="claude")
     add(usage, "Show how much of each plan is used")
     add(connect, "Used by the desktop app. It talks to the engine through this")

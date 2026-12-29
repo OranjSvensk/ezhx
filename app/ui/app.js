@@ -501,7 +501,22 @@ function tier(key) {
 function boxes() {
   return `<section class="page"><div><h1>Boxes and projects</h1><p>An agent in a box sees its own sign-in and its copy of the project, but none of your other files, keys or logs.</p>${Object.entries(AGENTS).map(([key, each]) => {
     const set = S.data.boxes[key], now = S.work[key] ?? {}, off = now.busy || S.data.paused ? 'disabled' : '';
-    return `<div class="plan"><h2>${mark(key)}${each.name}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${now.busy}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
+    const cfg = S.data.boxSettings?.[key] ?? { network: key === 'local' ? 'off' : 'allow', allow: [], readonly: [], tools: [] };
+    const netVal = S.fields[`bn-${key}`] ?? cfg.network;
+    const allowVal = S.fields[`ba-${key}`] ?? cfg.allow.join('\n');
+    const roVal = S.fields[`br-${key}`] ?? cfg.readonly.join('\n');
+    const toolsVal = S.fields[`bt-${key}`] ?? (cfg.tools.join(', ') || 'none');
+    const blocked = now.blocked ?? [];
+    const cfgForm = set ? `<details class="box-cfg" data-folder="box-cfg-${key}"${S.shut.has(`box-cfg-${key}`) ? '' : ' open'}><summary>Folders, network and tools</summary><form class="form" data-box-save="${key}">
+      <label>Network mode<select id="bn-${key}" data-box-net="${key}">${['airgap', 'off', 'allow', 'on'].map(m => `<option value="${m}"${netVal === m ? ' selected' : ''}>${m}</option>`).join('')}</select></label>
+      <label>Approved read-only folders and files (one full path per line)<textarea id="br-${key}" rows="2" placeholder="C:\\path\\to\\folder or file">${esc(roVal)}</textarea></label>
+      <label>Extra allowed hosts (one per line, used in allow mode)<textarea id="ba-${key}" rows="2" placeholder="registry.npmjs.org">${esc(allowVal)}</textarea></label>
+      <label>Tools (e.g. none or pack:coding)<input id="bt-${key}" value="${esc(toolsVal)}" autocomplete="off"></label>
+      <div class="row wrap"><button class="plain" type="submit" ${off}>Save settings</button><button class="plain" type="button" data-box="blocked" data-kind="${key}" ${off}>Check blocked hosts</button></div>
+      <p class="note">Changes to folders and hosts keep your sign-in. Changing tools takes effect after Set up again.</p>
+      ${blocked.length ? `<div class="uses" role="group" aria-label="Recently blocked hosts">${blocked.map(item => { const host = item.host ?? item; return `<button class="plain" type="button" data-allow-host="${esc(host)}" data-kind="${key}" ${off}>Allow ${esc(host)}</button>`; }).join('')}</div>` : ''}
+    </form></details>` : '';
+    return `<div class="plan"><h2>${mark(key)}${each.name}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${cfgForm}${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${now.busy}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
   }).join('')}<div class="plan projects"><h2>Skills<small>Instructions an agent reads when a task needs them</small></h2>${(S.skills ?? []).map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.about)}</small></span><button class="plain" data-unskill="${esc(each.name)}">Remove</button></div>`).join('')}<div class="row"><button class="plain" id="skill">Add a skill folder</button></div></div>${connected()}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>${S.tools.servers.length ? `<div class="uses" role="group" aria-label="Connected tools for this project">${S.tools.servers.map(each => `<label class="switch"><input type="checkbox" data-tools="${esc(each.name)}" data-project="${esc(path)}" ${toolsOf(path).includes(each.name) ? 'checked' : ''}>${esc(each.name)}</label>`).join('')}</div>` : ''}`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
 }
 function connected() {
@@ -524,12 +539,16 @@ async function addSkill() {
 const server = () => S.fields.server ?? S.servers?.[0]?.url ?? 'http://127.0.0.1:8080';
 const findServers = () => call('servers').then(found => { S.servers = found; draw(); }, () => {});
 async function tend(what, kind) {
-  const now = S.work[kind] = { busy: what === 'check' ? 'Starting the box and checking it' : 'Setting up. This can download programs and take a few minutes', lines: [] };
+  const now = S.work[kind] = { busy: what === 'check' ? 'Starting the box and checking it' : what === 'blocked' ? 'Checking blocked hosts' : 'Setting up. This can download programs and take a few minutes', lines: [], blocked: S.work[kind]?.blocked ?? [] };
   draw();
   try {
     if (what === 'check') {
       now.problems = await call('box_check', { kind });
       if (!now.problems.length) now.good = 'The box works.';
+    } else if (what === 'blocked') {
+      const info = await call('box_net', { kind });
+      now.blocked = info.recentlyBlocked ?? [];
+      now.good = now.blocked.length ? '' : 'No blocked hosts right now (start the box during a run to inspect live traffic).';
     } else {
       await call('box_set_up', { kind, ...(kind === 'local' ? { url: server().trim() } : {}) });
       Object.assign(now, { lines: [], good: kind === 'local' ? 'The box is ready.' : 'The box is ready. Sign in if you haven’t yet.' });
@@ -539,6 +558,35 @@ async function tend(what, kind) {
   attempt(refresh());
   draw();
   nudge();
+}
+const linesOf = text => String(text ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+async function saveBox(kind) {
+  const cfg = S.data.boxSettings?.[kind] ?? { network: kind === 'local' ? 'off' : 'allow', allow: [], readonly: [], tools: [] };
+  const network = $(`bn-${kind}`)?.value ?? cfg.network;
+  const readonly = linesOf($(`br-${kind}`)?.value ?? cfg.readonly.join('\n'));
+  const allow = linesOf($(`ba-${kind}`)?.value ?? cfg.allow.join('\n'));
+  const tools = ($(`bt-${kind}`)?.value ?? '').trim() || 'none';
+  const now = S.work[kind] = { busy: 'Saving box settings', lines: [], blocked: S.work[kind]?.blocked ?? [] };
+  draw();
+  try {
+    await call('box_configure', { kind, network, readonly, allow: network === 'allow' ? allow : [], tools });
+    for (const prefix of ['bn', 'br', 'ba', 'bt']) delete S.fields[`${prefix}-${kind}`];
+    now.good = 'Saved. Your sign-in is kept.';
+  } catch (error) { now.error = error.message; }
+  now.busy = '';
+  await refresh();
+}
+async function allowHost(kind, host) {
+  const now = S.work[kind] = { busy: `Allowing ${host}`, lines: [], blocked: S.work[kind]?.blocked ?? [] };
+  draw();
+  try {
+    await call('box_configure', { kind, network: 'allow', add_allow: [host] });
+    now.blocked = now.blocked.filter(item => (item.host ?? item) !== host);
+    delete S.fields[`ba-${kind}`];
+    now.good = `Allowed ${host}.`;
+  } catch (error) { now.error = error.message; }
+  now.busy = '';
+  await refresh();
 }
 
 // Files of a project or a copy, and one file to look at ---------------------------
@@ -878,6 +926,7 @@ document.addEventListener('click', event => {
   else if (at.dataset.look != null) attempt(look(at.dataset.look));
   else if (at.dataset.mention != null) mention(+at.dataset.mention);
   else if (pick) { S.pick = S.pick.includes(pick) ? S.pick.filter(each => each !== pick) : [...S.pick, pick]; if (!S.pick.length) S.pick = [pick]; S.menu = null; draw(); }
+  else if (at.dataset.allowHost) attempt(allowHost(kind, at.dataset.allowHost));
   else if (at.dataset.box) attempt(tend(at.dataset.box, kind));
   else if (step) invoke('open_console', { step, kind }).then(() => toast('Finish in the terminal that opened, then come back here.'), toast);
   else if (at.dataset.put) attempt(call('archive_put', { keys: [at.dataset.put] }).then(() => { Crew.burstLedge('new'); if (S.view === 'run' && S.at === at.dataset.put) go('start'); return refresh(); }));
@@ -901,6 +950,7 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   const group = current(), text = id => (S.fields[id] ?? '').trim(), done = id => { delete S.fields[id]; if ($(id)) $(id).value = ''; };
   if (event.target.id === 'other' && text('instead')) answer(false, false, text('instead'));
+  if (event.target.dataset?.boxSave) attempt(saveBox(event.target.dataset.boxSave));
   if (event.target.id === 'connect-tools') attempt(addTools());
   if (event.target.id === 'meet') attempt(meet());
   if (event.target.id === 'l-own') attempt(call('lounge_helper', { command: $('l-helper').value }).then(found => { S.lounge.helper = found.command; delete S.fields['l-helper']; toast(found.command ? 'Saved. The agents post from their own accounts where they can.' : 'Turned off. Everything posts from your account.'); return findPlace(); }));
@@ -925,6 +975,7 @@ document.addEventListener('input', ({ target }) => {
   else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value;
 });
 document.addEventListener('change', ({ target }) => {
+  if (target.dataset.boxNet) S.fields[target.id] = target.value;
   const crewChecks = { 'crew-on': 'crew', 'weather-on': 'weather', 'holidays-on': 'holidays', 'fidgets-on': 'fidgets', 'fx-on': 'uiEffects', 'sound-on': 'sound' };
   const crewSelects = { season: 'season', accent: 'accent', 'day-night': 'dayNight', accessories: 'accessories' };
   if (target.id in crewChecks) {

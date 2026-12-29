@@ -20,10 +20,51 @@ from ..process import NO_WINDOW, child_env, find, stop_tree
 BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan", "agy": "Antigravity with your plan",
          "local": "Claude Code with your local model"}
 SIGN_IN = {"claude": ["auth", "login"], "codex": ["login", "--device-auth"], "agy": ["login", "--no-browser"]}  # these boxes use an account, and how to sign in
+NETWORK_MODES = ("airgap", "off", "allow", "on")
 CONTRACT = 1
 KEY_NAME = "EZHX_TOOLS_KEY"  # how ezbx is given the key to the gate for connected tools
 TOOLS = "http://gateway:8001/mcp"  # where a box finds that gate. ezbx passes it on
 MISSING = "Install ezbx, put it in the harness's bin folder, or set EZHX_EZBX to its full path."
+
+
+def _normalize_hosts(hosts):
+    """Clean and lightly validate allowlist hostnames (ezbx enforces the full rule)."""
+    out = []
+    for raw in hosts:
+        host = str(raw).strip().lower()
+        if not host:
+            continue
+        if any(ch in host for ch in " \t/\\:"):
+            raise HarnessError(f"Use a plain host name like registry.npmjs.org, not: {host}")
+        if host not in out:
+            out.append(host)
+    return out
+
+
+def _check_readonly(entries, store_home):
+    """Validate approved read-only paths and block anything overlapping ezhx's own folder."""
+    home = Path(store_home).resolve()
+    resolved, has_file = [], False
+    for raw in entries:
+        text = str(raw).strip()
+        if not text:
+            continue
+        path = Path(text)
+        if not path.is_absolute():
+            raise HarnessError(f"Use a full path for read-only access, not: {text}")
+        if path.is_symlink():
+            raise HarnessError(f"Use the real file or folder instead of a link: {text}")
+        full = path.resolve()
+        if not full.exists():
+            raise HarnessError(f"That read-only path doesn't exist: {text}")
+        if full == home or home in full.parents or full in home.parents:
+            raise HarnessError("A box can't read ezhx's own folder, logs, or other agents' boxes.")
+        if not full.is_dir():
+            has_file = True
+        name = str(full)
+        if name not in resolved:
+            resolved.append(name)
+    return resolved, has_file
 
 
 def program():
@@ -70,20 +111,44 @@ class Box:
             raise HarnessError(f"ezbx: {error.get('message') or 'something went wrong'}")
         return found
 
-    def check_version(self):
+    def check_version(self, extra=()):
         found = self._ask("version")
-        needed = {"lifecycle-v1"} | ({"account-login"} if self.kind in SIGN_IN else set())
+        needed = {"lifecycle-v1"} | ({"account-login"} if self.kind in SIGN_IN else set()) | set(extra)
         lacking = needed - set(found.get("features") or [])
         if found.get("contractVersion") != CONTRACT or lacking:
             raise HarnessError(f"This ezbx ({found.get('version')}) can't run this box yet. It needs a version with: {', '.join(sorted(needed))}.")
         return found["version"]
 
+    def settings(self):
+        """Read this box's saved network, allowlist, read-only paths and tools from ezbx.toml."""
+        default_net = "allow" if self.kind in SIGN_IN else "off"
+        if not self.is_set_up:
+            return {"network": default_net, "allow": [], "readonly": [], "tools": []}
+        try:
+            data = tomllib.loads((self.home / "ezbx.toml").read_text(encoding="utf-8"))["box"][self.name]
+        except (OSError, ValueError, KeyError, TypeError):
+            return {"network": default_net, "allow": [], "readonly": [], "tools": []}
+        ro = [str(item["path"]) for item in (data.get("readonly") or []) if isinstance(item, dict) and item.get("path")]
+        return {
+            "network": str(data.get("network") or default_net),
+            "allow": [str(h) for h in (data.get("allow") or [])],
+            "readonly": ro,
+            "tools": [str(t) for t in (data.get("tools") or [])],
+        }
+
     # Setting up -----------------------------------------------------------------
-    def set_up(self, url=None, tools="none", said=None, began=lambda process: None):
+    def set_up(self, url=None, tools="none", said=None, began=lambda process: None, allow=(), readonly=(), network=None):
         """Write the box's settings and build it. Building may download programs.
 
         "said" gets each line of the build. Without it, they go to the terminal."""
-        self.check_version()
+        chosen_net = network or ("allow" if self.kind in SIGN_IN else "off")
+        if chosen_net not in NETWORK_MODES:
+            raise HarnessError(f"Unknown network mode. Use one of: {', '.join(NETWORK_MODES)}")
+        hosts = _normalize_hosts(allow)
+        if hosts and chosen_net != "allow":
+            raise HarnessError("Extra allowed hosts only apply when network is set to allow.")
+        ro_paths, has_file = _check_readonly(readonly, self._store.home)
+        self.check_version(("readonly-files",) if has_file else ())
         if self.kind == "local" and not url:
             raise HarnessError("Add your model server's address, such as --url http://127.0.0.1:8080")
         with self.hold():
@@ -93,9 +158,10 @@ class Box:
             settings, before = self.home / "ezbx.toml", self.home / "before.toml"
             if settings.is_file():
                 settings.replace(before)  # only the settings. A sign-in is kept in the box's own storage
-            using = (["--network", "allow", "--account", self.kind] if self.kind in SIGN_IN else ["--network", "off", "--url", url])
+            using = (["--network", chosen_net, "--account", self.kind] if self.kind in SIGN_IN else ["--network", chosen_net, "--url", url])
+            extra = [part for h in hosts for part in ("--allow", h)] + [part for p in ro_paths for part in ("--readonly", p)]
             try:
-                self._ask("create", "--box", self.name, "--workspace", str(self.folder), "--harness", self.kind if self.kind in SIGN_IN else "claude", "--tools", tools, *using)
+                self._ask("create", "--box", self.name, "--workspace", str(self.folder), "--harness", self.kind if self.kind in SIGN_IN else "claude", "--tools", tools, *using, *extra)
                 self._build(said, began)
             except BaseException:
                 settings.unlink(missing_ok=True)
@@ -103,6 +169,53 @@ class Box:
                     before.replace(settings)
                 raise
             before.unlink(missing_ok=True)
+
+    def configure(self, allow=None, add_allow=(), remove_allow=(), readonly=None, tools=None, network=None):
+        """Update this box's folders, network allowlist, mode or tools without losing its sign-in."""
+        if not self.is_set_up:
+            raise HarnessError(f"Set the box up first: ezhx box {self.kind}")
+        if allow is not None and (add_allow or remove_allow):
+            raise HarnessError("Pass either a full allow list or hosts to add/remove, not both.")
+        args = ["box", "update", "--box", self.name]
+        if network is not None:
+            if network not in NETWORK_MODES:
+                raise HarnessError(f"Unknown network mode. Use one of: {', '.join(NETWORK_MODES)}")
+            args += ["--network", network]
+        if allow is not None:
+            hosts = _normalize_hosts(allow)
+            args += [part for h in hosts for part in ("--allow", h)] if hosts else ["--clear-allow"]
+        else:
+            for h in _normalize_hosts(add_allow):
+                args += ["--add-allow", h]
+            for h in _normalize_hosts(remove_allow):
+                args += ["--remove-allow", h]
+        extra_features = ()
+        if readonly is not None:
+            ro_paths, has_file = _check_readonly(readonly, self._store.home)
+            if has_file:
+                extra_features = ("readonly-files",)
+            args += [part for p in ro_paths for part in ("--readonly", p)] if ro_paths else ["--clear-readonly"]
+        if tools is not None:
+            cleaned = [str(t).strip() for t in ([tools] if isinstance(tools, str) else tools) if str(t).strip()]
+            args += ["--tools", ",".join(cleaned) if cleaned else "none"]
+        self.check_version(extra_features)
+        with self.hold():
+            self._stop()
+            self._ask(*args)
+        return self.settings()
+
+    def network_info(self):
+        """Return this box's network mode, allowed hosts and recently blocked hosts."""
+        cfg = self.settings()
+        if not self.is_set_up or self.state() != "running":
+            return {"networkMode": cfg["network"], "configNetworkMode": cfg["network"], "allow": cfg["allow"], "recentlyBlocked": []}
+        data = self._ask("net", "--box", self.name)["data"] or {}
+        return {
+            "networkMode": str(data.get("networkMode") or cfg["network"]),
+            "configNetworkMode": str(data.get("configNetworkMode") or cfg["network"]),
+            "allow": [str(h) for h in (data.get("allow") or [])],
+            "recentlyBlocked": list(data.get("recentlyBlocked") or []),
+        }
 
     def _build(self, said, began):
         with subprocess.Popen([*program(), "build", "--box", self.name], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if said else None,

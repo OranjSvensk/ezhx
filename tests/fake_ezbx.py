@@ -26,18 +26,22 @@ def value(flag):
 
 match args[0]:
     case "version":
-        answer(version="9.9.9", contractVersion=1, features=["lifecycle-v1"] + ([] if claude_mode == "old-ezbx" else ["account-login"]) + ([] if claude_mode == "no-route" else ["board-route"]))
+        extra = ([] if claude_mode == "no-ro-files" else ["readonly-files"])
+        answer(version="9.9.9", contractVersion=1, features=["lifecycle-v1"] + ([] if claude_mode == "old-ezbx" else ["account-login"]) + ([] if claude_mode == "no-route" else ["board-route"]) + extra)
     case "create":
         home.mkdir(parents=True, exist_ok=True)
         (home / "ezbx.toml").write_text(value("--workspace"))
         answer({})
-    case "box":  # its one change here: the way to connected tools
-        known["board"] = None if "--clear-board" in args else value("--board-url")
-        settings = home / "ezbx.toml"
-        known["workspace"] = known.get("workspace") or settings.read_text()
-        settings.write_text(known["workspace"] if not known["board"] else f"{known['workspace']}")
-        (home / "board").write_text(known["board"] or "")
+    case "box":  # handles both board updates and box settings updates
+        if "--clear-board" in args or "--board-url" in args:
+            known["board"] = None if "--clear-board" in args else value("--board-url")
+            settings = home / "ezbx.toml"
+            known["workspace"] = known.get("workspace") or settings.read_text()
+            settings.write_text(known["workspace"] if not known["board"] else f"{known['workspace']}")
+            (home / "board").write_text(known["board"] or "")
         answer({})
+    case "net":
+        answer({"networkMode": "allow", "configNetworkMode": "allow", "allow": ["example.com"], "recentlyBlocked": [{"host": "registry.npmjs.org", "count": 2}]})
     case "build":
         notes.write_text(json.dumps(known))
         print("built <b>one</b>", flush=True)
