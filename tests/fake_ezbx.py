@@ -26,8 +26,16 @@ def value(flag):
 
 match args[0]:
     case "version":
-        extra = ([] if claude_mode == "no-ro-files" else ["readonly-files"])
-        answer(version="9.9.9", contractVersion=1, features=["lifecycle-v1"] + ([] if claude_mode == "old-ezbx" else ["account-login"]) + ([] if claude_mode == "no-route" else ["board-route"]) + extra)
+        features = ["lifecycle-v1"]
+        if claude_mode != "old-ezbx":
+            features.append("account-login")
+        if claude_mode != "no-route":
+            features.append("board-route")
+        if claude_mode != "no-ro-files":
+            features.append("readonly-files")
+        if claude_mode != "no-gateway-events":
+            features.append("gateway-events-jsonl")
+        answer(version="9.9.9", contractVersion=1, features=features)
     case "create":
         home.mkdir(parents=True, exist_ok=True)
         (home / "ezbx.toml").write_text(value("--workspace"))
@@ -40,8 +48,6 @@ match args[0]:
             settings.write_text(known["workspace"] if not known["board"] else f"{known['workspace']}")
             (home / "board").write_text(known["board"] or "")
         answer({})
-    case "net":
-        answer({"networkMode": "allow", "configNetworkMode": "allow", "allow": ["example.com"], "recentlyBlocked": [{"host": "registry.npmjs.org", "count": 2}]})
     case "build":
         notes.write_text(json.dumps(known))
         print("built <b>one</b>", flush=True)
@@ -68,7 +74,44 @@ match args[0]:
     case "status":
         if claude_mode == "slow-box":
             time.sleep(1)
-        answer({"state": known["state"]})
+        data = {"state": known["state"], "networkMode": known.get("networkMode", "allow")}
+        if known.get("board"):
+            data["boardRoute"] = {"configured": True, "state": "active", "endpoint": "http://gateway:8001/mcp"}
+        answer(data)
+    case "net":
+        words = [a for i, a in enumerate(args[1:], 1) if not a.startswith("-") and args[i - 1] not in ("--box", "--config")]
+        if not words and "--json" in args:
+            answer({"networkMode": known.get("networkMode", "allow"), "configNetworkMode": "allow",
+                    "allow": known.get("allow", []), "proxy": {"allowed": 2, "blocked": 1, "failed": 0, "open": 0},
+                    "recentlyBlocked": [{"host": "registry.npmjs.org", "count": 2, "reason": "not_allowed"}], "logAvailable": True})
+        if "--json" in args:
+            answer(error="--json is only supported when showing network status", code="invalid_args")
+        if len(words) == 1 and words[0] in ("airgap", "off", "allow", "on"):
+            known["networkMode"] = words[0]
+            notes.write_text(json.dumps(known))
+            raise SystemExit(0)
+        if len(words) >= 2 and words[0] == "allow":
+            known["allow"] = list(dict.fromkeys([*known.get("allow", []), *words[1:]]))
+            notes.write_text(json.dumps(known))
+            raise SystemExit(0)
+        if len(words) >= 2 and words[0] == "remove":
+            known["allow"] = [h for h in known.get("allow", []) if h not in words[1:]]
+            notes.write_text(json.dumps(known))
+            raise SystemExit(0)
+        raise SystemExit(2)
+    case "events":
+        notes.write_text(json.dumps(known))
+        if "--gateway" in args:
+            for ev in (
+                {"id": "e1", "ts": "2026-12-28T21:00:00Z", "event": "gateway.request", "box": value("--box"), "data": {"endpoint": "/v1/messages", "status": 200, "durationMs": 420, "tokensIn": 120, "tokensOut": 45}},
+                {"id": "e1", "ts": "2026-12-28T21:00:00Z", "event": "gateway.request", "box": value("--box"), "data": {"endpoint": "/v1/messages", "status": 200, "durationMs": 420, "tokensIn": 120, "tokensOut": 45}},
+                {"id": "e2", "ts": "2026-12-28T21:00:01Z", "event": "gateway.blocked_host", "box": value("--box"), "data": {"host": "evil.example", "status": 403, "reason": "not_allowed"}},
+            ):
+                print(json.dumps(ev), flush=True)
+            if claude_mode == "stream-wait":
+                time.sleep(10)
+            raise SystemExit(0)
+        raise SystemExit(2)
     case "exec":
         assert known["state"] == "running", "exec needs a running box"
         notes.write_text(json.dumps(known))

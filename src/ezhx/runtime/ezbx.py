@@ -4,14 +4,17 @@ Each box has its own ezbx settings under the harness's folder, so the boxes in
 your own ezbx.toml are never touched. A box is up only while a run needs it.
 """
 
+from collections import deque
+from contextlib import contextmanager
 import io
 import json
 import os
+from pathlib import Path
+import re
 import subprocess
 import tarfile
+import threading
 import tomllib
-from contextlib import contextmanager
-from pathlib import Path
 
 from ..core.model import HarnessError
 from ..core.store import default_home
@@ -22,6 +25,7 @@ BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan"
 SIGN_IN = {"claude": ["auth", "login"], "codex": ["login", "--device-auth"], "agy": ["login", "--no-browser"]}  # these boxes use an account, and how to sign in
 NETWORK_MODES = ("airgap", "off", "allow", "on")
 CONTRACT = 1
+HOST = re.compile(r"^[A-Za-z0-9*][A-Za-z0-9._*:-]{0,252}$")
 KEY_NAME = "EZHX_TOOLS_KEY"  # how ezbx is given the key to the gate for connected tools
 TOOLS = "http://gateway:8001/mcp"  # where a box finds that gate. ezbx passes it on
 MISSING = "Install ezbx, put it in the harness's bin folder, or set EZHX_EZBX to its full path."
@@ -293,8 +297,89 @@ class Box:
         """End everything in the box, for the run that holds it."""
         self._stop()
 
+    def status(self):
+        return self._ask("status", "--box", self.name)["data"]
+
     def state(self):
-        return self._ask("status", "--box", self.name)["data"]["state"]
+        return self.status()["state"]
+
+    def _config_mode(self):
+        try:
+            return str(tomllib.loads((self.home / "ezbx.toml").read_text(encoding="utf-8"))["box"][self.name].get("network") or "")
+        except (OSError, ValueError, KeyError, TypeError):
+            return ""
+
+    def net_status(self):
+        """Return live network status, allowed hosts, recently blocked hosts, and gateway-events capability."""
+        if not self.is_set_up:
+            raise HarnessError(f"Set the box up first: ezhx box {self.kind}")
+        features = set(self._ask("version").get("features") or [])
+        info = self.status()
+        state = str(info.get("state") or "unknown")
+        config_mode = self._config_mode()
+        base = {
+            "box": self.kind,
+            "state": state,
+            "running": state == "running",
+            "networkMode": str(info.get("networkMode") or config_mode or ""),
+            "configNetworkMode": config_mode,
+            "boardRoute": info.get("boardRoute"),
+            "allow": [],
+            "proxy": None,
+            "recentlyBlocked": [],
+            "logAvailable": False,
+            "gatewayEvents": "gateway-events-jsonl" in features,
+        }
+        if state == "running":
+            try:
+                found = self._ask("net", "--box", self.name)["data"] or {}
+                base.update({
+                    "networkMode": str(found.get("networkMode") or base["networkMode"]),
+                    "configNetworkMode": str(found.get("configNetworkMode") or config_mode),
+                    "allow": [str(h) for h in (found.get("allow") or [])],
+                    "proxy": found.get("proxy"),
+                    "recentlyBlocked": list(found.get("recentlyBlocked") or []),
+                    "logAvailable": bool(found.get("logAvailable")),
+                })
+            except HarnessError:
+                pass
+        return base
+
+    def _net_cmd(self, *args):
+        """Run an ezbx net mutation command (ezbx net rejects --json with positional arguments)."""
+        if not self.is_set_up:
+            raise HarnessError(f"Set the box up first: ezhx box {self.kind}")
+        try:
+            done = subprocess.run([*program(), "net", "--box", self.name, *args], env=self.env, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60, creationflags=NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            raise HarnessError("ezbx took too long to update the network.") from None
+        except OSError:
+            raise HarnessError("ezbx didn't answer as expected. Check it with: ezbx doctor") from None
+        if done.returncode:
+            detail = (done.stderr or done.stdout or "couldn't update network rules").strip()
+            raise HarnessError(f"ezbx: {detail[:300]}")
+
+    def net_mode(self, mode):
+        mode = str(mode or "").strip()
+        if mode not in NETWORK_MODES:
+            raise HarnessError("Choose airgap, off, allow, or on.")
+        self._net_cmd(mode)
+        return self.net_status()
+
+    def net_allow(self, host):
+        host = str(host or "").strip()
+        if not HOST.fullmatch(host):
+            raise HarnessError("Enter a valid hostname (for example, registry.npmjs.org).")
+        self._net_cmd("allow", host)
+        return self.net_status()
+
+    def net_remove(self, host):
+        host = str(host or "").strip()
+        if not HOST.fullmatch(host):
+            raise HarnessError("Enter a valid hostname.")
+        self._net_cmd("remove", host)
+        return self.net_status()
 
     def command(self, *command, cwd="/workspace", env=()):
         given = [part for pair in env for part in ("--env", pair)]
@@ -317,6 +402,83 @@ class Box:
                               stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
         if done.returncode:
             raise HarnessError("The box couldn't read the copy of the project.")
+
+
+class GatewayWatch:
+    """Follow one box's `ezbx events --jsonl --gateway` stream until closed."""
+
+    def __init__(self, box: Box, on_event, on_ended, since=None):
+        self.box = box
+        self._on_event, self._on_ended = on_event, on_ended
+        self._closed, self._process, self._thread = False, None, None
+        self._seen, self._seen_order = set(), deque(maxlen=512)
+        self._since = str(since).strip() if since else None
+
+    def start(self):
+        if not self.box.is_set_up:
+            raise HarnessError(f"Set the box up first: ezhx box {self.box.kind}")
+        features = set(self.box._ask("version").get("features") or [])
+        if "gateway-events-jsonl" not in features:
+            raise HarnessError("This ezbx version doesn't support live gateway events (needs gateway-events-jsonl).")
+        cmd = [*program(), "events", "--jsonl", "--gateway", "--box", self.box.name]
+        if self._since:
+            cmd += ["--since", self._since]
+        self._process = subprocess.Popen(cmd, env=self.box.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         text=True, encoding="utf-8", errors="replace", start_new_session=True, creationflags=NO_WINDOW)
+        self._thread = threading.Thread(target=self._read, daemon=True)
+        self._thread.start()
+
+    def _read(self):
+        problem = ""
+        try:
+            for line in self._process.stdout or ():
+                if self._closed:
+                    break
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict):
+                    continue
+                event_id = record.get("id")
+                if event_id:
+                    if event_id in self._seen:
+                        continue
+                    if len(self._seen_order) == self._seen_order.maxlen:
+                        self._seen.discard(self._seen_order[0])
+                    self._seen.add(event_id)
+                    self._seen_order.append(event_id)
+                self._on_event(record)
+            self._process.wait(timeout=2)
+            if not self._closed and self._process.returncode:
+                detail = (self._process.stderr.read() if self._process.stderr else "").strip()
+                problem = detail[:300] or "The gateway event stream ended."
+        except Exception:
+            if not self._closed:
+                problem = "The gateway event stream stopped."
+        finally:
+            if not self._closed:
+                self._on_ended(problem)
+            for stream in (self._process.stdout, self._process.stderr):
+                if stream:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+
+    def close(self):
+        self._closed = True
+        if self._process:
+            stop_tree(self._process)
+        if self._thread and self._thread.is_alive() and threading.current_thread() is not self._thread:
+            self._thread.join(timeout=2)
+        if self._process:
+            for stream in (self._process.stdout, self._process.stderr):
+                if stream:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
 
 
 def bundle(files):

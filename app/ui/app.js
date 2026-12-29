@@ -3,7 +3,7 @@
 {
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
 const $ = id => document.getElementById(id), main = $('main');
-const ICONS = { store: '<path d="M4 5h16v4H4zM6 9v10h12V9M10 13h4"/>', bin: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', undo: '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/>', down: '<path d="M6 9l6 6 6-6"/>', tick: '<path d="M5 12l5 5 9-10"/>', talk: '<path d="M4 5h12v9H9l-5 4zM19 9v11l-4-3h-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>', folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>', leaf: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>' };
+const ICONS = { store: '<path d="M4 5h16v4H4zM6 9v10h12V9M10 13h4"/>', bin: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', undo: '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/>', down: '<path d="M6 9l6 6 6-6"/>', tick: '<path d="M5 12l5 5 9-10"/>', talk: '<path d="M4 5h12v9H9l-5 4zM19 9v11l-4-3h-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', read: '<path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2"/>', edit: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>', cmd: '<path d="M5 7l5 5-5 5M12 17h7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>', folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>', leaf: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>', net: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>' };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 // Characters that could hide or reorder text are made visible, so what you approve is what it says.
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
@@ -11,7 +11,7 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, here: false, light: false, project: null, closing: false, choice: {}, chats: {}, menu: null, notify: true, billing: {}, link: null, archive: { days: null, older: 0 }, sure: null,
-  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, work: {}, servers: null, skills: null, lounge: { list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '', here: false }, pulls: {}, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
+  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, net: {}, netWatch: null, work: {}, servers: null, skills: null, lounge: { list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '', here: false }, pulls: {}, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
 try { for (const [key, on] of Object.entries(JSON.parse(localStorage.getItem('use')) ?? {})) if (key in S.use) S.use[key] = on === true; } catch { /* the usual choices */ }
 try { for (const [key, kept] of Object.entries(JSON.parse(localStorage.getItem('choice')) ?? {})) if (key in AGENTS) S.choice[key] = { model: String(kept.model ?? ''), effort: String(kept.effort ?? '') }; } catch { /* each program's own */ }
 try { S.notify = localStorage.getItem('notify') !== 'off'; } catch { /* on */ }
@@ -39,6 +39,8 @@ function hear(line) {
   }
   if (found.event === 'terminal') { if (S.term?.id === found.terminal) S.term.screen.write(found.text); else early.push(found); return; }
   if (found.event === 'terminal-closed') { closedTerminal(found.terminal, found.problem); return; }
+  if (found.event === 'network') { addNetEvent(found.box, found.record); return; }
+  if (found.event === 'network-closed') { const net = netOf(found.box); net.watching = false; if (found.problem) net.error = found.problem; if (S.netWatch === found.box) S.netWatch = null; draw(); return; }
   if (found.event === 'lounge') { attempt(findLounge()); return; }
   if (found.event === 'box') { const now = S.work[found.kind]; if (now?.busy) { now.lines = [...now.lines, found.text].slice(-12); draw(); } return; }
   const live = S.live[found.ticket];
@@ -51,9 +53,32 @@ function hear(line) {
     S.logs[found.run] = [];
     delete S.reviews[found.workspace];
     if (S.at === key) S.at = found.workspace;
+    if (!live.here && live.agent in AGENTS) loadNet(live.agent);
     attempt(refresh());
   }
   if (found.event === 'run') {
+    if (found.kind === 'text_delta') {
+      live.streaming = String(found.data?.text ?? '');
+      const el = S.view === 'run' && current()?.live === live ? $('stream') : null;
+      if (el) {
+        el.innerHTML = Text.html(live.streaming, esc);
+        const chat = $('chat');
+        if (chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120) chat.scrollTop = chat.scrollHeight;
+        return;
+      }
+      draw();
+      return;
+    }
+    if (found.kind === 'usage_live') {
+      live.liveUsage = found.data;
+      const chip = S.view === 'run' && current()?.live === live ? $('live-usage') : null;
+      if (chip) { chip.textContent = fmtUsage(live.liveUsage, true); return; }
+      draw();
+      return;
+    }
+    if (found.kind === 'text') live.streaming = '';
+    if (found.kind === 'usage' || found.kind === 'ended') live.liveUsage = null;
+    if (found.kind === 'ended') live.streaming = '';
     (S.logs[live.run] ??= []).push({ kind: found.kind, data: found.data });
     if (found.kind === 'approval_needed') { live.question = found.data; if (!live.rest || live.here || found.data.each) { Crew.chime('ask'); nudge(`${who(live.agent)} needs your answer`, live.prompt.trim().split('\n')[0], keyOf(live)); } }
     if (found.kind === 'approval_answered' || found.kind === 'ended') live.question = null;
@@ -62,6 +87,9 @@ function hear(line) {
     if (found.error) toast(found.error);
     if (!live.run && S.at === keyOf(live)) { S.fields.draft = live.prompt; go('start'); }  // it never began, so the words come back
     if (!found.error && S.logs[live.run]?.findLast(event => event.kind === 'ended')?.data.status === 'done') { cheer(keyOf(live)); Crew.chime('done'); }
+    live.streaming = '';
+    live.liveUsage = null;
+    if (!live.here && live.agent in AGENTS) loadNet(live.agent);
     delete S.live[found.ticket];
     delete S.reviews[live.workspace];
     delete S.files[live.workspace];
@@ -79,7 +107,7 @@ async function refresh() {
   for (const run of S.data.runs) {
     if (!run.ticket || S.live[run.ticket] || ended.has(run.ticket)) continue;  // it may have ended while this answer was on its way
     // The page was reloaded while this was running.
-    const live = S.live[run.ticket] = { ticket: run.ticket, agent: run.provider, prompt: run.prompt, project: run.project, here: run.here, run: run.id, workspace: run.workspace, notices: [], question: null };
+    const live = S.live[run.ticket] = { ticket: run.ticket, agent: run.provider, prompt: run.prompt, project: run.project, here: run.here, run: run.id, workspace: run.workspace, notices: [], question: null, streaming: '', liveUsage: null };
     S.logs[run.id] = await call('events', { run: run.id });
     const last = S.logs[run.id].findLast(event => event.kind.startsWith('approval_'));
     if (last?.kind === 'approval_needed') live.question = last.data;
@@ -92,11 +120,14 @@ async function refresh() {
 // Fetch what the open conversation needs.
 function load() {
   const group = S.view === 'run' && current();
-  if (!group) return;
+  if (!group) { stopNetWatch(); return; }
   for (const run of group.runs) if (!S.logs[run.id]) {
     S.logs[run.id] = [];
     attempt(call('events', { run: run.id }).then(events => { S.logs[run.id] = events; draw(); }));
   }
+  if (group.box && !S.net[group.box]?.status && !S.net[group.box]?.busy && !S.net[group.box]?.error) loadNet(group.box);
+  if (S.pane === 'network' && group.box) watchNet(group.box);
+  else stopNetWatch();
   if (S.pane === 'files') loadFiles(place(group));
   // Reading the changes ends a terminal in that box, so it waits until you look at them.
   if (group.changes === 'open' && !group.live && !S.reviews[group.workspace] && !(S.term?.workspace === group.workspace && S.pane !== 'changes')) {
@@ -199,11 +230,37 @@ function mine(text, images, abilities = [], how = '') {
   const used = ['search', 'helpers'].filter(key => abilities.includes(key));
   return names.every(Boolean) ? `<div class="me">${esc(said)}${files.length || images || used.length || how ? '<br>' : ''}${how ? `<span class="chip">${esc(how)}</span> ` : ''}${used.map(key => `<span class="chip">${USES[key][0]}</span> `).join('')}${images ? `<span class="chip">${images} image${images > 1 ? 's' : ''}</span> ` : ''}${names.map(name => `<span class="chip"><span>${esc(name)}</span></span>`).join(' ')}</div>` : `<div class="me">${esc(text)}</div>`;
 }
+const fmtTokens = n => {
+  n = Number(n) || 0;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  return String(n);
+};
+const fmtUsage = (u, live = false) => {
+  if (!u) return '';
+  const parts = [`${fmtTokens(u.input_tokens)} in`, `${fmtTokens(u.output_tokens)} out`];
+  if (u.cache_read_input_tokens) parts.push(`${fmtTokens(u.cache_read_input_tokens)} cached`);
+  return `${live ? 'Live · ' : ''}${parts.join(' · ')}`;
+};
+const totalTokens = group => {
+  let sum = 0;
+  for (const run of group.runs) for (const ev of S.logs[run.id] ?? []) if (ev.kind === 'usage') sum += (Number(ev.data.input_tokens) || 0) + (Number(ev.data.output_tokens) || 0);
+  if (group.live?.liveUsage) sum += (Number(group.live.liveUsage.input_tokens) || 0) + (Number(group.live.liveUsage.output_tokens) || 0);
+  return sum;
+};
+const MODE_LABEL = { airgap: 'Airgapped', off: 'No internet', allow: 'Allowlist only', on: 'Internet on' };
+const boxBadge = group => {
+  if (!group.box) return group.here ? 'On this PC' : 'File tools only';
+  const st = S.net[group.box]?.status;
+  if (st?.networkMode) return `${MODE_LABEL[st.networkMode] ?? st.networkMode}${st.running ? ' · live' : ''}`;
+  return group.box === 'local' ? 'No internet' : 'Only its own sites';
+};
+const sayWrap = text => `<div class="say-wrap">${words(text)}<button type="button" class="copy-say" data-copy-say aria-label="Copy message">Copy</button></div>`;
 function log(run, agent) {
   const out = [], steps = new Map(), questions = new Map();
   for (const { kind, data } of S.logs[run] ?? []) {
     if (kind === 'prompt') out.push(mine(data.text, data.images, data.abilities, data.model || data.effort ? label(agent, data) : ''));
-    if (kind === 'text') out.push(words(data.text));
+    if (kind === 'text') out.push(sayWrap(data.text));
     if (kind === 'tool_started') {
       const [shape, now, then] = DOING[data.tool] ?? ['info', data.tool, data.tool], what = subject(data);
       steps.set(data.id, { at: out.length, line: (verb, mark = shape, more = '') => `<div class="step ${more}">${icon(mark)}${esc(verb)} <code>${esc(what)}</code></div>`, then, over: false });
@@ -220,6 +277,10 @@ function log(run, agent) {
       if (step) { out[step.at] = said; step.over = true; } else out.push(said);
       if (data.note) out.push(`<div class="me">${esc(data.note)}</div>`);
     }
+    if (kind === 'usage' && (data.input_tokens || data.output_tokens || data.cache_read_input_tokens)) {
+      const full = `${data.input_tokens || 0} input, ${data.output_tokens || 0} output${data.cache_read_input_tokens ? `, ${data.cache_read_input_tokens} cache read` : ''}${data.cache_creation_input_tokens ? `, ${data.cache_creation_input_tokens} cache write` : ''}`;
+      out.push(`<div class="usage-chip mono" title="${esc(full)}">${esc(fmtUsage(data))}</div>`);
+    }
     if (kind === 'ended' && (data.status !== 'done' || data.detail)) out.push(`<p class="note">${esc({ done: 'Finished.', failed: 'It didn’t finish.', stopped: 'Stopped.', interrupted: 'The harness closed before this ended.' }[data.status])} ${esc(data.detail === 'Stopped.' ? '' : data.detail)}</p>`);
   }
   return out.join('');
@@ -233,23 +294,31 @@ function question(data, here) {
   ${here && command ? '<p class="pad">This runs on your PC, outside any box. It can reach your other files and the internet, so only allow it if you know what it does.</p>' : ''}${data.input.replace_all ? '<p class="pad">Everywhere it appears in the file.</p>' : ''}
   <footer><button class="go" id="yes">Allow</button>${here && !data.each && !['Edit', 'Write'].includes(data.tool) ? '' : `<button class="plain" id="all">${data.each ? 'Allow this tool in this run' : here ? 'Allow all edits in this run' : 'Allow all in this run'}</button>`}<button class="plain" id="deny">Don’t allow</button><form id="other"><input id="instead" value="${field('instead')}" aria-label="Tell it what to do instead" placeholder="Or say what to do instead"><button class="plain">Send</button></form></footer></section>`;
 }
-const PANES = { changes: 'Changes', files: 'Files', terminal: 'Terminal' };
+const PANES = { changes: 'Changes', files: 'Files', terminal: 'Terminal', network: 'Network' };
 const tab = (key, text, on, more = '') => `<button role="tab" class="${more}" data-tab="${key}" aria-selected="${on}">${text}</button>`;
 const tabs = group => `<div class="tabs" role="tablist">${tab('chat', 'Conversation', S.tab === 'chat')}${Object.entries(PANES).map(([key, text]) => tab(key, text, S.tab === key)).join('')}</div>`;
-const panes = group => `<div class="panes" role="tablist">${tab('chat', 'Conversation', false, 'narrow')}${Object.entries(PANES).map(([key, text]) => tab(key, text + (key === 'changes' && touched(group).length ? ` ${touched(group).length}` : ''), S.pane === key)).join('')}</div>`;
+const netBadgeCount = group => {
+  if (!group.box) return 0;
+  const net = S.net[group.box];
+  return (net?.events ?? []).filter(ev => ev.event === 'gateway.blocked_host').length || (net?.status?.recentlyBlocked?.length ?? 0);
+};
+const panes = group => `<div class="panes" role="tablist">${tab('chat', 'Conversation', false, 'narrow')}${Object.entries(PANES).map(([key, text]) => tab(key, text + (key === 'changes' && touched(group).length ? ` ${touched(group).length}` : key === 'network' && netBadgeCount(group) ? ` ${netBadgeCount(group)}` : ''), S.pane === key)).join('')}</div>`;
 const touched = group => S.reviews[group.workspace]?.files ?? [...new Set(group.runs.flatMap(run => S.logs[run.id] ?? []).filter(event => event.kind === 'file_changed').map(event => event.data.path))];
 
 function conversation(group) {
-  const { live } = group, off = S.data.paused, waiting = live?.queued;
+  const { live } = group, off = S.data.paused, waiting = live?.queued, tokens = totalTokens(group);
   const first = live && !live.run ? mine(live.prompt, live.images, live.abilities, live.model || live.effort ? label(group.agent, live) : '') : '';
-  return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(called(group.agent))}${group.box ? ' in its box' : group.here ? ' on this PC' : ', without a box'} · ${esc(folder(group.project))}</p></div>${group.here ? '<span class="tag open" title="This run isn’t in a box, so a command you allow can reach anything you can">On this PC</span>' : ''}${live ? '<button class="bad" id="stop">Stop</button>' : canPut(group) ? `<span class="acts">${group.archived ? `<button class="show" data-back="${esc(group.key)}" aria-label="Take it out of the archive" title="Take it out of the archive">${icon('undo')}</button>` : `<button class="show" data-put="${esc(group.key)}" aria-label="Archive this chat" title="Archive">${icon('store')}</button>`}<button class="show" data-delete="${esc(group.key)}" aria-label="Delete this chat" title="Delete">${icon('bin')}</button></span>` : ''}</header>${tabs(group)}
-  <div class="chat" id="chat">${group.runs.map(run => log(run.id, group.agent)).join('')}${first}${(live?.notices ?? []).map(text => `<p class="step">${icon('info')}${esc(text)}</p>`).join('')}${live?.question ? question(live.question, group.here) : live && !Crew.look.crew ? `<p class="step live" role="status"><i class="dot"></i>${live.run ? 'Working' : 'Getting ready'}</p>` : ''}${waiting ? `<div class="queued">${mine(waiting.words, waiting.images.length)}<p class="step">Goes when this is done. <button type="button" class="link" id="unqueue">Take it back</button></p></div>` : ''}</div>
-  <div class="box">${perch(group)}<form class="compose" id="reply" data-ledge="reply">${attached()}<textarea id="more" rows="1" aria-label="Message" placeholder="${live ? waiting ? 'Add to your next message' : 'Write your next message. It goes when this one is done' : group.workspace ? 'Reply' : 'Start a new chat in this project'}" ${off ? 'disabled' : ''}>${field('more')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files" ${off ? 'disabled' : ''}>${icon('clip')}</button><span class="step">${icon('box')}${{ local: 'No internet' }[group.box] ?? (group.box ? 'Only its own sites' : group.here ? 'On this PC' : 'File tools only')}</span>${pickModel(group.agent, group)}<label class="switch"><input type="checkbox" id="reply-write" ${canWrite(group) ? 'checked' : ''}>Can make changes</label><button class="go" ${off ? 'disabled' : ''}>${live ? 'Send next' : 'Send'}</button></div>${live ? '' : uses([group.agent], group.project)}${!live && group.here && group.agent === 'codex' ? lighter() : ''}</form></div></section>`;
+  const stream = live?.streaming ? `<div class="say streaming" id="stream">${Text.html(live.streaming, esc)}</div>` : '';
+  const liveChip = live?.liveUsage ? `<div class="usage-chip mono" id="live-usage">${esc(fmtUsage(live.liveUsage, true))}</div>` : '';
+  return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(called(group.agent))}${group.box ? ' in its box' : group.here ? ' on this PC' : ', without a box'} · ${esc(folder(group.project))}${tokens ? ` · <span class="mono">${fmtTokens(tokens)} tok</span>` : ''}</p></div>${group.here ? '<span class="tag open" title="This run isn’t in a box, so a command you allow can reach anything you can">On this PC</span>' : ''}${live ? '<button class="bad" id="stop">Stop</button>' : canPut(group) ? `<span class="acts">${group.archived ? `<button class="show" data-back="${esc(group.key)}" aria-label="Take it out of the archive" title="Take it out of the archive">${icon('undo')}</button>` : `<button class="show" data-put="${esc(group.key)}" aria-label="Archive this chat" title="Archive">${icon('store')}</button>`}<button class="show" data-delete="${esc(group.key)}" aria-label="Delete this chat" title="Delete">${icon('bin')}</button></span>` : ''}</header>${tabs(group)}
+  <div class="chat" id="chat">${group.runs.map(run => log(run.id, group.agent)).join('')}${first}${(live?.notices ?? []).map(text => `<p class="step">${icon('info')}${esc(text)}</p>`).join('')}${stream}${liveChip}${live?.question ? question(live.question, group.here) : live && !live.streaming && !Crew.look.crew ? `<p class="step live" role="status"><i class="dot"></i>${live.run ? 'Working' : 'Getting ready'}</p>` : ''}${waiting ? `<div class="queued">${mine(waiting.words, waiting.images.length)}<p class="step">Goes when this is done. <button type="button" class="link" id="unqueue">Take it back</button></p></div>` : ''}</div>
+  <div class="box">${perch(group)}<form class="compose" id="reply" data-ledge="reply">${attached()}<textarea id="more" rows="1" aria-label="Message" placeholder="${live ? waiting ? 'Add to your next message' : 'Write your next message. It goes when this one is done' : group.workspace ? 'Reply' : 'Start a new chat in this project'}" ${off ? 'disabled' : ''}>${field('more')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files" ${off ? 'disabled' : ''}>${icon('clip')}</button><span class="step">${icon('box')}${esc(boxBadge(group))}</span>${pickModel(group.agent, group)}<label class="switch"><input type="checkbox" id="reply-write" ${canWrite(group) ? 'checked' : ''}>Can make changes</label><button class="go" ${off ? 'disabled' : ''}>${live ? 'Send next' : 'Send'}</button></div>${live ? '' : uses([group.agent], group.project)}${!live && group.here && group.agent === 'codex' ? lighter() : ''}</form></div></section>`;
 }
 
 function changes(group) {
   if (S.pane === 'files') return browser(group);
   if (S.pane === 'terminal') return shell(group);
+  if (S.pane === 'network') return networkPane(group);
   const open = group.changes === 'open' && !group.live, found = open ? S.reviews[group.workspace] : null, files = touched(group), all = found?.parts?.flatMap(part => part.rows) ?? [];
   const empty = { kept: `Kept on <code>${esc(group.branch)}</code>. ${group.pull ? 'It’s on GitHub.' : 'Nothing was merged or pushed.'}`, gone: 'Discarded. Your project is as it was.', read: 'This run only read files.', same: 'Nothing was changed.', failed: 'There is nothing to keep.', stopped: 'There is nothing to keep.' }[group.status];
   const body = found?.error ? `<p class="warn">${esc(found.error)}</p>`
@@ -669,6 +738,175 @@ function seat() {
 }
 addEventListener('resize', () => seat());
 
+// Live box network stream and interactive egress controls --------------------------------
+const NET_MODES = ['airgap', 'off', 'allow', 'on'];
+function netOf(box) {
+  return S.net[box] ??= { status: null, events: [], filter: 'all', watching: false, busy: false, error: '', lastTs: null, seen: new Set() };
+}
+function loadNet(box) {
+  const net = netOf(box);
+  net.busy = true;
+  net.error = '';
+  call('net_status', { box }).then(status => {
+    net.status = status;
+    net.busy = false;
+    draw();
+  }, error => {
+    net.busy = false;
+    net.error = error.message;
+    draw();
+  });
+}
+function watchNet(box) {
+  if (S.netWatch === box) return;
+  stopNetWatch();
+  S.netWatch = box;
+  const net = netOf(box);
+  net.watching = true;
+  net.error = '';
+  call('net_watch', { box, since: net.lastTs || null }).catch(error => {
+    if (S.netWatch === box) S.netWatch = null;
+    net.watching = false;
+    net.error = error.message;
+    draw();
+  });
+}
+function stopNetWatch() {
+  if (!S.netWatch) return;
+  const box = S.netWatch;
+  S.netWatch = null;
+  if (S.net[box]) S.net[box].watching = false;
+  call('net_unwatch', { box }).catch(() => {});
+}
+function addNetEvent(box, record) {
+  if (!record || typeof record !== 'object') return;
+  const net = netOf(box);
+  if (record.id && net.seen.has(record.id)) return;
+  if (record.id) {
+    net.seen.add(record.id);
+    if (net.seen.size > 400) { const first = net.seen.values().next().value; net.seen.delete(first); }
+  }
+  if (record.ts) net.lastTs = record.ts;
+  net.events.unshift(record);
+  if (net.events.length > 200) net.events.length = 200;
+  if (record.event === 'gateway.blocked_host' && net.status?.recentlyBlocked) {
+    const host = record.data?.host;
+    if (host && !net.status.recentlyBlocked.some(b => b.host === host)) net.status.recentlyBlocked.unshift({ host, reason: record.data?.reason });
+  }
+  draw();
+}
+async function setNetMode(box, mode) {
+  const net = netOf(box);
+  net.busy = true;
+  draw();
+  try {
+    net.status = await call('net_mode', { box, mode });
+    net.error = '';
+    toast(`Switched ${box} box network to ${mode}.`);
+  } catch (error) { net.error = error.message; toast(error.message); }
+  net.busy = false;
+  draw();
+}
+async function allowNetHost(box, host) {
+  const clean = String(host ?? '').trim();
+  if (!clean) return;
+  const net = netOf(box);
+  net.busy = true;
+  draw();
+  try {
+    net.status = await call('net_allow', { box, host: clean });
+    net.error = '';
+    delete S.fields['net-host'];
+    toast(`Allowed ${clean} for ${box} box.`);
+  } catch (error) { net.error = error.message; toast(error.message); }
+  net.busy = false;
+  draw();
+}
+async function removeNetHost(box, host) {
+  const net = netOf(box);
+  net.busy = true;
+  draw();
+  try {
+    net.status = await call('net_remove', { box, host });
+    net.error = '';
+  } catch (error) { net.error = error.message; toast(error.message); }
+  net.busy = false;
+  draw();
+}
+function netEventRow(ev, allowSet, box, disabled) {
+  const kind = ev.event, d = ev.data ?? {}, t = ev.ts ? new Date(ev.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+  const blocked = kind === 'gateway.blocked_host', board = kind === 'gateway.board_request';
+  const labelText = blocked ? 'BLOCKED' : board ? (d.method || 'TOOL') : 'MODEL';
+  const target = blocked ? (d.host || '') : board ? 'MCP gate' : (d.endpoint || 'model');
+  const status = d.status ? `<span class="net-status ${d.status >= 400 ? 'bad' : 'ok'} mono">${esc(d.status)}</span>` : '';
+  const latency = d.durationMs != null ? `<span class="mono">${esc(d.durationMs)}ms${d.queueMs ? ` (q ${esc(d.queueMs)}ms)` : ''}</span>` : '';
+  const toks = (d.tokensIn || d.tokensOut) ? `<span class="mono">${fmtTokens(d.tokensIn || 0)}↑ ${fmtTokens(d.tokensOut || 0)}↓</span>` : '';
+  const canAllow = blocked && d.host && !allowSet.has(d.host);
+  return `<div class="net-row ${blocked ? 'is-blocked' : ''}">
+    <div class="net-meta"><span class="net-kind ${blocked ? 'blocked' : board ? 'board' : 'model'}">${esc(labelText)}</span><code class="net-target">${esc(target)}</code>${status}<span class="net-time mono">${esc(t)}</span></div>
+    <div class="net-sub">${latency}${toks}${d.reason ? `<span>${esc(d.reason)}</span>` : ''}${canAllow ? `<button type="button" class="plain net-allow-btn" data-net-allow="${esc(d.host)}" data-net-box="${esc(box)}" ${disabled ? 'disabled' : ''}>Allow host</button>` : ''}</div>
+  </div>`;
+}
+function networkPane(group) {
+  if (!group.box) {
+    return `<section class="review" aria-label="Network"><header class="head"><div><h1>Network</h1><p>Only for runs inside an ezbx box</p></div></header>${panes(group)}<div class="empty">${group.here ? 'This run is on your PC, outside any ezbx box, so gateway network logs aren’t captured here.' : 'Set up an ezbx box for this agent to inspect live network activity.'}</div><span></span></section>`;
+  }
+  const box = group.box, net = netOf(box), st = net.status, running = !!st?.running, allow = st?.allow ?? [], allowSet = new Set(allow);
+  const proxy = st?.proxy, mode = st?.networkMode || '';
+  const modelTokIn = net.events.reduce((s, e) => s + (Number(e.data?.tokensIn) || 0), 0);
+  const modelTokOut = net.events.reduce((s, e) => s + (Number(e.data?.tokensOut) || 0), 0);
+  const blockedCount = net.events.filter(e => e.event === 'gateway.blocked_host').length || (st?.recentlyBlocked?.length ?? 0);
+  const filtered = net.events.filter(ev => {
+    if (net.filter === 'all') return true;
+    if (net.filter === 'model') return ev.event === 'gateway.request';
+    if (net.filter === 'tools') return ev.event === 'gateway.board_request';
+    if (net.filter === 'blocked') return ev.event === 'gateway.blocked_host';
+    return true;
+  });
+  const recentOnly = !net.events.length && (st?.recentlyBlocked ?? []).length && (net.filter === 'all' || net.filter === 'blocked')
+    ? st.recentlyBlocked.map(b => netEventRow({ event: 'gateway.blocked_host', ts: b.lastSeen || '', data: { host: b.host, reason: b.reason || 'blocked' } }, allowSet, box, !running || net.busy)).join('')
+    : '';
+  const modeBtns = NET_MODES.map(m => `<button type="button" class="${m === mode ? 'active' : ''}" data-net-mode="${m}" data-net-box="${esc(box)}" ${!running || net.busy ? 'disabled' : ''} title="Switch ${esc(box)} box to ${m} mode">${m}</button>`).join('');
+  const filters = [['all', 'All'], ['model', 'Model'], ['tools', 'Tools'], ['blocked', 'Blocked']].map(([k, label]) =>
+    `<button type="button" class="${net.filter === k ? 'active' : ''}" data-net-filter="${k}" data-net-box="${esc(box)}">${label}</button>`).join('');
+  const allowChips = allow.map(h => `<span class="chip net-chip"><code title="${esc(h)}">${esc(h)}</code><button type="button" data-net-remove="${esc(h)}" data-net-box="${esc(box)}" aria-label="Remove ${esc(h)}" ${net.busy ? 'disabled' : ''}>${icon('no')}</button></span>`).join('');
+  return `<section class="review" aria-label="Network">
+    <header class="head">
+      <div><h1>Network</h1><p>${esc(box)} box · ${running ? '<span class="net-live"><i class="dot"></i>running</span>' : esc(st?.state || 'checking…')}${st?.boardRoute?.state ? ` · tools: ${esc(st.boardRoute.state)}` : ''}</p></div>
+      <button type="button" class="plain" data-net-refresh="${esc(box)}" ${net.busy ? 'disabled' : ''}>Refresh</button>
+    </header>
+    ${panes(group)}
+    <div class="net-body" id="files">
+      ${net.error ? `<p class="warn">${esc(net.error)}</p>` : ''}
+      <div class="net-section">
+        <div class="net-modes" role="group" aria-label="Network mode">${modeBtns}</div>
+        ${!running ? '<p class="net-hint">Start a run to switch network modes live. Host allowlist changes take effect on the next start.</p>' : mode === 'airgap' ? '<p class="net-hint">Airgap blocks model requests, tool routes, and outbound traffic.</p>' : ''}
+      </div>
+      <div class="net-stats">
+        <div><small>Allowed</small><b class="mono">${proxy?.allowed ?? net.events.filter(e => e.event !== 'gateway.blocked_host').length}</b></div>
+        <div><small>Blocked</small><b class="mono">${proxy?.blocked ?? blockedCount}</b></div>
+        <div><small>Tokens in</small><b class="mono">${fmtTokens(modelTokIn)}</b></div>
+        <div><small>Tokens out</small><b class="mono">${fmtTokens(modelTokOut)}</b></div>
+      </div>
+      <div class="net-section">
+        <div class="net-filters">${filters}<button type="button" class="plain net-clear" data-net-clear="${esc(box)}" ${net.events.length ? '' : 'disabled'}>Clear</button></div>
+        <div class="net-feed">
+          ${filtered.map(ev => netEventRow(ev, allowSet, box, net.busy)).join('') || recentOnly || `<p class="empty">${st && !st.gatewayEvents ? 'Upgrade ezbx for live gateway events (needs gateway-events-jsonl).' : net.watching ? 'Waiting for gateway activity…' : 'No gateway events yet.'}</p>`}
+        </div>
+      </div>
+      <div class="net-section">
+        <div class="net-subhead">Allowed hosts <small>${allow.length}</small></div>
+        <div class="net-allow-list">${allowChips || '<span class="net-hint">No extra hosts allowed.</span>'}</div>
+        <form class="net-add" id="net-add" data-net-box="${esc(box)}">
+          <input id="net-host" value="${field('net-host')}" placeholder="registry.npmjs.org" aria-label="Host to allow" autocomplete="off">
+          <button class="plain" ${net.busy ? 'disabled' : ''}>Allow</button>
+        </form>
+      </div>
+    </div>
+    <span></span>
+  </section>`;
+}
+
 // Things sent along with a message ------------------------------------------------------
 const LIMITS = { images: 5, image: 5e6, text: 200000 };
 const attached = () => `<div class="attached">${S.attached.map((each, n) => `<div class="chip">${each.url ? `<img src="${esc(each.url)}" alt="">` : ''}<span>${esc(each.name)}</span><button type="button" data-drop="${n}" aria-label="Remove ${esc(each.name)}">${icon('no')}</button></div>`).join('')}</div>`;
@@ -806,6 +1044,7 @@ function toast(text) {
 // Doing things ------------------------------------------------------------------
 function go(view, at) {
   if (at && at !== S.at) S.look = null;
+  if (view !== 'run') stopNetWatch();
   Object.assign(S, { view, at: at ?? S.at, open: false, tab: 'chat' });
   if (view === 'start' && S.project) loadFiles({ project: S.project });
   S.menu = null;
@@ -828,7 +1067,7 @@ async function begin(prompt, agents, project, write, into, images = [], here = f
   for (const agent of agents) {
     const { model, effort } = chosen(agent, group);
     const { ticket } = await call('start', { agent, prompt, project, write, model: model || null, effort: effort || null, into: into ?? null, images, abilities: allowed(agent, project), no_box: here, light: here && agent === 'codex' && S.light });
-    const live = S.live[ticket] = { ticket, agent, prompt, project, into, here, write, model, effort, images: images.length, abilities: allowed(agent, project), notices: [], question: null };
+    const live = S.live[ticket] = { ticket, agent, prompt, project, into, here, write, model, effort, images: images.length, abilities: allowed(agent, project), notices: [], question: null, streaming: '', liveUsage: null };
     first ??= keyOf(live);
   }
   stay ? draw() : go('run', first);
@@ -938,6 +1177,13 @@ document.addEventListener('click', event => {
   else if (at.dataset.chooseEffort != null) choose_({ effort: at.dataset.chooseEffort });
   else if (at.dataset.link) { S.link = at.dataset.link; ask(); }
   else if (at.dataset.copy != null) navigator.clipboard.writeText(at.nextElementSibling.textContent).then(() => { at.textContent = 'Copied'; setTimeout(() => { at.textContent = 'Copy'; }, 1500); }, () => toast('That couldn’t be copied.'));
+  else if (at.dataset.copySay != null) { const text = at.closest('.say-wrap')?.querySelector('.say')?.innerText ?? ''; navigator.clipboard.writeText(text).then(() => { at.textContent = 'Copied'; setTimeout(() => { at.textContent = 'Copy'; }, 1500); }, () => toast('That couldn’t be copied.')); }
+  else if (at.dataset.netMode) attempt(setNetMode(at.dataset.netBox, at.dataset.netMode));
+  else if (at.dataset.netAllow) attempt(allowNetHost(at.dataset.netBox, at.dataset.netAllow));
+  else if (at.dataset.netRemove) attempt(removeNetHost(at.dataset.netBox, at.dataset.netRemove));
+  else if (at.dataset.netFilter) { netOf(at.dataset.netBox).filter = at.dataset.netFilter; draw(); }
+  else if (at.dataset.netRefresh) loadNet(at.dataset.netRefresh);
+  else if (at.dataset.netClear) { const net = netOf(at.dataset.netClear); net.events = []; net.seen.clear(); draw(); }
   else if (at.dataset.join) { const { lounge: now } = S; now.pick = now.pick.includes(at.dataset.join) ? now.pick.filter(each => each !== at.dataset.join) : [...now.pick, at.dataset.join]; draw(); }
   else if (at.dataset.talk) attempt(talk(at.dataset.talk, at.dataset.meeting, at.dataset.request));
   else if (at.dataset.pull) invoke('open_pull', { url: at.dataset.pull }).catch(toast);
@@ -951,6 +1197,7 @@ document.addEventListener('submit', event => {
   const group = current(), text = id => (S.fields[id] ?? '').trim(), done = id => { delete S.fields[id]; if ($(id)) $(id).value = ''; };
   if (event.target.id === 'other' && text('instead')) answer(false, false, text('instead'));
   if (event.target.dataset?.boxSave) attempt(saveBox(event.target.dataset.boxSave));
+  if (event.target.id === 'net-add') attempt(allowNetHost(event.target.dataset.netBox, text('net-host')));
   if (event.target.id === 'connect-tools') attempt(addTools());
   if (event.target.id === 'meet') attempt(meet());
   if (event.target.id === 'l-own') attempt(call('lounge_helper', { command: $('l-helper').value }).then(found => { S.lounge.helper = found.command; delete S.fields['l-helper']; toast(found.command ? 'Saved. The agents post from their own accounts where they can.' : 'Turned off. Everything posts from your account.'); return findPlace(); }));

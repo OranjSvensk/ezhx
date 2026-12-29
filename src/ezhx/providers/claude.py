@@ -12,7 +12,7 @@ from contextlib import nullcontext
 from ..choices import choice
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, child_env, find
-from .common import ANSWER_SECONDS, KEPT, check_model, messages
+from .common import ANSWER_SECONDS, KEPT, LiveText, check_model, messages
 from .paths import handed, inside, within
 
 NAME, TESTED = "Claude Code", (2, 1, 325)
@@ -35,20 +35,10 @@ def talk(tools, conversation=None, keep=False, skills=None):
     """How to start it. With "keep", it saves the conversation in its own folder so it can be carried on.
 
     "skills" is a folder with skills in it. Without one, it has none at all."""
-    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", ",".join(tools),
+    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--restricted", "--tools", ",".join(tools),
             "--strict-mcp-config", "--permission-mode", "manual", "--permission-prompt-tool", "stdio",
             *(["--plugin-dir", skills] if skills else ["--disable-slash-commands"]),
             *([] if keep else ["--no-session-persistence"]), *(["--resume", conversation] if conversation else [])]
-
-
-def messages(process, seconds=None):
-    for line in process.lines(seconds):
-        try:
-            found = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(found, dict):
-            yield found
 
 
 def connect(process):
@@ -139,7 +129,7 @@ class Claude:
 class ClaudeSession:
     def __init__(self, process, spec, tools, check_sign_in=plan_of):
         self._process, self._spec, self._tools, self._check_sign_in = process, spec, tools, check_sign_in
-        self._requests, self._started, self._quiet, self._away = {}, {}, set(), set()
+        self._requests, self._started, self._quiet, self._away, self._stream = {}, {}, set(), set(), LiveText()
 
     def events(self):
         hello = connect(self._process)
@@ -160,6 +150,13 @@ class ClaudeSession:
                 raise HarnessError("Your plan's limit ran out and paid extra usage began, so the run was stopped.")
             elif kind == "control_request":
                 yield from self._request(found)
+            elif kind == "stream_event":
+                inner = found.get("event") or {}
+                if inner.get("type") == "content_block_start" and (inner.get("content_block") or {}).get("type") == "text":
+                    self._stream.reset()
+                elif inner.get("type") == "content_block_delta" and (inner.get("delta") or {}).get("type") == "text_delta":
+                    if ev := self._stream.add(inner["delta"].get("text")):
+                        yield ev
             elif kind in ("assistant", "user"):
                 yield from self._message(kind, found.get("message") or {})
             elif kind == "system" and found.get("subtype") == "task_notification":
@@ -167,6 +164,7 @@ class ClaudeSession:
             elif kind == "result" and self._away and found.get("subtype") == "success" and not found.get("is_error"):
                 pass  # helpers it sent off are still working, and it answers again when they are back
             elif kind == "result":
+                self._stream.reset()
                 yield Event("usage", {name: (found.get("usage") or {}).get(name, 0) for name in
                                       ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")})
                 if found.get("is_error") or found.get("subtype") != "success":
@@ -187,6 +185,7 @@ class ClaudeSession:
         content = message.get("content")
         for block in content if isinstance(content, list) else []:
             if kind == "assistant" and block.get("type") == "text" and block.get("text", "").strip():
+                self._stream.reset()
                 yield Event("text", {"text": block["text"]})
             elif kind == "assistant" and block.get("type") == "tool_use" and self._connected(block.get("name")):
                 self._quiet.add(block.get("id"))  # the gate reports these

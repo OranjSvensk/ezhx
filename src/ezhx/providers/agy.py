@@ -14,7 +14,7 @@ from .. import __version__
 from ..choices import by_family
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import NO_WINDOW, Process, child_env, find
-from .common import ANSWER_SECONDS, KEPT, RpcTalk
+from .common import ANSWER_SECONDS, KEPT, LiveText, RpcTalk
 from .paths import handed, inside
 
 NAME, TESTED = "Antigravity", (1, 6, 4)
@@ -121,7 +121,7 @@ class Agy:
 class AgySession:
     def __init__(self, process, spec, server=None):
         self._process, self._spec, self._talk, self._server = process, spec, Talk(process), server
-        self._requests, self._tools, self._done, self._text, self._notes = {}, {}, set(), [], []
+        self._requests, self._tools, self._done, self._text, self._notes, self._stream = {}, {}, set(), [], [], LiveText()
 
     def events(self):
         self._talk.hello()
@@ -164,13 +164,17 @@ class AgySession:
     def _said(self):
         """Its words arrive in small pieces. They're kept together, so a secret can't be split past the log's check."""
         text, self._text = "".join(self._text), []
+        self._stream.reset()
         if text.strip():
             yield Event("text", {"text": text})
 
     def _update(self, update):
         kind = update.get("sessionUpdate")
         if kind == "agent_message_chunk":
-            self._text.append(str((update.get("content") or {}).get("text") or ""))
+            piece = str((update.get("content") or {}).get("text") or "")
+            self._text.append(piece)
+            if ev := self._stream.add(piece):
+                yield ev
         elif kind in ("tool_call", "tool_call_update"):
             yield from self._said()
             tool, new = self._merge(update), update.get("toolCallId") not in self._done

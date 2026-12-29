@@ -3,7 +3,7 @@
 import threading
 from collections.abc import Callable
 
-from .model import Approver, Decision, Event, HarnessError, RunSpec, Session
+from .model import EPHEMERAL, Approver, Decision, Event, HarnessError, RunSpec, Session
 from .store import Store
 
 CHECK_SECONDS = 0.5
@@ -25,8 +25,9 @@ def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session],
         saving = threading.Lock()  # the pause watcher writes to the log too
 
         def record(event):
-            with saving:
-                store.log(run_id, event)  # saved before it is shown
+            if event.kind not in EPHEMERAL:
+                with saving:
+                    store.log(run_id, event)  # saved before it is shown
             show(event)
 
         def end(status, detail=""):

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 FROM_AGENT = {"conversation", "text", "tool_started", "tool_finished", "approval_needed", "file_changed", "usage", "done", "failed"}
+EPHEMERAL = {"text_delta", "usage_live"}  # streamed to the UI only; never saved as separate log rows
 ABILITIES = ("search", "helpers", "skills", "tools", "memory")  # what you can switch on for a run: web search, helper agents, skills, connected tools and its own past conversations
 FROM_HARNESS = {"prompt", "approval_answered", "ended"}
 
@@ -20,7 +21,7 @@ class Event:
     data: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
-        if self.kind not in FROM_AGENT | FROM_HARNESS:
+        if self.kind not in FROM_AGENT | FROM_HARNESS | EPHEMERAL:
             raise ValueError(f"Unknown event kind: {self.kind}")
 
 

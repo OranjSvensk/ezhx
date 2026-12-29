@@ -18,7 +18,7 @@ from .core.store import put, read
 from .engine import AGENTS, Engine
 from .process import stop_tree
 from .providers import PROVIDERS
-from .runtime.ezbx import BOXES, Box, servers
+from .runtime.ezbx import BOXES, Box, GatewayWatch, servers
 from .terminal import Remembered, covered
 from .workspace import git
 
@@ -76,13 +76,13 @@ class Link:
         self._methods = {name: getattr(self, f"do_{name}") for name in
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
-                          "box_set_up", "box_configure", "box_net", "box_check", "servers", "skills", "add_skill", "remove_skill",
+                          "box_set_up", "box_configure", "box_net", "box_check", "net_status", "net_mode", "net_allow", "net_remove", "net_watch", "net_unwatch", "servers", "skills", "add_skill", "remove_skill",
                           "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send", "open_history",
                           "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing",
                           "archive", "archive_put", "archive_back", "archive_older", "archive_delete", "archive_days")}
         self._builds, self._sending, self._expired = {}, threading.Lock(), time.monotonic() - 3600
         self._meeting = None  # one at a time, since each agent has one box
-        self._consoles, self._looking = {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
+        self._consoles, self._net_watches, self._looking = {}, {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
 
     # The pipe --------------------------------------------------------------------
     def _send(self, **message):
@@ -146,6 +146,7 @@ class Link:
         for each in live:
             each.thread.join(CLOSING_SECONDS)
         self._close_consoles()
+        self._stop_net_watches()
 
     # Looking -----------------------------------------------------------------------
     def do_hello(self):
@@ -529,6 +530,52 @@ class Link:
     def do_box_check(self, kind):
         self._free(kind)
         return Box(self.store, kind).problems()
+
+    def do_net_status(self, box):
+        return Box(self.store, box).net_status()
+
+    def do_net_mode(self, box, mode):
+        return Box(self.store, box).net_mode(mode)
+
+    def do_net_allow(self, box, host):
+        return Box(self.store, box).net_allow(host)
+
+    def do_net_remove(self, box, host):
+        return Box(self.store, box).net_remove(host)
+
+    def do_net_watch(self, box, since=None):
+        """Follow gateway activity events for one box, replacing any prior watcher for it."""
+        target = Box(self.store, box)
+        self._stop_net_watches(box)
+        watch_holder = []
+
+        def ended(problem):
+            with self._lock:
+                if watch_holder and self._net_watches.get(box) is watch_holder[0]:
+                    self._net_watches.pop(box, None)
+            self._send(event="network-closed", box=box, problem=problem)
+
+        watch = GatewayWatch(target, lambda record: self._send(event="network", box=box, record=record), ended, since=since)
+        watch_holder.append(watch)
+        watch.start()
+        with self._lock:
+            self._net_watches[box] = watch
+        return {"watching": box}
+
+    def do_net_unwatch(self, box=None):
+        self._stop_net_watches(box)
+        return {"watching": None}
+
+    def _stop_net_watches(self, box=None):
+        with self._lock:
+            if box is None:
+                found = list(self._net_watches.values())
+                self._net_watches.clear()
+            else:
+                one = self._net_watches.pop(box, None)
+                found = [one] if one else []
+        for watch in found:
+            watch.close()
 
     def do_servers(self):
         return servers(self.store)

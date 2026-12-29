@@ -3,7 +3,8 @@
 import json
 import re
 
-from ..core.model import HarnessError
+from ..core.model import Event, HarnessError
+from ..core.safety import redact
 
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
 ANSWER_SECONDS = 45
@@ -23,6 +24,22 @@ def messages(process, seconds=None):
             continue
         if isinstance(found, dict):
             yield found
+
+
+class LiveText:
+    """Buffer streamed text chunks so secret redaction sees the full message, never a split token."""
+
+    def __init__(self):
+        self._parts = []
+
+    def add(self, piece):
+        if not piece:
+            return None
+        self._parts.append(str(piece))
+        return Event("text_delta", {"text": redact("".join(self._parts))})
+
+    def reset(self):
+        self._parts.clear()
 
 
 class RpcTalk:

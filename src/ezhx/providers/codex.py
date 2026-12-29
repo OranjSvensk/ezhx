@@ -15,7 +15,7 @@ from ..choices import choice
 from ..core.model import Event, HarnessError, RunSpec
 from ..process import Process, find
 from ..runtime.ezbx import TOOLS
-from .common import KEPT, RpcTalk
+from .common import KEPT, LiveText, RpcTalk
 from .paths import inside
 from .reading import only_reads
 
@@ -117,7 +117,7 @@ class Codex:
 class CodexSession:
     def __init__(self, process, spec):
         self._process, self._spec, self._talk = process, spec, Talk(process)
-        self._requests, self._items, self._thread, self._turn = {}, {}, None, None
+        self._requests, self._items, self._thread, self._turn, self._stream = {}, {}, None, None, LiveText()
 
     def events(self):
         self._talk.hello()
@@ -138,17 +138,23 @@ class CodexSession:
             method, given = found.get("method"), found.get("params") or {}
             if "id" in found and method:
                 yield from self._request(found["id"], method, given)
+            elif method == "item/agentMessage/delta":
+                if ev := self._stream.add(given.get("delta")):
+                    yield ev
             elif method == "item/started":
                 yield from self._began(given.get("item") or {})
             elif method == "item/completed":
                 yield from self._finished(given.get("item") or {})
             elif method == "thread/tokenUsage/updated":
                 tokens = (given.get("tokenUsage") or {}).get("total") or {}
+                yield Event("usage_live", {"input_tokens": tokens.get("inputTokens", 0), "output_tokens": tokens.get("outputTokens", 0),
+                                           "cache_read_input_tokens": tokens.get("cachedInputTokens", 0)})
             elif method == "account/rateLimits/updated":
                 now = limits_of(given.get("rateLimits") or {})
                 if now["extra"] and any(each["used"] >= 100 for each in now["limits"]):
                     raise HarnessError(PAID)
             elif method == "turn/completed" and given.get("threadId", self._thread) == self._thread:
+                self._stream.reset()
                 yield Event("usage", {"input_tokens": tokens.get("inputTokens", 0), "output_tokens": tokens.get("outputTokens", 0),
                                       "cache_read_input_tokens": tokens.get("cachedInputTokens", 0)})
                 ended = given.get("turn") or {}
@@ -197,6 +203,7 @@ class CodexSession:
             yield Event("tool_started", {"id": item["id"], "tool": "Agent", "input": {"description": str(item.get("agentPath") or "")}, "path": ""})
             yield Event("tool_finished", {"id": item["id"], "worked": True, "result": ""})
         if kind == "agentMessage" and str(item.get("text") or "").strip():
+            self._stream.reset()
             yield Event("text", {"text": item["text"]})
         elif kind == "commandExecution":
             result = item.get("aggregatedOutput") or ("" if worked else item.get("status"))
