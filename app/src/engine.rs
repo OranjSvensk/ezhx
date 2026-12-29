@@ -57,8 +57,12 @@ impl Engine {
     /// Start the engine. Each line it says goes to the page as an "engine" event.
     pub fn start(&self, app: AppHandle) -> Result<(), String> {
         let mut child_slot = self.child.lock().unwrap();
-        if child_slot.is_some() {
-            return Ok(()); // the page was only reloaded
+        if let Some(child) = child_slot.as_mut() {
+            if matches!(child.try_wait(), Ok(None)) {
+                return Ok(()); // the page was only reloaded
+            }
+            *child_slot = None;
+            *self.input.lock().unwrap() = None;
         }
         let mut child = hidden(Command::new(program()?).arg("connect"))
             .stdin(Stdio::piped())

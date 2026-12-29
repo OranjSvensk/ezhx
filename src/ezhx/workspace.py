@@ -87,7 +87,7 @@ def problems(inside, *ends, file_names=None, kept_names=None):
     found = [f"{name} is a private file" for name in kept_names if private_path(name)]
     found += [f"the name of a file holds {kind}" for name in kept_names for kind in secrets_in(name)]
     listed = iter(file_names)  # the patch lists files in the same order
-    name, line, old, new = "", 0, 0, 0
+    header, name, line, old, new = None, "", 0, 0, 0
     for text in inside(*DIFF, "--no-renames", "--text", "-U0", "-p", *ends, text=False).split(b"\n"):
         if old or new:  # inside a changed block, so this can't be a heading
             if text.startswith(b"+"):
@@ -96,7 +96,8 @@ def problems(inside, *ends, file_names=None, kept_names=None):
             elif text.startswith(b"-"):
                 old -= 1
         elif text.startswith(b"diff --git "):
-            name = next(listed)
+            if text != header:
+                header, name = text, next(listed)
         elif block := HUNK.match(text):
             old, line, new = int(block[1] or 1), int(block[2]), int(block[3] or 1)
     return found

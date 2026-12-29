@@ -144,6 +144,19 @@ class BoxedRunTests(BoxedTest):
         self.assertEqual(code, 1)
         self.assertIn("--clear-allow", out)
 
+    def test_box_rebuild_preserves_saved_settings(self):
+        self.assertEqual(self.harness("box", "claude")[0], 0)
+        docs = self.top / "docs"
+        docs.mkdir()
+        code, out = self.harness("box-config", "claude", "--add-allow", "registry.npmjs.org", "--readonly", docs, "--tools", "pack:coding")
+        self.assertEqual(code, 0, out)
+        code, out = self.harness("box", "claude")
+        self.assertEqual(code, 0, out)
+        created = self.calls("create")[-1]
+        self.assertIn("registry.npmjs.org", created)
+        self.assertIn(str(docs.resolve()), created)
+        self.assertEqual(created[created.index("--tools") + 1], "pack:coding")
+
     def test_a_local_model_needs_no_plan(self):
         self.harness("box", "local", "--url", "http://127.0.0.1:8080")
         code, out = self.go("--model", "my-model", kind="local", mode="edit")

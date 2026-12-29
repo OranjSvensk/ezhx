@@ -585,7 +585,7 @@ function boxes() {
       <p class="note">Changes to folders and hosts keep your sign-in. Changing tools takes effect after Set up again.</p>
       ${blocked.length ? `<div class="uses" role="group" aria-label="Recently blocked hosts">${blocked.map(item => { const host = item.host ?? item; return `<button class="plain" type="button" data-allow-host="${esc(host)}" data-kind="${key}" ${off}>Allow ${esc(host)}</button>`; }).join('')}</div>` : ''}
     </form></details>` : '';
-    return `<div class="plan"><h2>${mark(key)}${each.name}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${cfgForm}${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${now.busy}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
+    return `<div class="plan"><h2>${mark(key)}${each.name}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${cfgForm}${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${esc(now.busy)}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
   }).join('')}<div class="plan projects"><h2>Skills<small>Instructions an agent reads when a task needs them</small></h2>${(S.skills ?? []).map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.about)}</small></span><button class="plain" data-unskill="${esc(each.name)}">Remove</button></div>`).join('')}<div class="row"><button class="plain" id="skill">Add a skill folder</button></div></div>${connected()}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>${S.tools.servers.length ? `<div class="uses" role="group" aria-label="Connected tools for this project">${S.tools.servers.map(each => `<label class="switch"><input type="checkbox" data-tools="${esc(each.name)}" data-project="${esc(path)}" ${toolsOf(path).includes(each.name) ? 'checked' : ''}>${esc(each.name)}</label>`).join('')}</div>` : ''}`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
 }
 function connected() {
@@ -615,7 +615,7 @@ async function tend(what, kind) {
       now.problems = await call('box_check', { kind });
       if (!now.problems.length) now.good = 'The box works.';
     } else if (what === 'blocked') {
-      const info = await call('box_net', { kind });
+      const info = await call('net_status', { box: kind });
       now.blocked = info.recentlyBlocked ?? [];
       now.good = now.blocked.length ? '' : 'No blocked hosts right now (start the box during a run to inspect live traffic).';
     } else {
@@ -1067,9 +1067,11 @@ async function begin(prompt, agents, project, write, into, images = [], here = f
   for (const agent of agents) {
     const { model, effort } = chosen(agent, group);
     const { ticket } = await call('start', { agent, prompt, project, write, model: model || null, effort: effort || null, into: into ?? null, images, abilities: allowed(agent, project), no_box: here, light: here && agent === 'codex' && S.light });
+    if (ended.has(ticket)) continue;
     const live = S.live[ticket] = { ticket, agent, prompt, project, into, here, write, model, effort, images: images.length, abilities: allowed(agent, project), notices: [], question: null, streaming: '', liveUsage: null };
     first ??= keyOf(live);
   }
+  if (!first) return;
   stay ? draw() : go('run', first);
 }
 const imageMime = b64 => b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('R0lGOD') ? 'image/gif' : 'image/webp';

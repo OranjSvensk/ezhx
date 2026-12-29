@@ -118,7 +118,7 @@ def box(args, store, work):
 def box_config(args, store, work):
     chosen = Box(store, args.kind)
     if args.show:
-        info = chosen.network_info()
+        info = chosen.net_status() if chosen.is_set_up else {"recentlyBlocked": []}
         saved = chosen.settings()
         print(f"{args.kind} box ({chosen.name}):")
         print(f"  network:  {saved['network']}")
@@ -264,10 +264,10 @@ def parser():
     p = add(box, "Set up a box for agents to run in. This may download programs")
     p.add_argument("kind", choices=BOXES, help="; ".join(f"{kind}: {text}" for kind, text in BOXES.items()))
     p.add_argument("--url", help="your model server's address, for the local box")
-    p.add_argument("--tools", default="none", help="extra programs for the box, such as pack:coding (see ezbx tools list)")
+    p.add_argument("--tools", default=None, help="extra programs for the box, such as pack:coding (see ezbx tools list)")
     p.add_argument("--network", choices=NETWORK_MODES, help="network mode (default: allow for plan boxes, off for local)")
-    p.add_argument("--allow", action="append", default=[], metavar="HOST", help="extra host allowed in allow mode (repeatable)")
-    p.add_argument("--readonly", action="append", default=[], metavar="PATH", help="folder or file the box may read only (repeatable)")
+    p.add_argument("--allow", action="append", default=None, metavar="HOST", help="extra host allowed in allow mode (repeatable)")
+    p.add_argument("--readonly", action="append", default=None, metavar="PATH", help="folder or file the box may read only (repeatable)")
     p = add(box_config, "View or change a box's approved folders, files, network hosts and tools", "box-config")
     p.add_argument("kind", choices=BOXES)
     p.add_argument("--show", action="store_true", help="show saved settings and recently blocked hosts")

@@ -18,7 +18,7 @@ import tomllib
 
 from ..core.model import HarnessError
 from ..core.store import default_home
-from ..process import NO_WINDOW, child_env, find, stop_tree
+from ..process import NO_WINDOW, Process, child_env, find, stop_tree
 
 BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan", "agy": "Antigravity with your plan",
          "local": "Claude Code with your local model"}
@@ -141,18 +141,25 @@ class Box:
         }
 
     # Setting up -----------------------------------------------------------------
-    def set_up(self, url=None, tools="none", said=None, began=lambda process: None, allow=(), readonly=(), network=None):
+    def set_up(self, url=None, tools=None, said=None, began=lambda process: None, allow=None, readonly=None, network=None):
         """Write the box's settings and build it. Building may download programs.
 
         "said" gets each line of the build. Without it, they go to the terminal."""
-        chosen_net = network or ("allow" if self.kind in SIGN_IN else "off")
+        saved = self.settings() if self.is_set_up else None
+        chosen_net = network if network is not None else (saved["network"] if saved else ("allow" if self.kind in SIGN_IN else "off"))
         if chosen_net not in NETWORK_MODES:
             raise HarnessError(f"Unknown network mode. Use one of: {', '.join(NETWORK_MODES)}")
+        if allow is None:
+            allow = saved["allow"] if saved and chosen_net == "allow" else ()
         hosts = _normalize_hosts(allow)
         if hosts and chosen_net != "allow":
             raise HarnessError("Extra allowed hosts only apply when network is set to allow.")
+        if readonly is None:
+            readonly = saved["readonly"] if saved else ()
         ro_paths, has_file = _check_readonly(readonly, self._store.home)
         self.check_version(("readonly-files",) if has_file else ())
+        if tools is None:
+            tools = (",".join(saved["tools"]) if saved and saved["tools"] else "none")
         if self.kind == "local" and not url:
             raise HarnessError("Add your model server's address, such as --url http://127.0.0.1:8080")
         with self.hold():
@@ -207,19 +214,6 @@ class Box:
             self._stop()
             self._ask(*args)
         return self.settings()
-
-    def network_info(self):
-        """Return this box's network mode, allowed hosts and recently blocked hosts."""
-        cfg = self.settings()
-        if not self.is_set_up or self.state() != "running":
-            return {"networkMode": cfg["network"], "configNetworkMode": cfg["network"], "allow": cfg["allow"], "recentlyBlocked": []}
-        data = self._ask("net", "--box", self.name)["data"] or {}
-        return {
-            "networkMode": str(data.get("networkMode") or cfg["network"]),
-            "configNetworkMode": str(data.get("configNetworkMode") or cfg["network"]),
-            "allow": [str(h) for h in (data.get("allow") or [])],
-            "recentlyBlocked": list(data.get("recentlyBlocked") or []),
-        }
 
     def _build(self, said, began):
         with subprocess.Popen([*program(), "build", "--box", self.name], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if said else None,
@@ -303,12 +297,6 @@ class Box:
     def state(self):
         return self.status()["state"]
 
-    def _config_mode(self):
-        try:
-            return str(tomllib.loads((self.home / "ezbx.toml").read_text(encoding="utf-8"))["box"][self.name].get("network") or "")
-        except (OSError, ValueError, KeyError, TypeError):
-            return ""
-
     def net_status(self):
         """Return live network status, allowed hosts, recently blocked hosts, and gateway-events capability."""
         if not self.is_set_up:
@@ -316,15 +304,15 @@ class Box:
         features = set(self._ask("version").get("features") or [])
         info = self.status()
         state = str(info.get("state") or "unknown")
-        config_mode = self._config_mode()
+        cfg = self.settings()
         base = {
             "box": self.kind,
             "state": state,
             "running": state == "running",
-            "networkMode": str(info.get("networkMode") or config_mode or ""),
-            "configNetworkMode": config_mode,
+            "networkMode": str(info.get("networkMode") or cfg["network"]),
+            "configNetworkMode": cfg["network"],
             "boardRoute": info.get("boardRoute"),
-            "allow": [],
+            "allow": list(cfg["allow"]),
             "proxy": None,
             "recentlyBlocked": [],
             "logAvailable": False,
@@ -335,7 +323,7 @@ class Box:
                 found = self._ask("net", "--box", self.name)["data"] or {}
                 base.update({
                     "networkMode": str(found.get("networkMode") or base["networkMode"]),
-                    "configNetworkMode": str(found.get("configNetworkMode") or config_mode),
+                    "configNetworkMode": str(found.get("configNetworkMode") or cfg["network"]),
                     "allow": [str(h) for h in (found.get("allow") or [])],
                     "proxy": found.get("proxy"),
                     "recentlyBlocked": list(found.get("recentlyBlocked") or []),
@@ -423,15 +411,15 @@ class GatewayWatch:
         cmd = [*program(), "events", "--jsonl", "--gateway", "--box", self.box.name]
         if self._since:
             cmd += ["--since", self._since]
-        self._process = subprocess.Popen(cmd, env=self.box.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                         text=True, encoding="utf-8", errors="replace", start_new_session=True, creationflags=NO_WINDOW)
+        self._process = Process(cmd, self.box.home, self.box.env)
+        self._process.close_input()
         self._thread = threading.Thread(target=self._read, daemon=True)
         self._thread.start()
 
     def _read(self):
         problem = ""
         try:
-            for line in self._process.stdout or ():
+            for line in self._process.lines():
                 if self._closed:
                     break
                 try:
@@ -449,36 +437,30 @@ class GatewayWatch:
                     self._seen.add(event_id)
                     self._seen_order.append(event_id)
                 self._on_event(record)
-            self._process.wait(timeout=2)
-            if not self._closed and self._process.returncode:
-                detail = (self._process.stderr.read() if self._process.stderr else "").strip()
-                problem = detail[:300] or "The gateway event stream ended."
+            code = self._process._process.wait(timeout=2)
+            if not self._closed and code:
+                problem = self._process.last_error()[:300] or "The gateway event stream ended."
         except Exception:
             if not self._closed:
                 problem = "The gateway event stream stopped."
         finally:
+            if self._process:
+                try:
+                    self._process.stop()
+                except HarnessError:
+                    pass
             if not self._closed:
                 self._on_ended(problem)
-            for stream in (self._process.stdout, self._process.stderr):
-                if stream:
-                    try:
-                        stream.close()
-                    except OSError:
-                        pass
 
     def close(self):
         self._closed = True
         if self._process:
-            stop_tree(self._process)
+            try:
+                self._process.stop()
+            except HarnessError:
+                pass
         if self._thread and self._thread.is_alive() and threading.current_thread() is not self._thread:
             self._thread.join(timeout=2)
-        if self._process:
-            for stream in (self._process.stdout, self._process.stderr):
-                if stream:
-                    try:
-                        stream.close()
-                    except OSError:
-                        pass
 
 
 def bundle(files):

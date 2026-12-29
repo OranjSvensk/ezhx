@@ -53,8 +53,11 @@ def read_commit(repo, commit, name):
 
 def read_copy(record, name):
     """One file from an agent's copy. A link is never followed, because the agent could point it anywhere."""
+    parts = clean(name).parts
+    if hasattr(os, "O_NOFOLLOW"):
+        return _read_copy_nofollow(place(record), parts)
     at = place(record)
-    for part in clean(name).parts:
+    for part in parts:
         at = at / part
         try:
             found = os.lstat(at)
@@ -66,8 +69,59 @@ def read_copy(record, name):
         raise HarnessError("That isn't a file.")
     if found.st_size > LARGEST:
         return {"note": f"Too large to show here ({found.st_size // 1000} KB)."}
-    with at.open("rb") as file:
-        return shown(file.read(LARGEST + 1))
+    try:
+        with at.open("rb") as file:
+            return shown(file.read(LARGEST + 1))
+    except OSError:
+        raise HarnessError("That file isn't there any more.") from None
+
+
+def _read_copy_nofollow(root, parts):
+    import errno
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    try:
+        dfd = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        raise HarnessError("That file isn't there any more.") from None
+    try:
+        for part in parts[:-1]:
+            try:
+                nxt = os.open(part, flags, dir_fd=dfd)
+            except OSError as error:
+                if error.errno == errno.ELOOP:
+                    return {"note": "This is a link, so it isn't opened."}
+                raise HarnessError("That file isn't there any more.") from None
+            if not stat.S_ISDIR(os.fstat(nxt).st_mode):
+                os.close(nxt)
+                raise HarnessError("That file isn't there any more.")
+            os.close(dfd)
+            dfd = nxt
+        try:
+            fd = os.open(parts[-1], flags, dir_fd=dfd)
+        except OSError as error:
+            if error.errno == errno.ELOOP:
+                return {"note": "This is a link, so it isn't opened."}
+            raise HarnessError("That file isn't there any more.") from None
+    finally:
+        os.close(dfd)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            os.close(fd)
+            raise HarnessError("That isn't a file.")
+        if info.st_size > LARGEST:
+            os.close(fd)
+            return {"note": f"Too large to show here ({info.st_size // 1000} KB)."}
+        with os.fdopen(fd, "rb") as file:
+            return shown(file.read(LARGEST + 1))
+    except HarnessError:
+        raise
+    except OSError:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise HarnessError("That file isn't there any more.") from None
 
 
 def images_from(given):

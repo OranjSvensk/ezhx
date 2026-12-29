@@ -152,6 +152,13 @@ class NetworkControlTests(unittest.TestCase):
             self.assertFalse(stopped["running"])
             self.assertTrue(stopped["gatewayEvents"])
 
+            # Adding a host while stopped must still be reflected by net_status().
+            after_stopped_allow = self.box.net_allow("pypi.org")
+            self.assertFalse(after_stopped_allow["running"])
+            self.assertIn("pypi.org", after_stopped_allow["allow"])
+            after_stopped_remove = self.box.net_remove("pypi.org")
+            self.assertNotIn("pypi.org", after_stopped_remove["allow"])
+
             # Simulate running box
             data = json.loads(self.notes.read_text())
             data["state"] = "running"
@@ -190,6 +197,16 @@ class NetworkControlTests(unittest.TestCase):
             watch.close()
         self.assertEqual([ev["id"] for ev in seen], ["e1", "e2"])
         self.assertEqual(ended_with, [""])
+
+        # Heavy stderr output must not deadlock the event stream.
+        self.mode = "loud-stderr"
+        seen2, done2 = [], threading.Event()
+        with patch.object(ezbx, "program", self._program):
+            watch = GatewayWatch(self.box, seen2.append, lambda _: done2.set())
+            watch.start()
+            self.assertTrue(done2.wait(timeout=5))
+            watch.close()
+        self.assertEqual([ev["id"] for ev in seen2], ["e1", "e2"])
 
         self.mode = "no-gateway-events"
         with patch.object(ezbx, "program", self._program), self.assertRaises(HarnessError):

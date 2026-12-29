@@ -5,6 +5,7 @@ The app sends {"id", "method", "params"} and gets {"id", "result"} or {"id", "er
 """
 
 import json
+import os
 import queue
 import re
 import sys
@@ -76,13 +77,13 @@ class Link:
         self._methods = {name: getattr(self, f"do_{name}") for name in
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
-                          "box_set_up", "box_configure", "box_net", "box_check", "net_status", "net_mode", "net_allow", "net_remove", "net_watch", "net_unwatch", "servers", "skills", "add_skill", "remove_skill",
+                          "box_set_up", "box_configure", "box_check", "net_status", "net_mode", "net_allow", "net_remove", "net_watch", "net_unwatch", "servers", "skills", "add_skill", "remove_skill",
                           "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send", "open_history",
                           "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing",
                           "archive", "archive_put", "archive_back", "archive_older", "archive_delete", "archive_days")}
         self._builds, self._sending, self._expired = {}, threading.Lock(), time.monotonic() - 3600
         self._meeting = None  # one at a time, since each agent has one box
-        self._consoles, self._net_watches, self._looking = {}, {}, threading.RLock()  # one look at the changes at a time, since each stops the box first
+        self._consoles, self._net_watches, self._net_lock, self._looking = {}, {}, threading.Lock(), threading.RLock()  # one look at the changes at a time, since each stops the box first
 
     # The pipe --------------------------------------------------------------------
     def _send(self, **message):
@@ -125,7 +126,13 @@ class Link:
 
     def _do(self, request_id, method, given):
         try:
-            self._send(id=request_id, result=method(**given))
+            result = method(**given)
+            self._send(id=request_id, result=result)
+            if method == self.do_start:
+                with self._lock:
+                    live = self._live.get(result["ticket"])
+                if live and live.thread:
+                    live.thread.start()
         except HarnessError as error:
             self._send(id=request_id, error=str(error))
         except Exception as error:  # its text could hold anything, so only its type is passed on
@@ -144,7 +151,8 @@ class Link:
             meeting.give_up()
             meeting.thread.join(CLOSING_SECONDS)
         for each in live:
-            each.thread.join(CLOSING_SECONDS)
+            if each.thread and each.thread.is_alive():
+                each.thread.join(CLOSING_SECONDS)
         self._close_consoles()
         self._stop_net_watches()
 
@@ -237,6 +245,11 @@ class Link:
 
     def do_read(self, path, project=None, workspace=None):
         record, repo, commit = self._place(project, workspace)
+        if record and os.name == "nt" and record.get("box"):
+            with self._lock:
+                active = any(each.box == record["box"] for each in self._live.values())
+            if active:
+                return {"note": "Wait until the agent finishes before opening files from its copy."}
         return files.read_copy(record, path) if record else files.read_commit(repo, commit, path)
 
     def do_usage(self, agent):
@@ -395,9 +408,8 @@ class Link:
                 archive.back(self.store, {str(into)})  # you went on with it, so it isn't put away any more
             self._count += 1
             ticket = f"t{self._count}"
+            live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities, no_box, light is True, effort), daemon=True)
             self._live[ticket] = live
-        live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities, no_box, light is True, effort), daemon=True)
-        live.thread.start()
         return {"ticket": ticket}
 
     def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities, no_box, light, effort):
@@ -508,24 +520,31 @@ class Link:
         self._console(terminal).close()
 
     # Boxes -----------------------------------------------------------------------------------
-    def do_box_set_up(self, kind, url=None, tools="none", allow=(), readonly=(), network=None):
+    def do_box_set_up(self, kind, url=None, tools=None, allow=None, readonly=None, network=None):
         """Set a box up, or again after an update. Each line of the build is sent as it comes."""
         self._free(kind)
         if url is not None and not LOCAL.fullmatch(str(url)):
             raise HarnessError("Use a model server on this computer, such as http://127.0.0.1:8080")
+        started = []
+
+        def began(process):
+            started.append(process)
+            with self._lock:
+                self._builds[kind] = process
+
         try:
             Box(self.store, kind).set_up(url, tools=tools, allow=allow, readonly=readonly, network=network,
-                                         said=lambda line: self._send(event="box", kind=kind, text=line), began=lambda process: self._builds.__setitem__(kind, process))
+                                         said=lambda line: self._send(event="box", kind=kind, text=line), began=began)
         finally:
-            self._builds.pop(kind, None)
+            if started:
+                with self._lock:
+                    if self._builds.get(kind) is started[0]:
+                        self._builds.pop(kind, None)
 
     def do_box_configure(self, kind, allow=None, add_allow=(), remove_allow=(), readonly=None, tools=None, network=None):
         self._free(kind)
         return Box(self.store, kind).configure(allow=allow, add_allow=add_allow, remove_allow=remove_allow,
                                                readonly=readonly, tools=tools, network=network)
-
-    def do_box_net(self, kind):
-        return Box(self.store, kind).network_info()
 
     def do_box_check(self, kind):
         self._free(kind)
@@ -546,24 +565,28 @@ class Link:
     def do_net_watch(self, box, since=None):
         """Follow gateway activity events for one box, replacing any prior watcher for it."""
         target = Box(self.store, box)
-        self._stop_net_watches(box)
-        watch_holder = []
+        with self._net_lock:
+            self._stop_net_watches(box)
+            watch_holder, done = [], threading.Event()
 
-        def ended(problem):
+            def ended(problem):
+                done.set()
+                with self._lock:
+                    if watch_holder and self._net_watches.get(box) is watch_holder[0]:
+                        self._net_watches.pop(box, None)
+                self._send(event="network-closed", box=box, problem=problem)
+
+            watch = GatewayWatch(target, lambda record: self._send(event="network", box=box, record=record), ended, since=since)
+            watch_holder.append(watch)
+            watch.start()
             with self._lock:
-                if watch_holder and self._net_watches.get(box) is watch_holder[0]:
-                    self._net_watches.pop(box, None)
-            self._send(event="network-closed", box=box, problem=problem)
-
-        watch = GatewayWatch(target, lambda record: self._send(event="network", box=box, record=record), ended, since=since)
-        watch_holder.append(watch)
-        watch.start()
-        with self._lock:
-            self._net_watches[box] = watch
+                if not done.is_set():
+                    self._net_watches[box] = watch
         return {"watching": box}
 
     def do_net_unwatch(self, box=None):
-        self._stop_net_watches(box)
+        with self._net_lock:
+            self._stop_net_watches(box)
         return {"watching": None}
 
     def _stop_net_watches(self, box=None):
@@ -586,7 +609,9 @@ class Link:
         self._close_consoles(kind)
 
     def _stop_builds(self):
-        for process in list(self._builds.values()):
+        with self._lock:
+            running = list(self._builds.values())
+        for process in running:
             stop_tree(process)
 
     def do_resume(self):

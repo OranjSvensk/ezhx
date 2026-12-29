@@ -209,6 +209,14 @@ class WorkspaceTest(unittest.TestCase):
             with self.assertRaises(HarnessError):
                 self.work.reject(bad)
 
+    @unittest.skipIf(os.name == "nt", "symlink creation may require elevated privileges on Windows")
+    def test_type_change_diff_does_not_crash_secret_scan(self):
+        (self.tree / "app.py").unlink()
+        (self.tree / "app.py").symlink_to("other.py")
+        (self.tree / "other.py").write_text(f"{KEY}\n")
+        found = self.work.review(self.id)
+        self.assertEqual(found.problems, ["other.py:1 looks like it holds an API key"])
+
 
 class SafetyTests(unittest.TestCase):
     def test_secrets_are_found_and_ordinary_code_is_not(self):
