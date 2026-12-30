@@ -3,7 +3,7 @@
 My harness for AI coding agents, and the companion to [ezbx](https://github.com/OranjSvensk/ezbx). One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is v0.2. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
+> This is v0.2.4. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
 
 ## The idea
 
@@ -24,7 +24,8 @@ My harness for AI coding agents, and the companion to [ezbx](https://github.com/
 | Claude Code, Codex and Antigravity straight on my PC | Built, tried on small edits |
 | Web search, helper agents and skills | Built, web search tried with real prompts on Claude, Codex and Antigravity |
 | Connected tools for each project | Built, tried with a real tool once |
-| Desktop app in Rust | Built with a terminal, files and attachments, Windows only so far |
+| Desktop app in Rust | Built with a terminal, files, live network view and attachments, Windows only so far |
+| Live token streaming, usage chips and per-agent box settings | Built |
 | Send a kept change to GitHub as a draft pull request | Working, used on a real project |
 | Let agents talk something over in GitHub Discussions | Working, used on a real project |
 
@@ -74,9 +75,10 @@ You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.
 | Set up a box for a model on this computer | `ezhx box local --url http://127.0.0.1:8080` |
 | Use Codex or Antigravity | `ezhx run codex "..." --write`, `ezhx run agy "..." --write` |
 | Use the local model | `ezhx run local "..." --write` |
+| View or change a box's folders, network mode, allowed hosts or tools | `ezhx box-config claude --show` |
 | Run one straight on my PC, without a box | `ezhx run claude "..." --no-box` |
 
-Once Claude's box is set up, `ezhx run claude` always uses it. If the box can't start, the run doesn't happen. The local box has no internet access, and the others reach only the sites they need.
+Once Claude's box is set up, `ezhx run claude` always uses it. If the box can't start, the run doesn't happen. By default the local box has no internet access, and the others reach only the sites they need. `ezhx box-config` (or `Folders, network and tools` in the app) can change a box's network mode, extra allowed hosts, read-only folders and files, and tools while keeping its sign-in. Changing tools takes effect after running `ezhx box <agent>` again.
 
 Runs and logs are kept in `.ezhx` in your home folder. Set `EZHX_HOME` to move them.
 
@@ -91,16 +93,18 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 - **Windows notifications** tell me when an agent is done or needs me and I'm looking at something else. They can be switched off under Crew and look.
 - **Billing dates** show beside each agent once I've typed them in under Usage. The agents' programs don't say when a plan is billed.
 - **Links** in an answer show where they go before they open.
+- **Live streaming and usage chips** show answers as they're written, token usage per reply and in the chat header, and a copy button on each message.
 - **Files** shows what's in the agent's copy, or in the project once the run is over.
+- **Network** shows live model, tool and blocked requests for a box, lets me switch its network mode (`airgap`, `off`, `allow`, `on`) while it runs, and lets me allow or remove extra hosts.
 - **Terminal** opens inside the agent's box, not on my PC. Looking at the changes closes it, so nothing can change them after I've read them.
-- **Boxes and projects** sets a box up, finds the model servers running on my PC and checks that a box works.
+- **Boxes and projects** sets a box up, finds the model servers running on my PC, checks that a box works, and configures per-agent read-only folders and files, network mode, extra allowed hosts, tools and recently blocked hosts.
 - **Web search, helper agents and skills** have a switch each. Web search and helpers start switched off, and the app remembers what I choose.
 - **Attach** images or text files with the paperclip, by pasting or by dropping them in.
 - **Type `@`** in a message to pick a file from the project.
 - **Each project has a folder for each agent** in the sidebar, with its conversations inside. The folder button opens the same ones on my PC.
 - **Carry on** by writing under a run. The agent remembers what was said.
 - **The crew** shows what each agent is really doing: Milo the peach is Claude, Finn the lime is Codex, Remy the banana is Antigravity and Casey the orange is the local model.
-- **Crew and look** is where I rename them at any time, pick a season and a colour, or switch the crew and the weather off. They rest while the window is minimised, and sit still if animation effects are off in Windows.
+- **Crew and look** is where I rename them at any time, pick a colour, and toggle the crew, falling weather (snow or leaves I can brush away, spring rain and a growing sprout), time-of-day sky, holiday extras, matching or custom accessories, idle fidgets and poke easter eggs, UI shimmer and themed bursts, and gentle 8-bit chimes. They rest while the window is minimised, and sit still if animation effects are off in Windows.
 
 To install it on Windows, you need Python 3.12 or later and Git 2.41 or later. From a [release](https://github.com/OranjSvensk/ezhx/releases), download `ezhx-app.exe` and the `.whl` file. The app is the window, and the `.whl` is the engine. This puts the engine where the app looks for it:
 
