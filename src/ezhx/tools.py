@@ -17,13 +17,15 @@ import secrets
 import shlex
 import tempfile
 import threading
+import tomllib
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import __version__
-from .core.model import Decision, Event, HarnessError
+from .core.model import ABILITIES, Decision, Event, HarnessError
 from .core.store import put, read
 from .process import Process, child_env, find
 
@@ -65,9 +67,9 @@ def unlock(text):
 def _load(store):
     try:
         found = json.loads(read(store.home / "tools.json"))
-        return {"servers": dict(found["servers"]), "projects": dict(found["projects"])}
+        return {"servers": dict(found["servers"]), "projects": dict(found["projects"]), "presets": dict(found.get("presets", {}))}
     except FileNotFoundError:
-        return {"servers": {}, "projects": {}}
+        return {"servers": {}, "projects": {}, "presets": {}}
     except (OSError, ValueError, KeyError, TypeError):
         raise HarnessError("The list of connected tools couldn't be read.") from None
 
@@ -81,7 +83,61 @@ def listed(store):
     """What to show. A key itself is never in it."""
     found = _load(store)
     return {"servers": [{"name": name, "where": each["where"], "web": each["web"], "variable": each.get("variable"), "key": bool(each.get("key"))}
-                        for name, each in sorted(found["servers"].items())], "projects": found["projects"]}
+                        for name, each in sorted(found["servers"].items())], "projects": found["projects"],
+            **({"presets": found["presets"]} if found["presets"] else {})}
+
+
+def _simple_command(server):
+    """Only preview launchers we can represent without dropping settings or showing credentials."""
+    if not isinstance(server, dict) or set(server) - {"command", "args", "type", "enabled", "disabled"}:
+        return None
+    if server.get("type", "stdio") != "stdio" or server.get("enabled", True) is not True or server.get("disabled", False) is not False:
+        return None
+    command, args = server.get("command"), server.get("args", [])
+    if not isinstance(command, str) or not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+        return None
+    if command.lower() in ("cmd", "cmd.exe"):
+        # An installed batch launcher. Keep its working folder and suppress cmd AutoRun.
+        if len(args) == 2 and args[0].lower() == "/c" and re.fullmatch(
+                r"cd /d %LOCALAPPDATA%\\[\w-]+(?:\\[\w-]+)* && \.\\[\w-]+\.(?:bat|cmd)", args[1], re.I | re.ASCII):
+            return "cmd.exe /d /c " + args[1]
+        return None
+    if command in ("npx", "uvx") and args:
+        if args[:1] == ["-y"] and command == "npx":
+            args = args[1:]
+        if len(args) == 1 and re.fullmatch(r"(?:@[\w-]+/)?[\w-]+(?:@[\d.]+)?", args[0], re.ASCII):
+            return " ".join([command, *server["args"]])
+        return None
+    if re.fullmatch(r"(?:[A-Za-z]:\\(?:[\w .()-]+\\)*)?[\w.-]+\.exe", command) and args in ([], ["--stdio"]):
+        return " ".join([f'"{command}"', *args])
+    return None
+
+
+def personal_tools():
+    """Read user-level MCP lists only on request. Never start a server or return raw config."""
+    home = Path.home()
+    choices, skipped = [], 0
+    for agent, path in (("Claude", home / ".claude.json"), ("Codex", home / ".codex/config.toml"),
+                        ("Antigravity", home / ".gemini/config/mcp_config.json")):
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+            config = tomllib.loads(text) if path.suffix == ".toml" else json.loads(text)
+            servers = config.get("mcp_servers" if agent == "Codex" else "mcpServers", {})
+            if not isinstance(servers, dict):
+                raise ValueError
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, AttributeError):
+            skipped += 1
+            continue
+        for name, server in servers.items():
+            where = _simple_command(server)
+            if where:
+                short = re.sub("[^a-z0-9-]+", "-", name.lower()).strip("-")[:20]
+                choices.append({"agent": agent, "name": short, "where": where})
+            else:
+                skipped += 1
+    return {"choices": choices, "skipped": skipped}
 
 
 def parts(command):
@@ -120,6 +176,9 @@ def add(store, name, where, variable=None, key=None):
 def remove(store, name):
     found = _load(store)
     found["servers"].pop(name, None)
+    for preset in found["presets"].values():
+        if name in preset["servers"]:
+            preset["servers"].remove(name)
     found["projects"] = {path: kept for path, names in found["projects"].items() if (kept := [each for each in names if each != name])}
     return _save(store, found)
 
@@ -136,9 +195,46 @@ def choose(store, project, name, on):
     return _save(store, found)
 
 
-def chosen(store, project):
+STARTERS = {
+    "native": {"abilities": ["native", "skills", "memory", "search"], "servers": None},
+    "none": {"abilities": [], "servers": []},
+    "development": {"abilities": ["skills", "memory"], "servers": []},
+    "research": {"abilities": ["search", "skills"], "servers": []},
+}
+
+
+def save_preset(store, name, abilities, servers):
+    """Save references only. Permissions stay with each project."""
+    if not isinstance(name, str) or not NAME.fullmatch(name) or name in STARTERS or name in ("custom", "standard"):
+        raise HarnessError("Use a unique short name like dev or research (up to 20 lowercase letters, digits or dashes).")
     found = _load(store)
-    return {name: found["servers"][name] for name in found["projects"].get(str(project), []) if name in found["servers"]}
+    if name in found["presets"]:
+        raise HarnessError("That preset already exists. Choose another name.")
+    for values, choices in ((abilities, set(ABILITIES) - {"tools"}), (servers, found["servers"])):
+        if not isinstance(values, list) or any(not isinstance(v, str) or v not in choices for v in values):
+            raise HarnessError("Unknown tool or ability in this preset.")
+    found["presets"][name] = {"abilities": sorted(set(abilities)), "servers": sorted(set(servers))}
+    return _save(store, found)
+
+
+def remove_preset(store, name):
+    found = _load(store)
+    found["presets"].pop(name, None)
+    return _save(store, found)
+
+
+def preset(store, name):
+    if name in STARTERS:
+        return STARTERS[name]
+    try:
+        return _load(store)["presets"][name]
+    except KeyError:
+        raise HarnessError("Unknown tool preset. Save one in the desktop app first.") from None
+
+
+def chosen(store, project, servers=None):
+    found = _load(store)
+    return {name: found["servers"][name] for name in found["projects"].get(str(project), []) if name in found["servers"] and (servers is None or name in servers)}
 
 
 # Talking to one --------------------------------------------------------------------------

@@ -3,35 +3,100 @@
 
 // The crew: a small pixel character for each agent that shows what it is really doing, and the weather around them.
 const Crew = (() => {
-// rows: where each row of the body starts and how wide it is, on a grid of 32 by 32, with the last row at 26.
-// tones: outline, deep shade, shade, body, warm, light and sparkle. marks: small spots of another tone, as column, row and tone.
-// eyes: the left eye's column and its row in the body. hat: its column, width and row. legs: their columns and first row.
-const SCARF = ['#d8393f', '#ff7a78', '#b92d33'];
+// The body silhouette doubles as attachment points for hats, scarves and hands.
+const silhouette = widths => widths.map(w => [16 - w / 2, w]);
 const CREW = {
-  claude: { name: 'Milo', fruit: 'A peach', tones: ['#6e2c1e', '#b85a40', '#d27454', '#e8916f', '#f4aa8b', '#ffcbb0', '#fff1e6'], cheek: '#e0566a', scarf: SCARF, eyes: [12, 6], hat: [8, 16, 2], legs: [11, 18, 27],
-    marks: [[16, 0, 0], [15, 1, 1], [16, 1, 0], [15, 2, 1], [16, 2, 1], [15, 3, 2], [14, 4, 2], [16, 13, 1], [16, 14, 0]], blush: [[19, 3, 3], [20, 4, 4], [21, 5, 3], [22, 6, 2], [8, 10, 3], [9, 11, 3]], rows: [[9, 14], [8, 16], [7, 18], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [7, 18], [7, 18], [8, 16], [9, 14], [11, 10], [14, 4]] },
-  codex: { name: 'Finn', fruit: 'A lime', tones: ['#2d4a14', '#4f8426', '#6fa836', '#93cf52', '#aee06c', '#cff193', '#f6ffe2'], cheek: '#ff9a8a', scarf: SCARF, eyes: [12, 6], hat: [8, 16, 2], legs: [11, 18, 27],
-    marks: [[20, 3, 2], [9, 9, 2], [22, 9, 1], [13, 12, 1], [19, 11, 2], [10, 11, 2]], rows: [[14, 4], [12, 8], [10, 12], [8, 16], [7, 18], [6, 20], [6, 20], [6, 20], [6, 20], [7, 18], [7, 18], [8, 16], [10, 12], [12, 8], [14, 4]] },
-  agy: { name: 'Remy', fruit: 'A banana', tones: ['#6e4c0c', '#b98516', '#dca722', '#ffd84a', '#ffe577', '#fff3b0', '#fffce8'], cheek: '#ff9a7a', scarf: SCARF, eyes: [11, 6], hat: [13, 10, 1], legs: [14, 19, 26],
-    marks: [[18, 3, 2], [19, 9, 1], [12, 13, 2], [18, 13, 1]], rows: [[16, 5], [14, 8], [13, 9], [12, 10], [11, 11], [10, 12], [10, 12], [9, 12], [9, 12], [9, 12], [9, 12], [9, 12], [10, 12], [10, 12], [11, 12], [12, 12], [14, 11], [17, 8]] },
-  local: { name: 'Casey', fruit: 'An orange', tones: ['#5a2408', '#b8500f', '#dd6a16', '#f58a1f', '#ffa53d', '#ffc56b', '#fff0cf'], cheek: '#ff7a5c', scarf: ['#3f78d8', '#86aef5', '#2c58a8'], eyes: [12, 6], hat: [8, 16, 2], legs: [11, 18, 27],
-    marks: [[19, 3, 2], [21, 5, 2], [9, 8, 2], [22, 9, 1], [13, 12, 1], [18, 13, 1], [20, 11, 1], [10, 11, 2]], rows: [[11, 10], [9, 14], [8, 16], [7, 18], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [6, 20], [7, 18], [8, 16], [9, 14], [11, 10]] },
+  claude: { name: 'Claude', description: 'Coral spark', tones: ['#67291d','#ae462e','#d4603f','#ee7951','#ff9868','#ffb78a','#ffe3be'],
+    cheek: '#dd4644', scarf: ['#8f3034','#ffd59e','#702536'], eyes: [12,5], hat: [8,16,2], legs: [10,19,25],
+    rows: silhouette([8,14,16,18,18,20,20,20,20,20,18,18,16,14,8]) },
+  codex: { name: 'Codex', description: 'Terminal cloud', tones: ['#0d2c62','#2451ac','#3979ef','#69aaff','#a3d4ff','#d5ecff','#ffffff'],
+    cheek: '#749fff', scarf: ['#2a58d8','#80f9fa','#102f91'], eyes: [12,6], hat: [8,16,2], legs: [10,19,26],
+    rows: silhouette([6,10,12,18,20,20,22,22,22,22,22,22,20,18,14,10]) },
+  agy: { name: 'Antigravity', description: 'Orbital glider', tones: ['#293777','#4166d7','#749df7','#b8d9ff','#e1f4ff','#f1fcff','#ffffff'],
+    cheek: '#ec8297', scarf: ['#485ce7','#a1ecff','#3722a9'], eyes: [12,7], hat: [9,14,3], legs: [10,19,25],
+    rows: silhouette([4,6,8,10,12,14,16,18,18,20,20,20,20,18,16,12]) },
+  local: { name: 'Local Model', description: 'Pocket computer', tones: ['#133d3a','#227269','#3fa490','#6cd6b0','#a2ecc6','#cbffdf','#f7ffde'],
+    cheek: '#41af98', scarf: ['#cc6024','#ffcf60','#984032'], eyes: [12,5], hat: [7,18,1], legs: [9,20,26],
+    rows: silhouette([16,20,20,20,20,20,20,20,20,20,20,20,20,20,18,16]) },
 };
-// A leaf, and a stem that stays still while the leaf moves. The letters are its outline, green, shade and light.
-const GREEN = { i: '#1f4a14', g: '#5fae3a', d: '#3f8427', l: '#9ad863', s: '#6b4423', k: '#4a2d14' };
-const LEAF = ['....iiii.', '.iiglggdi', 'iglllgdi.', '.igggdi..', '..iiii...'], SMALL_LEAF = ['.iii..', 'igllii', '.idggi', '..iii.'], STEM = ['s.', 'ss', 'sk'];
+
+// Only use an unambiguous model from the configured server. Some APIs omit load status.
+function name(who, servers = [], selected = '') {
+  if (who !== 'local') return CREW[who]?.name;
+  const server = servers?.find(s => s.configured) ?? servers?.find(s => s.configured == null);
+  const available = (server?.models ?? []).filter(m => m.id && m.loaded !== false);
+  const loaded = available.filter(m => m.loaded);
+  const pool = loaded.length ? loaded : available;
+  return pool.find(m => m.id === selected)?.id ?? (pool.length === 1 ? pool[0].id : CREW.local.name);
+}
+
+// Each silhouette has its own moving parts, drawn in whole pixels behind the face.
+function details(put, who, top, pose, t, item) {
+  const { tones: [ink, dark, shade, base, light, glow, white] } = CREW[who];
+  const busy = ['think', 'cmd', 'read', 'edit', 'search'].includes(pose);
+  const asleep = pose === 'sleep', tick = t >> (busy ? 1 : 2), pulse = asleep ? 0 : tick % 4;
+  const rect = (x, y, w, h, color) => put(x, top + y, w, h, color);
+  const pair = (x, y, w, h, color) => { rect(x,y,w,h,color); rect(32-x-w,y,w,h,color); };
+  if (who === 'claude') {
+    // Rays fan out in sequence. Shorten the top pair under headwear.
+    const reach = pose === 'done' ? 2 : Number(pulse === 1 || pulse === 2);
+    for (const side of [-1,1]) {
+      const ray = (x,y,w,h) => {
+        rect(side < 0 ? x : 32-x-w,y,w,h,ink);
+        rect(side < 0 ? x+1 : 33-x-w,y+1,w-2,h-2,side < 0 ? light : base);
+      };
+      ray(4-reach,2,6+reach,4);
+      ray(3,7,5,3);
+      ray(5-reach,11,6+reach,4);
+      ray(8,-2-reach,4,5+reach);
+    }
+    rect(14,-4-reach,4,6+reach,ink); rect(15,-3-reach,2,6+reach,glow);
+    pair(9,2,3,3,light); pair(6,4,3,1,base); pair(6,8,3,1,light); pair(8,11,3,2,base);
+    rect(13,2,5,1,glow); rect(12,3,2,1,white);
+  } else if (who === 'codex') {
+    // Frosted blue shell, inset terminal and a blinking prompt.
+    pair(6,4,5,2,light); pair(7,3,4,1,ink); pair(7,4,3,1,white);
+    rect(8,5,16,8,ink); rect(7,6,18,6,ink); rect(9,6,14,6,'#133b75');
+    pair(7,7,1,3,shade); rect(10,13,12,1,light);
+    for (const [x,y] of [[13,1],[14,2],[13,3]]) rect(x,y,2,1,dark);
+    rect(16,3,3,1,pulse % 2 ? white : shade);
+    if (!asleep) pair(5,7+pulse,1,2,'#72ffff');
+  } else if (who === 'agy') {
+    // Swept wings and alternating thrusters, with a four-colour flight path.
+    for (let n=0; n<6; n++) {
+      pair(8-n,7+n,3,3,ink); pair(9-n,7+n,2,2,n<3 ? '#538bff' : '#8254ef');
+    }
+    pair(4,13,6,2,ink); pair(5,13,4,1,'#63dafa');
+    for (const [i,color] of ['#4085ff','#ef5350','#ffbc28','#19bd83'].entries()) rect(12+i*2,4-Math.min(i,3-i),2,2,color);
+    pair(10,14,4,2,ink);
+    if (!asleep) {
+      const trail = [2,3,4,3][pulse] + Number(busy);
+      pair(11,16,2,trail,'#409dff'); pair(11,16,1,trail-1,'#8dfff7');
+    }
+  } else {
+    // A tiny self-contained workstation. The antenna follows the activity light.
+    const led = asleep ? dark : ['#ff903b','#ffbe36','#fff391','#ffbe36'][pulse];
+    const sway = asleep ? 0 : [0,1,0,-1][pulse];
+    rect(15,-3,2,4,ink); rect(14+sway,-5,4,4,ink); rect(15+sway,-4,2,2,led);
+    pair(4,4,2,7,ink); pair(4,5,1,4,light);
+    rect(8,2,16,10,ink); rect(9,3,14,8,'#114a48'); rect(10,3,12,1,dark);
+    rect(9,13,6,1,ink); rect(20,12,3,3,ink); rect(21,13,1,1,led);
+    if (item === 'scarf') rect(24,2,1,2,led);
+    if (!asleep) rect(10,4,1+2*pulse,1,'#238170');
+  }
+}
 
 // Shade a body once: the light comes from the top left, as on the app's own icon.
 const shaded = {};
 function shade(who) {
   if (shaded[who]) return shaded[who];
-  const { rows, tones, marks, blush = [] } = CREW[who], tall = rows.length, out = [], has = (x, n) => rows[n] && x >= rows[n][0] && x < rows[n][0] + rows[n][1];
+  const { rows, tones } = CREW[who], tall = rows.length, out = [], has = (x, n) => rows[n] && x >= rows[n][0] && x < rows[n][0] + rows[n][1];
   rows.forEach(([start, wide], n) => {
     let last = null;
     for (let x = start; x < start + wide; x++) {
       const across = (x + 0.5 - start - wide / 2) / (wide / 2), along = (n + 0.5 - tall / 2) / (tall / 2), light = -across * 0.62 - along * 0.78;
-      const edge = !has(x - 1, n) || !has(x + 1, n) || !has(x, n - 1) || !has(x, n + 1), mark = marks.find(([a, b]) => a === x && b === n);
-      const tone = edge && !mark ? tones[0] : mark ? tones[mark[2]] : blush.some(([a, b, w]) => b === n && x >= a && x < a + w) ? '#f08579' : tones[light < -0.72 ? 1 : light < -0.4 ? 2 : light < 0.26 ? 3 : light < 0.62 ? 4 : 5];
+      const edge = !has(x - 1, n) || !has(x + 1, n) || !has(x, n - 1) || !has(x, n + 1);
+      const tone = edge ? tones[0] : tones[light < -0.72 ? 1 : light < -0.4 ? 2 : light < 0.26 ? 3 : light < 0.62 ? 4 : 5];
       if (last && last[3] === tone) last[2]++; else out.push(last = [n, x, 1, tone]);
     }
   });
@@ -71,17 +136,21 @@ const PLAYFUL = {
 const look = {
   crew: true, season: 'auto', weather: true, accessories: 'auto', perAgent: {},
   holidays: true, dayNight: 'auto', fidgets: true, uiEffects: true, sound: false,
-  accent: 'orange', names: {},
+  accent: 'orange',
 };
 try {
   const kept = JSON.parse(localStorage.getItem('look')) ?? {};
+  if (kept.names) {
+    delete kept.names;
+    try { localStorage.setItem('look', JSON.stringify(kept)); } catch { /* ignore old names */ }
+  }
   if (typeof kept.crew === 'boolean') look.crew = kept.crew;
   if (['off', ...SEASONS].includes(kept.season)) look.season = kept.season;
   if (typeof kept.weather === 'boolean') look.weather = kept.weather;
   if (['auto', 'off', 'custom'].includes(kept.accessories)) look.accessories = kept.accessories;
   for (const who of Object.keys(CREW)) {
     if (ACCESSORIES.includes(kept.perAgent?.[who])) look.perAgent[who] = kept.perAgent[who];
-    if (typeof kept.names?.[who] === 'string') look.names[who] = kept.names[who].slice(0, 16);
+
   }
   if (typeof kept.holidays === 'boolean') look.holidays = kept.holidays;
   if (['auto', ...TIMES].includes(kept.dayNight)) look.dayNight = kept.dayNight;
@@ -91,7 +160,7 @@ try {
   if (ACCENTS.includes(kept.accent)) look.accent = kept.accent;
 } catch { /* the usual look */ }
 
-const name = who => look.names[who] || CREW[who].name;
+
 const seasonOf = (choice, month) => choice === 'auto' ? SEASONS[Math.floor(((month + 1) % 12) / 3)] : choice;
 const season = () => seasonOf(look.season, new Date().getMonth());
 const timeOfDayOf = (choice, hour) => choice === 'auto' ? (hour >= 5 && hour < 10 ? 'morning' : hour >= 16 && hour < 20 ? 'golden' : (hour >= 21 || hour < 5) ? 'night' : 'off') : choice;
@@ -171,7 +240,7 @@ const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 function sketch(pen, who, pose, { t = 0, small = false, poke = -1, step = false, gaze = null, wear = 'off', badge = null, still = false } = {}) {
   const { rows, tones, cheek, scarf, eyes, hat, legs } = CREW[who], [line, dark] = tones, air = who === 'agy';
   const put = (x, y, w, h, colour) => { pen.fillStyle = colour; pen.fillRect(x, y, w, h); };
-  const lay = (picture, x, y) => picture.forEach((row, n) => [...row].forEach((sign, on) => { if (GREEN[sign]) put(x + on, y + n, 1, 1, GREEN[sign]); }));
+  if (still) t = 0;
   const from = (x, y) => pen.setTransform(1, 0, 0, 1, x - (small ? 4 : 0), y - (small ? 7 : 0));
   const hops = pose === 'done' || poke >= 0, hop = hops && !still ? [0, -2, -4, -5, -4, -2, 0, 0][(poke >= 0 ? poke : t) % 8] : 0;
   const lift = !air ? hop : small ? -((t >> 3) & 1) : hops ? hop - 2 : [-2, -2, -3, -3, -4, -4, -3, -3][(t >> 1) % 8];
@@ -181,17 +250,12 @@ function sketch(pen, who, pose, { t = 0, small = false, poke = -1, step = false,
   put(11 - Math.round(lift / 2), 30, 10 + 2 * Math.round(lift / 2), 1, '#0005');
   from(shake, lift);
   const foot = air ? 29 : 30;
-  for (const [n, on] of [[0, step && t % 2], [1, step && !(t % 2)]]) { put(legs[n], legs[2], 3, foot - legs[2] - on, dark); put(legs[n], foot - 1 - on, 3, 1, line); }
+  if (!air) for (const [n, on] of [[0, step && t % 2], [1, step && !(t % 2)]]) { put(legs[n], legs[2], 3, foot - legs[2] - on, dark); put(legs[n], foot - 1 - on, 3, 1, line); }
   const top = 27 - rows.length + breath, sway = (t >> 3) & 1, sag = pose === 'oops' || pose === 'sad' || pose === 'tired' ? 2 : 0;
   for (const [n, at, wide, tone] of shade(who)) put(at, top + n, wide, 1, tone);
-  if (who === 'claude') { lay(SMALL_LEAF.map(row => [...row].reverse().join('')), 9 - sway, top - 3 + sag); lay(LEAF, 17 + sway, top - 5 + sag); lay(STEM, 15, top - 2); }
-  if (who === 'codex') { lay(LEAF, 17 + sway, top - 4 + sag); lay(STEM, 15, top - 2); }
-  if (who === 'local') { lay(LEAF, 16 + sway, top - 5 + sag); lay(STEM, 14, top - 3); }
-  if (who === 'agy') {
-    put(17, top - 3, 4, 4, line); put(18, top - 2, 2, 3, tones[2]); put(17, top - 4, 4, 1, '#4a2d14');
-    put(23, top + 16, 2, 2, '#4a2d14');
-    for (let n = 6; n < 15; n++) put(rows[n][0] + 8, top + n, 1, 1, tones[2]);
-  }
+  const item = ACCESSORIES.includes(wear) ? wear : SEASON_WEAR[wear] ?? 'none';
+  details(put, who, top, pose, t, item);
+  const face = who === 'codex' ? '#9bfaff' : who === 'local' ? '#afffc2' : INK;
   // the face
   const x = eyes[0], y = top + eyes[1];
   let [dx, dy] = gaze ?? (pose === 'idle' ? [[0, 0, 1, 1, 0, 0, -1, -1][(t >> 3) % 8], 0] : [0, 0]);
@@ -200,17 +264,17 @@ function sketch(pen, who, pose, { t = 0, small = false, poke = -1, step = false,
   if (pose === 'edit') [dx, dy] = [1, 1];
   if (pose === 'yoyo') [dx, dy] = [-1, 1];
   for (const eye of [x, x + 6]) {
-    if (pose === 'sleep' || (pose === 'tired' && t % 12 < 3)) put(eye - 1, y + 2, 3, 1, INK);
-    else if (pose === 'dizzy') { put(eye, y, 1, 1, INK); put(eye + 2, y, 1, 1, INK); put(eye + 1, y + 1, 1, 1, INK); put(eye, y + 2, 1, 1, INK); put(eye + 2, y + 2, 1, 1, INK); }
-    else if (t % 30 === 29) put(eye, y + 2, 2, 1, INK);
-    else { put(eye + dx, y + dy, 2, 3, INK); put(eye + dx, y + dy, 1, 1, '#fff'); }
+    if (pose === 'sleep' || (pose === 'tired' && t % 12 < 3)) put(eye - 1, y + 2, 3, 1, face);
+    else if (pose === 'dizzy') { put(eye, y, 1, 1, face); put(eye + 2, y, 1, 1, face); put(eye + 1, y + 1, 1, 1, face); put(eye, y + 2, 1, 1, face); put(eye + 2, y + 2, 1, 1, face); }
+    else if (t % 30 === 29) put(eye, y + 2, 2, 1, face);
+    else { put(eye + dx, y + dy, 2, 3, face); put(eye + dx, y + dy, 1, 1, '#fff'); }
   }
   put(x - 2, y + 3, 2, 1, cheek); put(x + 8, y + 3, 2, 1, cheek);
-  if (hops || pose === 'ask' || pose === 'lounge') { put(x + 2, y + 4, 4, 1, RED); put(x + 3, y + 5, 2, 1, RED); }
-  else if (pose === 'dizzy') { put(x + 2, y + 4, 1, 1, INK); put(x + 3, y + 5, 2, 1, INK); put(x + 5, y + 4, 1, 1, INK); }
-  else { put(x + 3, y + 4, 2, 1, INK); if (sag) { put(x + 2, y + 5, 1, 1, INK); put(x + 5, y + 5, 1, 1, INK); } }
+  if (hops || pose === 'ask' || pose === 'lounge') { put(x + 2, y + 4, 4, 1, face === INK ? RED : face); put(x + 3, y + 5, 2, 1, face === INK ? RED : face); }
+  else if (pose === 'dizzy') { put(x + 2, y + 4, 1, 1, face); put(x + 3, y + 5, 2, 1, face); put(x + 5, y + 4, 1, 1, face); }
+  else { put(x + 3, y + 4, 2, 1, face); if (sag) { put(x + 2, y + 5, 1, 1, face); put(x + 5, y + 5, 1, 1, face); } }
   // accessory (resolved from season/holiday or per-agent custom pick)
-  const item = ACCESSORIES.includes(wear) ? wear : SEASON_WEAR[wear] ?? 'none';
+
   if (item === 'scarf') {
     const at = eyes[1] + 6, [left, wide] = rows[at];
     for (const n of [0, 1]) { put(rows[at + n][0], top + at + n, rows[at + n][1], 1, scarf[0]); for (let on = 1; on < rows[at + n][1]; on += 3) put(rows[at + n][0] + on, top + at + n, 1, 1, scarf[1]); }
@@ -540,6 +604,7 @@ function dress() {
 function save(changes) {
   const beforeSeason = season(), beforeWeather = look.weather;
   Object.assign(look, changes);
+  delete look.names;
   try { localStorage.setItem('look', JSON.stringify(look)); } catch { /* it lasts until the app closes */ }
   dress();
   if (beforeSeason !== season() || beforeWeather !== look.weather) restart();

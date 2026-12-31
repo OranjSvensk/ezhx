@@ -33,7 +33,7 @@ def switches(abilities=()):
     def flag(on):
         return "true" if on else "false"
     chosen = {"web_search": '"cached"' if "search" in abilities else '"disabled"', "features.multi_agent": "false", "features.multi_agent_v2": flag("helpers" in abilities),
-              "skills.include_instructions": flag("skills" in abilities), "skills.bundled.enabled": "false"}
+              "skills.include_instructions": flag("skills" in abilities), "skills.bundled.enabled": flag("native" in abilities and "skills" in abilities)}
     if "tools" in abilities:  # the gate asks about each call, and an answer can take a while
         chosen |= {"mcp_servers.tools.url": f'"{TOOLS}"', "mcp_servers.tools.tool_timeout_sec": "86400", "mcp_servers.tools.default_tools_approval_mode": '"approve"'}
     return [part for name, value in chosen.items() for part in ("-c", f"{name}={value}")]
@@ -116,6 +116,7 @@ class Codex:
 class CodexSession:
     def __init__(self, process, spec):
         self._process, self._spec, self._talk = process, spec, Talk(process)
+        self._confirmations = set()
         self._requests, self._items, self._thread, self._turn, self._stream = {}, {}, None, None, LiveText()
 
     def events(self):
@@ -215,7 +216,18 @@ class CodexSession:
 
     # What it asks ------------------------------------------------------------------
     def _request(self, request_id, method, given):
-        if method == COMMAND:
+        if method == "mcpServer/elicitation/request" and self._spec.trusted:
+            # Only a yes/no confirmation fits this UI. Never collect secrets or approve a URL silently.
+            schema = given.get("requestedSchema") or {}
+            if (given.get("mode", "form") != "form" or schema.get("type") != "object" or schema.get("properties")
+                    or schema.get("required") or not given.get("message") or given.get("threadId") != self._thread):
+                self._talk.send(id=request_id, result={"action": "decline", "content": None})
+                yield Event("tool_finished", {"id": str(request_id), "worked": False,
+                                              "result": "Complete this integration's sign-in or form in Codex."})
+                return
+            self._confirmations.add(str(request_id))
+            yield self._ask(request_id, "Personal", {"server": given.get("serverName"), "name": given["message"]}, "")
+        elif method == COMMAND:
             if self._may_read(given.get("command")):
                 self._talk.send(id=request_id, result={"decision": "accept"})
                 return
@@ -236,6 +248,11 @@ class CodexSession:
         return Event("approval_needed", {"id": str(request_id), "tool": tool, "input": given, "path": path})
 
     def answer(self, request_id, decision):
+        if request_id in self._confirmations:
+            self._confirmations.remove(request_id)
+            self._talk.send(id=self._requests.pop(request_id), result={"action": "accept" if decision.allow else "decline",
+                                                                     "content": {} if decision.allow else None})
+            return
         self._talk.send(id=self._requests.pop(request_id), result={"decision": "accept" if decision.allow else "decline"})
         if not decision.allow and decision.note and self._turn:
             # Codex's "no" carries no reason, so it goes in as a message.

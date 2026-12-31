@@ -26,17 +26,32 @@ SENT = re.compile(r"launched in background\. Task ID: ([\w-]+)")  # how Claude C
 LIMITS = {"session": "5 hours", "weekly_all": "Week"}
 
 
+def environment(spec):
+    if {"native", "skills"} <= spec.abilities:
+        return {key: value for key, value in QUIET.items() if key != "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"}
+    return QUIET
+
+
 def tools_for(spec, *more):
+    if spec.trusted:
+        more = (*more, "ToolSearch")
+    if "native" in spec.abilities:
+        if "search" in spec.abilities and spec.provider != "local":
+            more = (*more, "WebFetch")
+        if spec.mode == "write":
+            more = (*more, "NotebookEdit")
     more = (*more, *(["Workflow"] if spec.effort == "ultracode" else []))
     return (*READ, *(WRITE if spec.mode == "write" else ()), *more, *(tool for name in ABILITY_TOOLS if name in spec.abilities for tool in ABILITY_TOOLS[name]))
 
 
-def talk(tools, conversation=None, keep=False, skills=None):
+def talk(tools, conversation=None, keep=False, skills=None, trusted=False):
     """How to start it. With "keep", it saves the conversation in its own folder so it can be carried on.
 
-    "skills" is a folder with skills in it. Without one, it has none at all."""
-    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--restricted", "--tools", ",".join(tools),
-            "--strict-mcp-config", "--permission-mode", "manual", "--permission-prompt-tool", "stdio",
+    For trusted runs only load user settings. In print mode project .mcp.json files
+    can otherwise launch programs without a prompt."""
+    sources = ["--setting-sources", "user", "--chrome"] if trusted else ["--restricted", "--strict-mcp-config"]
+    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", *sources, "--tools", ",".join(tools),
+            "--permission-mode", "manual", "--permission-prompt-tool", "stdio",
             *(["--plugin-dir", skills] if skills else ["--disable-slash-commands"]),
             *([] if keep else ["--no-session-persistence"]), *(["--resume", conversation] if conversation else [])]
 
@@ -140,6 +155,10 @@ class ClaudeSession:
             kind = found.get("type")
             if kind == "system" and found.get("subtype") == "init":
                 extra = {tool for tool in found.get("tools") or [] if not self._connected(tool)} - self._tools
+                if self._spec.trusted:
+                    # Only declared MCP integrations join the normal approval path.
+                    self._tools.update(name for name in extra if name.startswith("mcp__"))
+                    extra -= self._tools
                 if extra or (self._check_sign_in and found.get("apiKeySource") not in (None, "none")):
                     raise HarnessError(f"{NAME} started with tools or a sign-in this run doesn't allow, so it was stopped.")
                 if self._spec.effort == "ultracode" and "Workflow" not in (found.get("tools") or []):
@@ -194,16 +213,20 @@ class ClaudeSession:
             elif kind == "assistant" and block.get("type") == "tool_use":
                 self._started[block["id"]] = block
                 given = block.get("input") or {}
-                yield Event("tool_started", {"id": block["id"], "tool": block["name"], "input": given, "path": self._shown(given)})
+                if block["name"].startswith("mcp__ezhx_browser__"):
+                    yield Event("tool_started", {"id": block["id"], "tool": "Browser",
+                                                "input": {"description": block["name"].split("__")[-1]}, "path": ""})
+                else:
+                    yield Event("tool_started", {"id": block["id"], "tool": block["name"], "input": given, "path": self._shown(given)})
             elif kind == "user" and block.get("type") == "tool_result":
                 worked, started = not block.get("is_error"), self._started.pop(block.get("tool_use_id"), {})
-                result = block.get("content")
+                result = "" if started.get("name", "").startswith("mcp__ezhx_browser__") else block.get("content")
                 if isinstance(result, list):
                     result = "\n".join(str(part.get("text", "")) for part in result if isinstance(part, dict))
                 if worked and started.get("name") == "Workflow" and (sent := SENT.search(str(result))):
                     self._away.add(sent[1])
                 yield Event("tool_finished", {"id": block.get("tool_use_id"), "worked": worked, "result": str(result or "")[:KEPT]})
-                if worked and started.get("name") in WRITE:
+                if worked and started.get("name") in (*WRITE, "NotebookEdit"):
                     yield Event("file_changed", {"path": self._shown(started.get("input") or {})})
 
     def _request(self, found):
@@ -218,16 +241,16 @@ class ClaudeSession:
         if tool in READ and tool in self._tools and self._given(given):
             self._allow(request_id, given, True, "")
             return
-        if tool not in self._tools or not self._inside(given):
+        if tool not in self._tools or (not str(tool).startswith("mcp__") and not self._inside(given)) or (tool == "NotebookEdit" and not given.get("notebook_path")):
             self._allow(request_id, given, False, "That is outside what this run may do.")
             yield Event("tool_finished", {"id": request.get("tool_use_id"), "worked": False, "result": f"Refused {tool} outside the run's folder or tools."})
             return
         self._requests[request_id] = given
         yield Event("approval_needed", {"id": request_id, "tool": tool, "input": given, "path": self._shown(given),
-                                       **({"reads": True} if tool == "Workflow" or any(tool in tools for tools in ABILITY_TOOLS.values()) else {})})
+                                       **({"reads": True} if tool in ("Workflow", "WebFetch", "ToolSearch") or any(tool in tools for tools in ABILITY_TOOLS.values()) else {})})
 
     def _inside(self, given):
-        return all(inside(self._spec, given[name]) is not None for name in ("file_path", "path") if given.get(name))
+        return all(inside(self._spec, given[name]) is not None for name in ("file_path", "path", "notebook_path") if given.get(name))
 
     def _given(self, given):
         """Whether it only looks at what the harness gave it: skills and its own past conversations."""
@@ -236,7 +259,7 @@ class ClaudeSession:
 
     def _shown(self, given):
         """The short path to show, or the full one when it's outside the workspace."""
-        name = given.get("file_path") or given.get("path") or ""
+        name = given.get("notebook_path") or given.get("file_path") or given.get("path") or ""
         path = within(self._spec, name) if name else None
         return path.as_posix() if path is not None else str(name)
 

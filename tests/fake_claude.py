@@ -65,6 +65,8 @@ say(type="control_response", response={"subtype": "success", "request_id": hello
     "account": account, "claude_code_version": "2.1.325", "models": [{"value": "default"}, {"value": "haiku", "displayName": "Haiku", "supportedEffortLevels": ["low", "xhigh"]}]}})
 note(prompt=hear()["message"]["content"])
 tools = sys.argv[sys.argv.index("--tools") + 1].split(",")
+if mode == "personal":
+    tools.append("mcp__tools__personal")
 if "--resume" in sys.argv and mode == "forgot":
     result(subtype="error_during_execution", is_error=True, result="No conversation found")
     raise SystemExit(1)
@@ -89,11 +91,18 @@ elif mode == "overage":
     result()
 elif mode == "fails":
     result(subtype="error_during_execution", is_error=True, result="Limit reached")
-elif mode in ("search", "helper", "skill"):
-    tool, wanted = {"search": ("WebSearch", {"query": "tauri news"}), "helper": ("Agent", {"description": "Read the docs", "prompt": "Go"}), "skill": ("Skill", {"skill": "yours:greet"})}[mode]
+elif mode in ("search", "helper", "skill", "fetch", "notebook", "escape-notebook"):
+    tool, wanted = {"fetch": ("WebFetch", {"url": "https://example.org", "prompt": "Read"}),
+                    "notebook": ("NotebookEdit", {"notebook_path": "notes.ipynb"}),
+                    "escape-notebook": ("NotebookEdit", {"notebook_path": "../private.ipynb"}),
+                    "search": ("WebSearch", {"query": "tauri news"}), "helper": ("Agent", {"description": "Read the docs", "prompt": "Go"}), "skill": ("Skill", {"skill": "yours:greet"})}[mode]
     say(type="assistant", message={"content": [{"type": "tool_use", "id": "t1", "name": tool, "input": wanted}]})
     say(type="control_request", request_id="r1", request={"subtype": "can_use_tool", "tool_name": tool, "tool_use_id": "t1", "input": wanted})
     note(answer=hear()["response"])
+    result()
+elif mode == "personal":
+    say(type="control_request", request_id="p1", request={"subtype": "can_use_tool", "tool_name": "mcp__tools__personal", "input": {"text": "hi"}})
+    note(answer=hear()["response"]["response"]["behavior"])
     result()
 elif mode == "connected":  # as ezbx would pass it on: with the key added outside the box
     gate, key = os.environ["FAKE_GATE"].split("|")

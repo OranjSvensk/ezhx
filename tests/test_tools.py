@@ -65,7 +65,10 @@ class InABoxTests(InABox):
         saved = self.home / "ezbx" / "local" / "ezbx.toml"
         saved.parent.mkdir(parents=True)
         saved.write_text('[engine]\nurl = "http://127.0.0.1:8084"\n')
-        self.assertEqual([each["url"] for each in app.get("servers")], ["http://127.0.0.1:8084", "http://127.0.0.1:8080"])
+        servers = app.get("servers")
+        self.assertEqual([each["url"] for each in servers], ["http://127.0.0.1:8084", "http://127.0.0.1:8080"])
+        self.assertEqual([each["configured"] for each in servers], [True, False])
+        self.assertEqual(servers[0]["models"], [{"id": "demo-7b", "loaded": True}])
         self.mode = "no-model"
         self.assertEqual(app.get("servers"), [])
         for url in ("http://example.com:80", "http://127.0.0.1:80 --network on", "http://127.0.0.1:80\n"):

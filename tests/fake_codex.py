@@ -76,6 +76,20 @@ elif mode == "paid":
     say(method="account/rateLimits/updated", params={"rateLimits": limits})
 elif mode == "fails":
     finish("failed", {"message": "Model is busy"})
+elif mode == "browser":
+    call = dict(type="mcpToolCall", id="b", server="ezhx_browser", tool="browser_snapshot")
+    item("started", **call)
+    say(id="permission", method="mcpServer/elicitation/request", params={"threadId": "T", "serverName": "ezhx_browser",
+        "message": "Connect to browser?", "mode": "form", "requestedSchema": {"type": "object"}})
+    note(browser=hear()["result"]["action"])
+    item("completed", **call, status="completed", result={"content": [{"text": "private page"}]})
+    finish()
+elif mode == "personal":
+    for key, properties in (("confirm", {}), ("fields", {"password": {"type": "string"}})):
+        say(id=key, method="mcpServer/elicitation/request", params={"threadId": "T", "serverName": "mine", "message": "Use it?",
+            "mode": "form", "requestedSchema": {"type": "object", "properties": properties}})
+        note(**{key: hear()["result"]})
+    finish()
 elif mode == "search":
     item("started", type="webSearch", id="w1", query="")
     item("completed", type="webSearch", id="w1", query="tauri news")

@@ -51,7 +51,9 @@ def run(store: Store, spec: RunSpec, open_session: Callable[[RunSpec], Session],
                 over.wait(CHECK_SECONDS)
 
         try:
-            record(Event("prompt", {"text": spec.prompt, **({"images": len(spec.images)} if spec.images else {}),
+            record(Event("prompt", {"text": spec.prompt, **({"trusted": True} if spec.trusted else {}),
+                                    **({"workforce": True} if spec.workforce else {}),
+                                    **({"images": len(spec.images)} if spec.images else {}),
                                     **({"abilities": sorted(spec.abilities)} if spec.abilities else {}),
                                     **({"model": spec.model} if spec.model else {}), **({"effort": spec.effort} if spec.effort else {})}))
             session = open_session(spec)

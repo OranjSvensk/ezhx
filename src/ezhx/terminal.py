@@ -36,7 +36,7 @@ def proposed(tool, given):
 def _tool_subject(data):
     given = data["input"]
     connected = f"{given.get('server')}: {given.get('name')}" if data["tool"] == "Connected" else ""
-    first = str(given.get("command") or given.get("pattern") or given.get("query") or given.get("skill")
+    first = str(given.get("command") or given.get("pattern") or given.get("query") or given.get("url") or given.get("skill")
                 or given.get("description") or connected or ("" if data.get("path") else given.get("what", "")))
     return " ".join(part for part in (first, data.get("path", "")) if part)
 

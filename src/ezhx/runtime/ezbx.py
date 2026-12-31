@@ -486,7 +486,14 @@ def servers(store):
         done = subprocess.run([*program(), "engine", "detect", "--json", *(["--url", str(saved)] if saved else [])], env=child_env(), capture_output=True, text=True, encoding="utf-8",
                               errors="replace", stdin=subprocess.DEVNULL, timeout=30, creationflags=NO_WINDOW)
         found = json.loads(done.stdout).get("engines") or []
-        return sorted(({"name": str(each["name"]), "url": str(each["url"])} for each in found), key=lambda each: each["url"] != saved)
+        result = []
+        for each in found:
+            url = str(each["url"])
+            models = [{"id": item["id"], "loaded": item.get("loaded")} for item in each.get("models") or []
+                      if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip()]
+            result.append({"name": str(each["name"]), "url": url, "models": models,
+                           "configured": url.rstrip("/") == saved.rstrip("/") if saved else None})
+        return sorted(result, key=lambda each: not each["configured"])
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
         raise HarnessError("ezbx couldn't look for model servers.") from None
 

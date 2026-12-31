@@ -86,10 +86,20 @@ class Engine:
         return abilities, {**packed, **past}, hint, folder
 
     def run(self, agent, prompt, project, approver, *, write=False, model=None, effort=None, base="HEAD", into=None, no_box=False, light=False,
-            images=(), abilities=(), show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
+            images=(), abilities=(), servers=None, trust_agent=None, workforce=False, show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
         """Run an agent from its prompt to its ending. Returns the run's ID, and its copy's record if there is something to look at."""
         here = self.outside(no_box, into)
         abilities = self._validate_run(agent, prompt, model, effort, abilities, light, here)
+        trusted = trust_agent is not None
+        workforce = workforce is True
+        if trusted:
+            if trust_agent != agent or agent not in ("claude", "codex", "agy") or not here or "native" not in abilities:
+                raise HarnessError("Personal access requires the same agent, Native tools and On this PC.")
+            notice("Personal access is on. Plugins, hooks and signed-in services may act outside ezhx approvals, even in read-only runs.")
+        if workforce and not trusted:
+            raise HarnessError("Workforce agent identities require Personal access, Native tools and On this PC.")
+        if workforce:
+            notice("Workforce agent identities are on for GitHub operations. Switch off to use plain commits under your own account.")
         provider = self.provider(agent, here)
         boxed = provider.box.kind if hasattr(provider, "box") else None
         record = self.work.get(into) if into else None
@@ -103,7 +113,10 @@ class Engine:
         full = boxed or here
         wanted = {}
         if "tools" in abilities:
-            wanted = tools.chosen(self.store, record["repo"] if record else git("-C", project, "rev-parse", "--show-toplevel"))
+            repo = record["repo"] if record else git("-C", project, "rev-parse", "--show-toplevel")
+            wanted = tools.chosen(self.store, repo, servers)
+            if servers and (missing := set(servers) - wanted.keys()):
+                notice("Unavailable for this project: " + ", ".join(sorted(missing)))
             if wanted and not full:
                 notice("Connected tools need a box, so none are used in this run.")
             if not wanted or not full:
@@ -123,14 +136,16 @@ class Engine:
                     if record["left_out"]:
                         notice(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
                 abilities, extra_files, hint, folder = self._gather_context(agent, record, abilities, full, here, notice)
-                earlier = record.get("conversations", {}).get(agent)
+                # A resumed provider thread can retain integrations from its original session.
+                conversation_key = f"{agent}:workforce" if workforce else f"{agent}:personal" if trusted else agent
+                earlier = record.get("conversations", {}).get(conversation_key)
                 spec = RunSpec(agent, prompt, Path(record["tree"]), "write" if write else "read", model, effort=effort, conversation=earlier, images=images,
-                               abilities=abilities, skills=extra_files, hint=hint, given=folder, light=light)
+                               abilities=abilities, skills=extra_files, hint=hint, given=folder, light=light, trusted=trusted, workforce=workforce)
                 answered = []
 
                 def follow(event):
                     if event.kind == "conversation":
-                        self.work.remember(record["id"], agent, event.data["id"])
+                        self.work.remember(record["id"], conversation_key, event.data["id"])
                     elif event.kind in ("text", "tool_started"):
                         answered.append(True)
                     show(event)
@@ -142,7 +157,7 @@ class Engine:
                 except OSError:
                     notice("The readable copy of this conversation couldn't be saved. The log is fine.")
                 if earlier and not answered and self.store.run(run_id)["status"] == "failed":
-                    self.work.remember(record["id"], agent, None)
+                    self.work.remember(record["id"], conversation_key, None)
                     notice("The earlier conversation couldn't be carried on. Send your message again to start a new one here.")
         except BaseException:
             if record:

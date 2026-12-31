@@ -5,7 +5,7 @@ import subprocess
 import sys
 from datetime import datetime
 
-from . import __version__, github
+from . import __version__, github, tools
 from .choices import LEVELS
 from .core.model import ABILITIES, HarnessError
 from .core.store import Store, default_home
@@ -93,8 +93,24 @@ def usage(args, store, work):
 def run(args, store, work):
     into = pick(work, args.into) if args.into else None
     engine = Engine(store)
+    if args.trust_personal and args.preset != "native":
+        raise HarnessError("Use --trust-personal with --preset native and --no-box.")
+    if args.workforce and not args.trust_personal:
+        raise HarnessError("Use --workforce with --trust-personal --preset native --no-box.")
+    abilities = {name for name in ABILITIES if name != "native" and getattr(args, name)}
+    servers = None
+    if args.preset is not None:
+        selected = tools.preset(store, args.preset)
+        servers = selected["servers"]
+        abilities &= {"search", "helpers"}
+        abilities.update(key for key in selected["abilities"] if key in ("native", "search", "helpers") or getattr(args, key))
+        if (servers is None or servers) and args.tools:
+            abilities.add("tools")
+        if args.provider == "local" and not args.search and "search" in abilities:
+            print("Skipping native web search for the local model.")
+            abilities.remove("search")
     run_id, record = engine.run(args.provider, args.prompt, args.repo, TerminalApprover(engine.outside(args.no_box, into)), write=args.write, model=args.model, effort=args.effort, base=args.base,
-                                       into=into, no_box=args.no_box, light=args.light_sandbox, abilities=[name for name in ABILITIES if getattr(args, name)], show=show, notice=print)
+                                       into=into, no_box=args.no_box, light=args.light_sandbox, abilities=abilities, servers=servers, trust_agent=args.provider if args.trust_personal else None, workforce=args.workforce, show=show, notice=print)
     if record:
         show_changes(work, record["id"])
     elif args.write:
@@ -220,6 +236,11 @@ def resume(args, store, work):
     print("Resumed.")
 
 
+def workforce_cmd(args, store, work):
+    from .workforce.cli import main as wf_main
+    return wf_main(args.workforce_args)
+
+
 def parser():
     top = argparse.ArgumentParser(prog="ezhx", description="Run coding agents on your own plans, and keep only the changes you approve.")
     top.add_argument("--version", action="version", version=__version__)
@@ -234,6 +255,8 @@ def parser():
     p = add(run, "Give an agent something to do in its own copy of a project")
     p.add_argument("provider", choices=AGENTS)
     p.add_argument("--no-box", action="store_true", help="run it on this computer, in a copy of the project but with no wall around it")
+    p.add_argument("--trust-personal", action="store_true", help="with --no-box --preset native, allow this agent's personal integrations and hooks outside ezhx approvals")
+    p.add_argument("--workforce", action="store_true", help="with --trust-personal, enable assigned Workforce GitHub App identities instead of plain commits under your account")
     p.add_argument("--light-sandbox", action="store_true", help="with codex --no-box on Windows: let it run programs in your user folder, with weaker protection")
     p.add_argument("prompt")
     p.add_argument("--write", action="store_true", help="let it suggest edits. Without this it can only read")
@@ -244,6 +267,7 @@ def parser():
     where.add_argument("--in", dest="into", metavar="ID", help="carry on in a copy that is waiting for you")
     p.add_argument("--search", action="store_true", help="let it search the web")
     p.add_argument("--helpers", action="store_true", help="let it start helper agents, which use up a plan faster")
+    p.add_argument("--preset", help="use native, development, research, none or a saved tool preset")
     p.add_argument("--no-tools", dest="tools", action="store_false", help="leave out the connected tools chosen for this project")
     p.add_argument("--no-skills", dest="skills", action="store_false", help="leave out your skills and the project's")
     p.add_argument("--no-memory", dest="memory", action="store_false", help="don't let it read its own past conversations about this project")
@@ -283,6 +307,8 @@ def parser():
     add(connect, "Used by the desktop app. It talks to the engine through this")
     add(pause, "Stop every running agent and start nothing new")
     add(resume, "Allow runs again")
+    wf = add(workforce_cmd, "Run GitHub App, team queue, audit and companion commands", "workforce")
+    wf.add_argument("workforce_args", nargs=argparse.REMAINDER)
     return top
 
 
@@ -290,6 +316,10 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
+    raw = sys.argv[1:] if argv is None else list(argv)
+    if raw[:1] == ["workforce"]:
+        from .workforce.cli import main as wf_main
+        return wf_main(raw[1:])
     args = parser().parse_args(argv)
     try:
         store = Store(default_home())

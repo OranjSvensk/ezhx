@@ -23,11 +23,21 @@ from .runtime.ezbx import Box
 
 CATEGORY = "agent lounge"
 ROUNDS, AIM, LONGEST, HELPER_SECONDS = 2, 2500, 6000, 180  # characters to aim for, and when to ask about a post's length
-AGENTS = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity", "local": "Local model"}
+AGENTS = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity", "local": "Local Model"}
 MENTION = re.compile(r"```.*?```|`[^`\n]*`|(?<![\w/.])(@[A-Za-z0-9][\w/-]*)", re.S)
-UNDER = re.compile(r"\n\n\*\*(.+?)\*\* \([A-Za-z ]+\), through ezhx\s*\Z")
+UNDER = re.compile(r"\n\n\*\*(.+?)\*\*(?: \(([A-Za-z ]+)\))?, through ezhx\s*\Z")
 PLACES = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]|/(?:home|Users)/[\w.-]+/|/workspace/", re.I)
-SAFE_NAME = re.compile(r"[^\w '.-]")
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}")
+
+
+def participants(agents, names=None):
+    """Provider identities are fixed. Only a short local model ID can appear publicly."""
+    result = {agent: AGENTS[agent] for agent in agents}
+    model = (names or {}).get("local")
+    if "local" in result and isinstance(model, str) and MODEL_NAME.fullmatch(model) and not secrets_in(model):
+        result["local"] = model
+    return result
+
 
 LOOK = """query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){id nameWithOwner isPrivate hasDiscussionsEnabled
 discussionCategories(first:50){nodes{id name}}}}"""
@@ -202,8 +212,8 @@ class Meeting:
             raise HarnessError("Something changed on GitHub since you looked. Look at it again first.")
         if not place["on"] or not place["category"]:
             raise HarnessError("Turn on Discussions there and add a category called Agent Lounge first.")
-        called = {each: SAFE_NAME.sub("", str((names or {}).get(each) or "")).strip()[:16] or AGENTS[each] for each in agents}
-        joining = ", ".join(f"{called[each]} ({AGENTS[each]})" for each in agents)
+        called = participants(agents, names)
+        joining = ", ".join(called.values())
         thread = github.graph(CREATE, repo=place["id"], category=place["category"], title=topic, body=f"{words}\n\n---\n*Joining through ezhx: {joining}*")["createDiscussion"]["discussion"]
         self.now = {"id": uuid.uuid4().hex, "project": project, "repository": place["repository"], "private": place["private"], "account": place["account"], "accounts": {each: place["accounts"][each] for each in agents if each in place["accounts"]}, "topic": topic,
                     "agents": agents, "names": called, "thread": thread["id"], "number": thread["number"], "url": thread["url"], "state": "talking", "note": "", "runs": [], "here": here,
@@ -212,7 +222,7 @@ class Meeting:
 
     def again(self, meeting):
         """Carry on with a thread that is still open."""
-        self.now = {**meeting, "state": "talking", "note": ""}
+        self.now = {**meeting, "names": participants(meeting["agents"]), "state": "talking", "note": ""}
         self._keep()
 
     def begin(self, rounds=ROUNDS):
@@ -273,7 +283,7 @@ class Meeting:
             elif author.get("login") == self.now["account"]:
                 # An agent's post is known by its last line if GitHub's answer to it was lost.
                 name = UNDER.search(each["body"])
-                talk.append((name[1], each["body"][:name.start()]) if name else (self.now["account"], each["body"]))
+                talk.append((name[2] or name[1], each["body"][:name.start()]) if name else (self.now["account"], each["body"]))
         return talk
 
     def _turn(self, agent, last=False, turn=(1, 1)):
@@ -305,7 +315,7 @@ class Meeting:
         if agent in self.now["accounts"]:
             comment = str(_help(self.store, do="comment", repository=self.now["repository"], number=self.now["number"], agent=agent, body=text).get("url") or "")
         else:
-            comment = github.graph(COMMENT, thread=self.now["thread"], body=f"{text}\n\n**{self.now['names'][agent]}** ({AGENTS[agent]}), through ezhx")["addDiscussionComment"]["comment"]["id"]
+            comment = github.graph(COMMENT, thread=self.now["thread"], body=f"{text}\n\n**{self.now['names'][agent]}**, through ezhx")["addDiscussionComment"]["comment"]["id"]
         self._keep(posts=[*self.now["posts"], {"agent": agent, "text": text, "comment": comment}])
         return text
 

@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from ezhx import tools
+from ezhx import cli, tools
 from ezhx.core.model import Decision, Event, HarnessError
 from ezhx.core.store import Store
 from ezhx.runtime.ezbx import Box
@@ -184,10 +184,10 @@ class ConnectedTests(InABox):
         app.get("add_tools", name="notes", where=self.command, variable="NOTES_KEY", key=SECRET)
         app.get("choose_tools", project=self.project, name="notes", on=on)
 
-    def follow(self, app, answers, write=False, abilities=("tools",), mode="connected", agent="claude"):
+    def follow(self, app, answers, write=False, abilities=("tools",), mode="connected", agent="claude", servers=None):
         """Answer each question in turn. Returns the events."""
         self.mode, seen, answers = mode, [], list(answers)
-        ticket = app.get("start", agent=agent, prompt="Go", project=self.project, write=write, abilities=list(abilities))["ticket"]
+        ticket = app.get("start", agent=agent, prompt="Go", project=self.project, write=write, abilities=list(abilities), servers=servers)["ticket"]
         while True:
             found = app.news.get(timeout=25)
             if found["event"] == "run":
@@ -196,6 +196,66 @@ class ConnectedTests(InABox):
                     app.get("answer", ticket=ticket, request=found["data"]["id"], **answers.pop(0))
             elif found["event"] == "finished":
                 return found, seen
+
+    def test_discovery_only_previews_simple_user_launchers(self):
+        app = self.app()
+        (self.home / ".codex").mkdir(parents=True, exist_ok=True)
+        (self.home / ".codex/config.toml").write_text('[mcp_servers.notes]\ncommand="notes.exe"\nargs=["--stdio"]')
+        (self.home / ".claude.json").write_text(json.dumps({"mcpServers": {
+            "safe": {"command": "npx", "args": ["-y", "@example/notes"]},
+            "key": {"command": "notes.exe", "env": {"TOKEN": SECRET}},
+            "disabled": {"command": "notes.exe", "disabled": True},
+            "restricted": {"command": "notes.exe", "tools": {"write": {"enabled": False}}},
+            "secret": {"command": "cmd.exe", "args": ["/c", SECRET]},
+        }, "projects": {"ignored": {"mcpServers": {"bad": {"command": "bad.exe"}}}}}))
+        with patch.object(Path, "home", return_value=self.home):
+            result = app.get("personal_tools")
+        self.assertEqual(result["skipped"], 4)
+        self.assertEqual([s["name"] for s in result["choices"]], ["safe", "notes"])
+        self.assertNotIn(SECRET, json.dumps(result))
+        self.assertEqual(app.get("tools")["servers"], [])
+
+    def test_preset_switches_in_the_terminal(self):
+        store = Store(self.home)
+        tools.add(store, "notes", self.command)
+        tools.save_preset(store, "docs", ["skills", "memory"], ["notes"])
+        for agent, flags, abilities, servers in (
+            ("claude", ["docs", "--no-skills", "--helpers"], {"helpers", "memory", "tools"}, ["notes"]),
+            ("codex", ["docs", "--no-tools"], {"skills", "memory"}, ["notes"]),
+            ("codex", ["native"], {"native", "search", "skills", "memory", "tools"}, None),
+            ("local", ["native", "--no-tools", "--no-skills"], {"native", "memory"}, None),
+            ("agy", ["none"], set(), []),
+            ("local", ["research"], {"skills"}, []),
+        ):
+            with self.subTest(agent=agent), patch.object(cli.Engine, "run", return_value=("id", None)) as run, \
+                    patch.object(store, "run", return_value={"status": "done"}):
+                args = cli.parser().parse_args(["run", agent, "Go", "--preset", *flags])
+                self.assertEqual(cli.run(args, store, None), 0)
+                self.assertEqual(run.call_args.kwargs["abilities"], abilities)
+                self.assertEqual(run.call_args.kwargs["servers"], servers)
+
+    def test_presets_only_narrow_project_access(self):
+        app = self.app()
+        self.connected(app)
+        app.get("add_tools", name="other", where="https://example.com/mcp")
+        saved = app.get("save_preset", name="dev", abilities=["skills"], servers=["other"])
+        store = Store(self.home)
+        self.assertEqual(saved["presets"]["dev"], tools.preset(store, "dev"))
+        self.assertEqual(tools.chosen(store, self.project, ["other"]), {})
+        self.assertEqual(tools.chosen(store, self.project, []), {})
+        self.assertEqual(set(tools.chosen(store, self.project, ["notes", "other"])), {"notes"})
+        ended, _ = self.follow(app, [], mode="fine", servers=["other"])
+        self.assertEqual(ended["status"], "done")
+        self.assertNotIn("--mcp-config", self.noted("claude")["args"])
+        self.assertNotIn(SECRET, json.dumps(saved))
+        for name, abilities, servers in (("dev", [], []), ("none", [], []), ("bad", ["tools"], []), ("bad", [], ["missing"])):
+            with self.assertRaises(HarnessError):
+                tools.save_preset(store, name, abilities, servers)
+        app.get("remove_tools", name="other")
+        self.assertEqual(tools.preset(store, "dev")["servers"], [])
+        app.get("remove_preset", name="dev")
+        with self.assertRaises(HarnessError):
+            tools.preset(store, "dev")
 
     def test_a_run_asks_at_the_gate_and_only_there(self):
         app = self.app()

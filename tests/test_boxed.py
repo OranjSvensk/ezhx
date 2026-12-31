@@ -164,6 +164,16 @@ class BoxedRunTests(BoxedTest):
         self.assertIn(str(docs.resolve()), created)
         self.assertEqual(created[created.index("--tools") + 1], "pack:coding")
 
+    def test_native_local_tools_stay_offline(self):
+        self.harness("box", "local", "--url", "http://127.0.0.1:8080")
+        code, out = self.go("--preset", "native", kind="local", mode="fine")
+        self.assertEqual(code, 0, out)
+        args = self.noted("claude")["args"]
+        names = args[args.index("--tools") + 1].split(",")
+        self.assertIn("NotebookEdit", names)
+        self.assertNotIn("WebFetch", names)
+        self.assertNotIn("WebSearch", names)
+
     def test_a_local_model_needs_no_plan(self):
         self.harness("box", "local", "--url", "http://127.0.0.1:8080")
         code, out = self.go("--model", "my-model", kind="local", mode="edit")

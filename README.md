@@ -98,13 +98,13 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 - **Network** shows live model, tool and blocked requests for a box, lets me switch its network mode (`airgap`, `off`, `allow`, `on`) while it runs, and lets me allow or remove extra hosts.
 - **Terminal** opens inside the agent's box, not on my PC. Looking at the changes closes it, so nothing can change them after I've read them.
 - **Boxes and projects** sets a box up, finds the model servers running on my PC, checks that a box works, and configures per-agent read-only folders and files, network mode, extra allowed hosts, tools and recently blocked hosts.
-- **Web search, helper agents and skills** have a switch each. Web search and helpers start switched off, and the app remembers what I choose.
+- **Tools** remembers a preset for each project. Choose **Customize** to change just the next send or save a reusable preset.
 - **Attach** images or text files with the paperclip, by pasting or by dropping them in.
 - **Type `@`** in a message to pick a file from the project.
 - **Each project has a folder for each agent** in the sidebar, with its conversations inside. The folder button opens the same ones on my PC.
 - **Carry on** by writing under a run. The agent remembers what was said.
-- **The crew** shows what each agent is really doing: Milo the peach is Claude, Finn the lime is Codex, Remy the banana is Antigravity and Casey the orange is the local model.
-- **Crew and look** is where I rename them at any time, pick a colour, and toggle the crew, falling weather (snow or leaves I can brush away, spring rain and a growing sprout), time-of-day sky, holiday extras, matching or custom accessories, idle fidgets and poke easter eggs, UI shimmer and themed bursts, and gentle 8-bit chimes. They rest while the window is minimised, and sit still if animation effects are off in Windows.
+- **The crew** shows what Claude, Codex, Antigravity and the local model are doing. The local label follows the configured server’s active model. When it’s offline or there’s no clear choice, it reads **Local Model**.
+- **Crew and look** is where I pick a colour, and toggle the crew, falling weather (snow or leaves I can brush away, spring rain and a growing sprout), time-of-day sky, holiday extras, matching or custom accessories, idle fidgets and poke easter eggs, UI shimmer and themed bursts, and gentle 8-bit chimes. They rest while the window is minimised, and sit still if animation effects are off in Windows.
 
 To install it on Windows, you need Python 3.12 or later and Git 2.41 or later. From a [release](https://github.com/OranjSvensk/ezhx/releases), download `ezhx-app.exe` and the `.whl` file. The app is the window, and the `.whl` is the engine. This puts the engine where the app looks for it:
 
@@ -140,9 +140,9 @@ Each run starts in the agent's box unless I pick **On this PC**. That works for 
 **There is no wall around a run on the PC.** Asking first is the main protection, so I only allow commands I understand. Claude Code and Codex don't ask before commands they consider harmless, and those can read files outside the project.
 
 - Git commands use a throwaway history, as in a box, so an ordinary `git push` or `git reset` doesn't reach the real one.
-- API keys and tokens in my settings aren't passed on.
-- Codex keeps its own sandbox on, without internet. On Windows, that sandbox can run commands as a separate Windows account, which may not be able to use programs installed in my user folder. Python is often one of them. Codex can still edit, but may not be able to run the code. **Lighter sandbox for Codex** (`--light-sandbox`) lets it, by running commands as me with some limits. It protects less, above all against reaching the internet, so it's off each time the app opens. Plugins, hooks and tools from my own Codex, such as ones that control a browser, are switched off for the run, and it stops before the prompt is sent if one is left. The project isn't trusted for the run either, so its own `.codex` settings are ignored and nothing is saved in mine.
-- Antigravity can't be stopped from searching or starting helpers before it does, without changing my own settings. It is told not to, and the run stops if it does. It may also use tools set up in my own Antigravity, which it asks about.
+- ezhx filters the environment it passes to agents. On this PC an agent can still access its own account and settings.
+- Codex keeps its own sandbox on, without internet. On Windows, that sandbox can run commands as a separate Windows account, which may not be able to use programs installed in my user folder. Python is often one of them. Codex can still edit, but may not be able to run the code. **Lighter sandbox for Codex** (`--light-sandbox`) lets it, by running commands as me with some limits. It protects less, above all against reaching the internet, so it's off each time the app opens. By default ezhx switches off personal plugins, hooks and MCP servers. With personal access on, Codex uses its own integration settings. The project isn't trusted for the run either, so its own `.codex` settings are ignored and nothing is saved in mine.
+- Antigravity can't be stopped from searching or starting helpers before it does, without changing my own settings. It is told not to, and the run stops if it does. Its CLI can load global settings independently. ezhx declines personal MCP permission requests unless personal access is on.
 - Whatever a command leaves running in the background may go on after the run ends. The changes I keep are always exactly the ones I reviewed.
 
 ### Web search, helper agents and skills
@@ -171,14 +171,59 @@ With **Past chats** on, which it is to start with, an agent gets copies of its o
 - **What it reads is sent to its maker,** like everything else it reads, and uses a little more of a plan.
 - **They leave out what each step sent back,** and anything that looks like a secret is taken out. An agent gets its newest 100, and the middle of a very long one is cut.
 
+### Personal access
+
+Under **Boxes and projects → Personal access**, turn on trust separately for Claude, Codex or Antigravity. Then pick **On this PC** and **Native**. The composer shows which agents have personal access. The switch applies across projects on this desktop. Boxes, local models, custom presets and one-send tool changes do not inherit it.
+
+**Personal access can act outside ezhx approvals.** Hooks and browser tools can run commands, see signed-in pages and change external accounts even when project edits are off. The final diff covers only the project copy. Use a box for unfamiliar projects. Switching trust off affects future sends. Stop any active run separately. Each access mode has its own provider conversation in the same copy.
+
+In the terminal, grant access to one run with `ezhx run codex "Review this change" --no-box --preset native --trust-personal`. The CLI does not read the desktop switches.
+
+- Claude Code loads user settings and requests Chrome support. It excludes project and local settings, including project MCP configuration. Chrome needs the agent's browser integration set up.
+- Codex uses its configured apps, plugins, hooks and MCP servers. The copy stays untrusted and the command sandbox keeps its network restriction. Simple MCP confirmations appear as questions in write runs. In read-only runs ezhx declines requests it cannot classify as reads. Complete sign-in or forms in Codex itself.
+- Antigravity uses its installed CLI profile. Personal access lets its MCP permission requests reach the approval dialog. The CLI may load global hooks before any question. A trusted run stops if the copy contains workspace hooks or MCP configuration under `.agents`.
+
+Sign in with each agent's own app or CLI. Availability depends on the CLI, installed extensions and account. Desktop-only integrations may be unavailable. Personal integrations are separate from ezhx connected tools. Their own permissions apply and `--no-tools` only disables the ezhx gateway.
+
+#### Use your Windows browser with Claude Code, Codex or Antigravity
+
+Install the [Microsoft Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) in your browser. With Node.js on PATH, run this once in PowerShell to opt in.
+
+```powershell
+npm.cmd install --prefix "$env:LOCALAPPDATA\ezhx\browser\0.0.88" --ignore-scripts --no-audit --no-fund --save-exact @playwright/mcp@0.0.88
+```
+
+Choose the agent, **On this PC → Native** and enable personal access for that agent. Ask it to use your browser. ezhx prefers the standard per-user Helium installation when present, otherwise Playwright uses Chrome. The bridge runs through MCP and is independent of the Codex desktop browser host. Claude Code uses this bridge in place of its Chrome switch when installed.
+
+Review any connection requests in ezhx and select tabs in the extension. Leave the selection empty for a new tab. Browser access can use signed-in sessions and change sites even when project edits are off. Only grant it to trusted tasks. Disconnect from the extension to end a connection. Disable the agent's personal access to prevent future runs from using the bridge.
+
+Trusted Claude Code sessions can use the installed Roblox Studio MCP launcher. Codex and Antigravity use their configured Studio servers. For a private GitHub App integration, trusted host runs also recognize a local stdio MCP launcher at `%LOCALAPPDATA%\ezhx\integrations\github.py`. It runs with the engine's Python in isolated mode and receives the provider ID. Keep this executable outside projects and install only code you trust. The launcher determines the repository and allowed operations. Personal GitHub connectors remain separate.
+
+### Tool presets
+
+In a new chat or reply, **Standard** uses your earlier switches and project connections. **Development** includes skills and past chats. **Research** includes skills and native web search where available. **No extras** turns off optional harness tools. File access, commands, write permission, box programs and approvals still follow the agent and run settings. Claude's ultracode effort requires helpers.
+
+Choose **Native** for the agent's built-in tools, skills, past chats, supported web search and all providers enabled for this project. Helpers stay optional. **Customize** can narrow this for one send or save a snapshot under another name. In the terminal use `--preset native`.
+
+- Claude Code can fetch a page when Web search is on and edit notebooks when changes are allowed. In a box or on this PC it can load bundled skills.
+- Codex can load bundled skills. Search stays cached. Personal plugins, browser control and hooks require personal access.
+- Antigravity keeps its own built-in tools and skills. The approval view distinguishes page reads and browser actions from search. On this PC it can also expose personal integrations independently of this picker.
+- Local models use Claude Code's offline tools in their box, including notebook edits in write runs. Approved MCP providers still run outside the box.
+
+Under **Boxes and projects → Connected tools**, **Find agent integrations** previews compatible commands from user-level Claude, Codex and Antigravity settings. **Review** fills the form. Check the command before adding it and enabling it for a project. Discovery skips entries with custom environment variables, per-tool settings, disabled servers and unsupported launchers. It does not import login sessions or start programs.
+
+To swap providers, add each MCP server once in **Boxes and projects** and enable it for the projects that may use it. Under **Tools → Customize**, select the provider you want. For example, turn off Web search and select a search server to offer its tools instead. Save each combination under a short lowercase name. Presets select whole servers, so the agent sees each provider's own tool names. Removing a preset removes it across projects. Changing a preset selection leaves active runs alone.
+
+In the terminal, use `ezhx run codex "Review this change" --preset development` or substitute a saved name, `research` or `none`. Without the flag the terminal keeps its usual defaults. Explicit switches such as `--no-tools` override a preset.
+
 ### Connected tools
 
-An agent in a box can use outside tools that speak the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), such as one for GitHub. I add them in the app under **Boxes and projects**, as a command or a web address, and switch each one on for the projects that need it.
+An agent in a box or running with **On this PC** can use outside tools that speak the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), such as one for GitHub. I add them in the app under **Boxes and projects**, as a command or a web address, and switch each one on for the projects that need it.
 
 - **I'm asked before every use,** with everything the agent wants to send. A yes to everything else in a run doesn't cover these. I can keep a yes for one tool until the run ends.
 - **Keys stay out of the box.** The agent calls the harness through ezbx's gateway, and the harness calls the tool. A key goes only to its own tool, and is saved locked to my Windows account.
 - **A tool given as a command runs on my PC, outside any box,** with everything I can reach. Only add ones you trust.
-- **A project can't bring its own.** Settings such as `.mcp.json` in a project are ignored, because whoever wrote them would be choosing what runs on my PC.
+- **A project can't add servers to the ezhx gateway.** Settings such as `.mcp.json` in a project are ignored, because whoever wrote them would be choosing what runs on my PC.
 - **What a tool sends back goes to the agent as it is.** A web page or an issue could hold words meant to mislead it, so read what it asks for next.
 
 Tools that need a browser sign-in (OAuth) don't work yet. Neither does saving a key anywhere but Windows.
@@ -229,14 +274,14 @@ The helper gets one line of JSON and answers with one. `{"error": "..."}` stops 
 
 - **Python 3.12 with no extra packages.** Much of this builds on an earlier project of mine, which is also Python.
 - **The core stands alone.** It doesn't import the web page, GitHub features or Windows-only code, and a test checks that.
-- **Plans only.** API keys and other tokens aren't passed on to an agent, and a run stops before its prompt is sent if Claude Code isn't signed in with a plan.
+- **Plans only.** ezhx filters API keys and tokens from the environment it passes to agents, and a run stops before its prompt is sent if Claude Code isn't signed in with a plan.
 - **Pause stops running agents,** not just new ones.
 - **A run that loses its program is marked interrupted,** and everything logged up to then is kept.
 - **Accept keeps exactly what I reviewed.** If a file changes after the review, I have to look again.
 - **Secrets block accept.** The scan covers added lines and private file names, and saved logs are screened too. It catches common shapes of secret, not every one.
 - **A box sees only its own copies.** The harness's records, logs and settings are kept where no box can reach them.
 - **A box is stopped before its changes are shown,** so nothing left running in it can change them.
-- **An agent's folder is never trusted.** Hooks don't run, and a swapped or nested Git folder can't make Git run a program.
+- **Git treats the agent's folder as untrusted.** Project Git hooks don't run during review, and a swapped or nested Git folder can't make Git run a program.
 
 ## Tests
 

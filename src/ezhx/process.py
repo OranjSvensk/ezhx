@@ -1,6 +1,7 @@
 """Start other programs without passing on keys, and end them completely."""
 
 import os
+import platform
 import queue
 import shutil
 import signal
@@ -30,7 +31,36 @@ def find(name):
     """The full path of an installed program, or None. Never one that is only in the current folder."""
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # Windows would look there first
     path = shutil.which(name)
-    return path if path and os.path.isabs(path) else None
+    if path and os.path.isabs(path):
+        return path
+    return _windows_program(name) if os.name == "nt" else None
+
+
+def _windows_program(name):
+    """Desktop launchers can omit npm and machine installers from PATH."""
+    if name == "codex":
+        arch = {"AMD64": "x86_64", "ARM64": "aarch64"}.get(platform.machine().upper())
+        if not arch:
+            return None
+        package = "x64" if arch == "x86_64" else "arm64"
+        root = os.environ.get("APPDATA")
+        tail = ("npm", "node_modules", "@openai", "codex", "node_modules", "@openai", f"codex-win32-{package}",
+                "vendor", f"{arch}-pc-windows-msvc", "bin", "codex.exe")
+    elif name in ("claude", "agy"):
+        root = os.environ.get("LOCALAPPDATA")
+        arch = "arm64" if platform.machine().upper() == "ARM64" else "x64"
+        tail = (("agy", "bin", "agy.exe") if name == "agy" else
+                ("ezhx", "claude", "node_modules", "@anthropic-ai", f"claude-code-win32-{arch}", "claude.exe"))
+    elif name in ("git", "node"):
+        root = os.environ.get("ProgramFiles")
+        tail = ("Git", "cmd", "git.exe") if name == "git" else ("nodejs", "node.exe")
+    else:
+        return None
+    if root and os.path.isabs(root):
+        candidate = os.path.join(root, *tail)
+        if os.path.isfile(candidate):
+            return candidate
+    return None
 
 
 def stop_tree(process):

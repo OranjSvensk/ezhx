@@ -45,6 +45,23 @@ class AbilityTests(InABox):
         self.assertNotIn("--disable-slash-commands", self.flags("claude"))
         self.assertTrue(any("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1" in call for call in self.calls("exec")))
 
+    def test_native_claude_respects_approvals_and_notebook_paths(self):
+        app = self.app()
+        for mode, abilities, write, expected in (
+            ("fetch", ["native", "search", "skills"], False, "allow"),
+            ("fetch", ["native"], False, "deny"),
+            ("notebook", ["native"], False, "deny"),
+            ("escape-notebook", ["native"], True, "deny"),
+            ("notebook", ["native"], True, "allow"),
+        ):
+            with self.subTest(mode=mode, write=write, abilities=abilities):
+                ended, seen = self.go(app, "claude", mode, abilities, write=write)
+                self.assertEqual(ended["status"], "done")
+                self.assertEqual(self.noted("claude")["answer"]["response"]["behavior"], expected)
+                self.assertEqual(any(k == "approval_needed" for k, _ in seen), expected == "allow")
+                if "skills" in abilities:
+                    self.assertFalse(any("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1" in call for call in self.calls("exec")))
+
     def test_each_one_is_asked_about_even_when_only_reading(self):
         app = self.app()
         for mode, ability in (("search", "search"), ("helper", "helpers"), ("skill", "skills")):

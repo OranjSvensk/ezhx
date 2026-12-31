@@ -19,6 +19,7 @@ from .core.store import put, read
 from .engine import AGENTS, Engine
 from .process import stop_tree
 from .providers import PROVIDERS
+from .providers.here import workforce_available
 from .runtime.ezbx import BOXES, Box, GatewayWatch, servers
 from .terminal import Remembered, covered
 from .workspace import git
@@ -78,7 +79,7 @@ class Link:
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
                           "box_set_up", "box_configure", "box_check", "net_status", "net_mode", "net_allow", "net_remove", "net_watch", "net_unwatch", "servers", "skills", "add_skill", "remove_skill",
-                          "tools", "add_tools", "remove_tools", "choose_tools", "github_look", "github_send", "open_history",
+                          "tools", "personal_tools", "add_tools", "remove_tools", "choose_tools", "save_preset", "remove_preset", "github_look", "github_send", "open_history",
                           "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing",
                           "archive", "archive_put", "archive_back", "archive_older", "archive_delete", "archive_days")}
         self._builds, self._sending, self._expired = {}, threading.Lock(), time.monotonic() - 3600
@@ -176,7 +177,8 @@ class Link:
                         | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"), "here": bool(record.get("here")),
                            "branch": record.get("branch"), "pull": record.get("pull"), "archived": away.get(record.get("id") or each["id"])})
         return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES},
-                "boxSettings": {kind: Box(self.store, kind).settings() for kind in BOXES}}
+                "boxSettings": {kind: Box(self.store, kind).settings() for kind in BOXES},
+                "workforceAvailable": workforce_available()}
 
     # The archive -------------------------------------------------------------------
     def _expire(self):
@@ -376,7 +378,10 @@ class Link:
 
     # Connected tools --------------------------------------------------------------------
     def do_tools(self):
-        return tools.listed(self.store)
+        return {**tools.listed(self.store), "starters": tools.STARTERS}
+
+    def do_personal_tools(self):
+        return tools.personal_tools()
 
     def do_add_tools(self, name, where, variable=None, key=None):
         with self._lock:
@@ -386,6 +391,14 @@ class Link:
         with self._lock:
             return tools.remove(self.store, name)
 
+    def do_save_preset(self, name, abilities, servers):
+        with self._lock:
+            return tools.save_preset(self.store, name, abilities, servers)
+
+    def do_remove_preset(self, name):
+        with self._lock:
+            return tools.remove_preset(self.store, name)
+
     def do_choose_tools(self, project, name, on):
         if project not in self._projects():
             raise HarnessError("Add that project first.")
@@ -393,13 +406,15 @@ class Link:
             return tools.choose(self.store, project, name, on)
 
     # Running ---------------------------------------------------------------------------
-    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=(), no_box=False, light=False, effort=None):
+    def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=(), no_box=False, light=False, effort=None, servers=None, trust_agent=None, workforce=False):
         """Begin a run and return a ticket for it at once, because starting a box takes a few seconds."""
         if not into and project not in self._projects():
             raise HarnessError("Add that project first.")
         pictures = files.images_from(list(images))
         if not isinstance(abilities, (list, tuple)) or not all(isinstance(each, str) for each in abilities):
             raise HarnessError("Unknown ability.")
+        if servers is not None and (not isinstance(servers, list) or not all(isinstance(s, str) for s in servers)):
+            raise HarnessError("Invalid connected tools selection.")
         live = Live()
         no_box = no_box is True
         live.asker.careful = self.engine.outside(no_box, into)
@@ -408,11 +423,11 @@ class Link:
                 archive.back(self.store, {str(into)})  # you went on with it, so it isn't put away any more
             self._count += 1
             ticket = f"t{self._count}"
-            live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities, no_box, light is True, effort), daemon=True)
+            live.thread = threading.Thread(target=self._run, args=(ticket, live, agent, prompt, project, write is True, model, into, pictures, abilities, no_box, light is True, effort, servers, trust_agent, workforce is True), daemon=True)
             self._live[ticket] = live
         return {"ticket": ticket}
 
-    def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities, no_box, light, effort):
+    def _run(self, ticket, live, agent, prompt, project, write, model, into, images, abilities, no_box, light, effort, servers, trust_agent, workforce):
         def began(run_id, record):
             live.run_id, live.box, live.workspace = run_id, record.get("box"), record["id"]
             self._send(event="began", ticket=ticket, run=run_id, workspace=record["id"])
@@ -431,7 +446,7 @@ class Link:
         try:
             with self._looking:  # a review that is still stopping the box goes first
                 self._close_consoles(agent)  # an agent gets its box to itself when it starts
-            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, effort=effort, into=into, no_box=no_box, light=light, images=images, abilities=abilities, stop=live.stop, began=began,
+            run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, effort=effort, into=into, no_box=no_box, light=light, images=images, abilities=abilities, servers=servers, trust_agent=trust_agent, workforce=workforce, stop=live.stop, began=began,
                                              show=show, notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
             ended = {"run": run_id, "workspace": record["id"] if record else None, "status": self.store.run(run_id)["status"]}
         except HarnessError as error:

@@ -130,7 +130,7 @@ match args[0]:
         raise SystemExit(claude_mode == "no-build")
     case "engine":
         urls = ["http://127.0.0.1:8080", *([value("--url")] if "--url" in args else [])]
-        print(json.dumps({"engines": [{"name": "llama.cpp", "url": url} for url in urls] if claude_mode != "no-model" else None}, indent=2))
+        print(json.dumps({"engines": [{"name": "llama.cpp", "url": url, "models": [{"id": "demo-7b", "loaded": True}]} for url in urls] if claude_mode != "no-model" else None}, indent=2))
     case "doctor":
         assert known["state"] == "running", "the doctor needs a running box"
         print(json.dumps({"checks": [{"group": "g", "name": "Docker", "status": "pass"}, {"group": "g", "name": "Memory", "status": "warn", "detail": "low", "fix": "Add more"}]}, indent=2))

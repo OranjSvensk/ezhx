@@ -10,7 +10,7 @@ from ..core.model import HarnessError, RunSpec
 from ..process import Process
 from ..runtime.ezbx import TOOLS, Box, git_env
 from .agy import Agy, AgySession, rules
-from .claude import QUIET, Claude, ClaudeSession, effort_of, plan_of, talk, tools_for
+from .claude import Claude, ClaudeSession, effort_of, environment, plan_of, talk, tools_for
 from .codex import Codex, CodexSession, switches
 from .common import check_model
 from .paths import HANDED
@@ -43,7 +43,7 @@ class BoxedClaude(Claude):
         command = self.box.command("claude", *talk(tools, spec.conversation, keep=True, skills=HANDED if "skills" in spec.abilities else None),
                                    *(["--mcp-config", json.dumps({"mcpServers": {"tools": {"type": "http", "url": TOOLS}}})] if "tools" in spec.abilities else []), *(LOCAL_SETTINGS if self.local else []), *(["--add-dir", f"{HANDED}/history"] if spec.hint else []),
                                    *(["--model", spec.model] if spec.model else []), *effort_of(spec), cwd=where,
-                                   env=[*git_env(where), *(f"{name}={value}" for name, value in QUIET.items())])
+                                   env=[*git_env(where), *(f"{name}={value}" for name, value in environment(spec).items())])
         return BoxedSession(self._start(command), replace(spec, seen_as=where), set(tools), self.box, None if self.local else plan_of)
 
 

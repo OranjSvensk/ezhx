@@ -7,7 +7,7 @@ from typing import Any, Literal, Protocol
 
 FROM_AGENT = {"conversation", "text", "tool_started", "tool_finished", "approval_needed", "file_changed", "usage", "done", "failed"}
 EPHEMERAL = {"text_delta", "usage_live"}  # streamed to the UI only; never saved as separate log rows
-ABILITIES = ("search", "helpers", "skills", "tools", "memory")  # what you can switch on for a run: web search, helper agents, skills, connected tools and its own past conversations
+ABILITIES = ("search", "helpers", "skills", "tools", "memory", "native")  # what you can switch on for a run: web search, helper agents, skills, connected tools, past conversations and native extras
 FROM_HARNESS = {"prompt", "approval_answered", "ended"}
 
 
@@ -46,6 +46,8 @@ class RunSpec:
     given: str | None = None  # outside a box, the folder the harness puts skills and past conversations in
     effort: str | None = None  # how hard it thinks. None means the model's own default
     light: bool = False  # Codex on this computer, with its lighter Windows sandbox
+    trusted: bool = False  # personal integrations for this host session only
+    workforce: bool = False  # opt-in Workforce agent GitHub App identities for this host session
     hint: str = ""  # sent after the prompt, and not saved as part of it
 
     def __post_init__(self):

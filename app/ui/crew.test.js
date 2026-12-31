@@ -19,12 +19,29 @@ test('shows what the agent is really doing', () => {
   assert.equal(Crew.doing([started(1, 'Something new')], shape), 'think');
 });
 
-test('an empty name goes back to the first one', () => {
-  assert.equal(Crew.name('agy'), 'Remy');
+test('provider names replace aliases and follow a running model only', () => {
   Crew.save({ names: { agy: 'Bean' } });
-  assert.equal(Crew.name('agy'), 'Bean');
-  Crew.save({ names: { agy: '' } });
-  assert.equal(Crew.name('agy'), 'Remy');
+  assert.equal(Crew.look.names, undefined);
+  assert.deepEqual(Object.keys(Crew.CREW).map(key => Crew.name(key)), ['Claude', 'Codex', 'Antigravity', 'Local Model']);
+  const off = { id: 'stale', loaded: false }, active = { id: 'qwen', loaded: true };
+  const local = (models, selected) => Crew.name('local', [{ configured: true, models }], selected);
+  assert.equal(local([off]), 'Local Model');
+  assert.equal(local([off, active], 'stale'), 'qwen');
+  assert.equal(local([{ id: 'gguf' }]), 'gguf');
+  assert.equal(local([active, { id: 'other', loaded: true }], 'other'), 'other');
+  assert.equal(Crew.name('local', [{ configured: false, models: [active] }]), 'Local Model');
+});
+
+test('each mascot has its own animation and holds still with reduced motion', () => {
+  const render = (who, t, still) => {
+    const pixels = [];
+    Crew.sketch({ setTransform(...args) { pixels.push(args); }, fillRect(...args) { pixels.push([this.fillStyle, ...args]); } }, who, 'idle', { t, still });
+    return JSON.stringify(pixels);
+  };
+  for (const who of Object.keys(Crew.CREW)) {
+    assert.notEqual(render(who, 0, false), render(who, 5, false));
+    assert.equal(render(who, 0, true), render(who, 5, true));
+  }
 });
 
 test('follows the calendar unless a season is picked', () => {

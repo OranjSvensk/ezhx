@@ -46,10 +46,10 @@ class Talk(RpcTalk):
         return self.ask("initialize", {"protocolVersion": 1, "clientInfo": {"name": "ezhx", "title": "ezhx", "version": __version__},
                                        "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}})
 
-    def session(self, folder, conversation=None, server=None):
+    def session(self, folder, conversation=None, server=None, extra=()):
         """Open a conversation, a new one or an earlier one. Refuses anything but a personal plan."""
         found = self.ask("session/resume" if conversation else "session/new",
-                         {"cwd": folder, "mcpServers": [server] if server else [], **({"sessionId": conversation} if conversation else {})})
+                         {"cwd": folder, "mcpServers": ([server] if server else []) + list(extra), **({"sessionId": conversation} if conversation else {})})
         tier = ((found.get("_meta") or {}).get("antigravity") or {}).get("tier") or {}
         if not str(tier.get("id")).startswith(PLANS):
             raise HarnessError(f"{NAME} isn't signed in with a personal Google AI plan, so this could cost extra.")
@@ -119,13 +119,14 @@ class Agy:
 
 
 class AgySession:
+    extra_servers = ()
     def __init__(self, process, spec, server=None):
         self._process, self._spec, self._talk, self._server = process, spec, Talk(process), server
         self._requests, self._tools, self._done, self._text, self._notes, self._stream = {}, {}, set(), [], [], LiveText()
 
     def events(self):
         self._talk.hello()
-        found, _ = self._talk.session(self._spec.seen_as or str(self._spec.workspace), self._spec.conversation, self._server)  # the plan is checked before the prompt is sent
+        found, _ = self._talk.session(self._spec.seen_as or str(self._spec.workspace), self._spec.conversation, self._server, self.extra_servers)
         session = found.get("sessionId") or self._spec.conversation
         yield Event("conversation", {"id": session})
         self._talk.ask("session/set_mode", {"sessionId": session, "modeId": ASKING})
@@ -190,6 +191,8 @@ class AgySession:
                 self._done.add(tool["toolCallId"])
                 worked = tool["status"] == "completed"
                 words = "\n".join(str((part.get("content") or {}).get("text") or "") for part in tool.get("content") or [] if part.get("type") == "content")
+                if self._browser(tool):
+                    words = ""
                 yield Event("tool_finished", {"id": tool["toolCallId"], "worked": worked, "result": words[-KEPT:] or ("" if worked else "It didn't work.")})
                 if worked:
                     for each in self._diffs(tool):
@@ -203,10 +206,23 @@ class AgySession:
     def _connected(self, tool):
         """A call to the harness's own gate, which asks about it. Any other server's is asked about here like the rest."""
         raw = tool.get("rawInput") if isinstance(tool.get("rawInput"), dict) else {}
-        return "tools" in self._spec.abilities and tool.get("name") == "call_mcp_tool" and raw.get("ServerName") == "tools"
+        return "tools" in self._spec.abilities and tool.get("name") == "call_mcp_tool" and self._server is not None and raw.get("ServerName") == self._server["name"]
+
+    @staticmethod
+    def _browser(tool):
+        raw = tool.get("rawInput")
+        return tool.get("name") == "call_mcp_tool" and isinstance(raw, dict) and raw.get("ServerName") == "ezhx_browser"
 
     @staticmethod
     def _name(tool):
+        if AgySession._browser(tool):
+            return "Browser"
+        if tool.get("name") == "call_mcp_tool":
+            return "Personal"
+        if tool.get("name") == "read_url_content":
+            return "WebFetch"
+        if tool.get("name") in ("execute_url", "browser_subagent", "invoke_browser_subagent"):
+            return "Browser"
         if tool.get("name") in WEB + HELPERS:
             return "WebSearch" if tool["name"] in WEB else "Agent"
         return {"edit": "Edit", "delete": "Delete", "move": "Move", "execute": "Command", "read": "Read", "search": "Search"}.get(tool.get("kind"), "Tool")
@@ -220,6 +236,12 @@ class AgySession:
         diffs = [{"path": self._short(d["path"]), "old": d.get("oldText") or "", "new": d.get("newText") or ""} for d in self._diffs(tool)]
         raw = tool.get("rawInput") if isinstance(tool.get("rawInput"), dict) else {}
         command = next((str(value) for name, value in raw.items() if name.casefold() in ("command", "commandline", "cmd")), None)
+        if self._browser(tool):
+            return {"server": "ezhx_browser", "description": raw.get("ToolName")}
+        if self._name(tool) == "Personal":
+            return {"server": raw.get("ServerName"), "name": raw.get("ToolName"), "arguments": raw.get("Arguments")}
+        if self._name(tool) == "Browser":
+            return {"what": tool.get("name"), "details": json.dumps(raw)[:KEPT]}
         if tool.get("name") in WEB + HELPERS:
             wanted = raw.get("query") or raw.get("Url") or raw.get("url") or raw.get("Prompt") or tool.get("title") or ""
             return {"query" if tool["name"] in WEB else "description": str(wanted)[:KEPT]}
