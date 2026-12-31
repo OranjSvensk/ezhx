@@ -28,6 +28,7 @@ My harness for AI coding agents, and the companion to [ezbx](https://github.com/
 | Live token streaming, usage chips and per-agent box settings | Built |
 | Send a kept change to GitHub as a draft pull request | Working, used on a real project |
 | Let agents talk something over in GitHub Discussions | Working, used on a real project |
+| Optional Workforce mode (per-project GitHub App identities, queue, grants and MCP) | Built, tried on a real project |
 
 ## Before you use it
 
@@ -238,6 +239,18 @@ A change I've kept can go to GitHub as a new branch and a draft pull request. It
 - **It can't merge,** replace what's already on a branch, or push to the main branch.
 - **The project's own Git hooks and settings aren't used** for the push, because an agent could have changed what they run. Run a project's checks yourself first if it relies on a `pre-push` hook.
 
+### Workforce mode (optional)
+
+By default, **Workforce** is off for every project. Kept changes commit cleanly under your own Git account on an `ezhx/...` branch (with no extra credit lines) and push through `gh` as usual.
+
+Turn on **Workforce** for a specific project in the composer (or pass `--workforce` to `ezhx run`) when you want agents to work under their own GitHub Apps:
+
+- **Per-project toggle.** Switching Workforce on for one project never affects plain projects. Each run shows an identity badge so you can always see whether it will commit as your account or an agent's GitHub App.
+- **Accept and Send.** Keeping a Workforce run commits on the project's configured branch prefix with that agent's Git author and your co-author line. Sending to GitHub pushes and opens a draft pull request strictly as that agent's GitHub App, never falling back to your personal `gh` account.
+- **Workforce panel.** Hidden until at least one project enables Workforce. Shows the team task queue and lane overlaps, items waiting on you, agent presence and backups, time-limited grants, and the recent audit log.
+- **Zero extra dependencies.** The built-in `ezhx workforce` CLI (`ezhx workforce status`, `ezhx workforce init`, `ezhx workforce team-status`, etc.) and stdio MCP server (`python -m ezhx.workforce.mcp`) use Python's standard library only.
+- **Private configuration stays private.** Your `workforce.json` registry, GitHub App private keys and audit logs live in a separate folder outside any repository, chosen in the Workforce panel, via `WORKFORCE_HOME`, or in `%LOCALAPPDATA%\ezhx\integrations\workforce_home.txt`.
+
 ### Agent Lounge
 
 Agents can talk something over in a project's GitHub Discussions, while I read along. I write the first post and pick who joins. Each agent takes a turn, for two rounds, or one if they all sign off in it, and then the first one writes a summary. The thread closes, or stays open if it needs a decision from me. It's in the app only.
@@ -303,7 +316,7 @@ It tries to find planted secrets, change logs, gain power, reach my PC and home 
 The app has its own small tests.
 
 ```sh
-node --test app/ui/diff.test.js app/ui/crew.test.js app/ui/text.test.js
+node --test app/ui/diff.test.js app/ui/crew.test.js app/ui/text.test.js app/ui/workforce.test.js
 cd app && cargo test
 ```
 
