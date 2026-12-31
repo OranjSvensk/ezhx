@@ -151,7 +151,7 @@ function groups() {
   const found = new Map();
   for (const run of S.data.runs) {
     const key = run.workspace ?? run.id;
-    if (!found.has(key)) found.set(key, { key, runs: [], workspace: run.workspace, changes: run.changes, branch: run.branch, pull: run.pull, agent: run.provider, project: run.project, box: run.box, here: run.here, archived: run.archived, started: run.started, live: null });
+    if (!found.has(key)) found.set(key, { key, runs: [], workspace: run.workspace, changes: run.changes, branch: run.branch, pull: run.pull, workforce: run.workforce, agent: run.provider, project: run.project, box: run.box, here: run.here, archived: run.archived, started: run.started, live: null });
     found.get(key).runs.unshift(run);
   }
   for (const live of Object.values(S.live)) {
@@ -340,13 +340,14 @@ function changes(group) {
     : group.live ? files.length ? `${files.map(file => `<p class="pad mono">${esc(file)}</p>`).join('')}<p class="empty">You can read and keep these once it has finished.</p>` : '<p class="empty">Changes appear here as they are made.</p>'
     : `<p class="empty">${empty}</p>${group.status === 'kept' ? pull(group) : ''}`;
   return `<section class="review" aria-label="Changes"><header class="head"><div><h1>Changes</h1><p>${files.length && (open || group.live) ? `${files.length} file${files.length > 1 ? 's' : ''}, in a separate copy` : 'Your project is untouched'}</p></div>${all.length ? sums(all) : ''}</header>${panes(group)}<div class="files" id="files">${body}</div>
-  ${open ? `<form class="keep" id="keep"><label>What changed<input id="msg" value="${esc(S.fields['msg' + group.key] ?? group.title.slice(0, 72))}"></label><div class="row"><button class="go" ${!found?.snapshot || found.problems.length || !found.files.length ? 'disabled' : ''}>Keep on a new branch</button><button type="button" class="bad" id="discard">Discard</button></div></form>` : '<span></span>'}</section>`;
+  ${open ? (() => { const b = Workforce.identityBadge(isWorkforce(group.project), S.data.workforceAvailable); return `<form class="keep" id="keep"><p class="step"><span class="tag ${b.mode === 'workforce' ? 'open' : ''}" title="${esc(b.detail)}">${esc(b.label)}</span></p><label>What changed<input id="msg" value="${esc(S.fields['msg' + group.key] ?? group.title.slice(0, 72))}"></label><div class="row"><button class="go" ${!found?.snapshot || found.problems.length || !found.files.length ? 'disabled' : ''}>Keep on a new branch</button><button type="button" class="bad" id="discard">Discard</button></div></form>`; })() : '<span></span>'}</section>`;
 }
 
 // Sending a kept change to GitHub: look first, then say yes to exactly that.
 function pull(group) {
   const now = S.pulls[group.workspace] ?? {}, seen = now.seen, url = now.url ?? group.pull;
-  const badge = Workforce.identityBadge(isWorkforce(group.project), S.data.workforceAvailable);
+  const wfMeta = group.workforce;
+  const badge = Workforce.identityBadge(Boolean(wfMeta), S.data.workforceAvailable, wfMeta?.actor || '');
   const idTag = `<p class="step"><span class="tag ${badge.mode === 'workforce' ? 'open' : ''}" title="${esc(badge.detail)}">${esc(badge.label)}</span></p>`;
   const link = url ? `<div class="row wrap"><button class="go" data-pull="${esc(url)}">Open the pull request</button><code>${esc(url)}</code></div>` : '';
   const trouble = now.error ? `<p class="warn">${esc(now.error)}</p>` : '';
@@ -359,17 +360,17 @@ function pull(group) {
   <div class="row wrap"><button class="go" ${now.busy || seen.problems.length || S.data.paused ? 'disabled' : ''}>${now.busy ? 'Sending…' : 'Push and open a draft pull request'}</button><button type="button" class="plain" id="hub-stop" ${now.busy ? 'disabled' : ''}>Cancel</button></div></form>`;
 }
 async function hub(send) {
-  const { workspace } = current(), now = S.pulls[workspace] = { ...S.pulls[workspace], busy: true, error: '' };
+  const group = current(), { workspace } = group, wf = Boolean(group.workforce), now = S.pulls[workspace] = { ...S.pulls[workspace], busy: true, error: '' };
   draw();
   try {
     if (send) {
-      const { url } = await call('github_send', { workspace, seen: now.seen, title: S.fields['hub-title'] ?? '', body: S.fields['hub-body'] ?? '' });
+      const { url } = await call('github_send', { workspace, seen: now.seen, title: S.fields['hub-title'] ?? '', body: S.fields['hub-body'] ?? '', workforce: wf });
       Object.assign(now, { url, seen: null });
       cheer(workspace);
       Crew.party();
       attempt(refresh());
     } else {
-      now.seen = await call('github_look', { workspace });
+      now.seen = await call('github_look', { workspace, workforce: wf });
       Object.assign(S.fields, { 'hub-title': now.seen.title, 'hub-body': now.seen.body });
     }
   } catch (error) { now.error = error.message; if (send) now.seen = null; }
@@ -1467,7 +1468,8 @@ document.addEventListener('submit', event => {
   }
   if (event.target.id === 'keep') {
     const { snapshot } = S.reviews[group.workspace];
-    attempt(call('accept', { workspace: group.workspace, snapshot, message: $('msg').value }).then(() => { cheer(group.key); Crew.party(); Crew.burstLedge('reply'); Crew.chime('keep'); return refresh(); }, error => { delete S.reviews[group.workspace]; load(); throw error; }));
+    const wf = isWorkforce(group.project) && S.data.workforceAvailable !== false;
+    attempt(call('accept', { workspace: group.workspace, snapshot, message: $('msg').value, workforce: wf }).then(() => { cheer(group.key); Crew.party(); Crew.burstLedge('reply'); Crew.chime('keep'); return refresh(); }, error => { delete S.reviews[group.workspace]; load(); throw error; }));
   }
 });
 document.addEventListener('input', ({ target }) => {

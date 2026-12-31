@@ -176,7 +176,7 @@ class Link:
             record = records.get(each["workspace"]) or {}
             runs.append({name: each[name] for name in ("id", "provider", "mode", "prompt", "status", "detail", "started", "ended")}
                         | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"), "here": bool(record.get("here")),
-                           "branch": record.get("branch"), "pull": record.get("pull"), "archived": away.get(record.get("id") or each["id"])})
+                           "branch": record.get("branch"), "pull": record.get("pull"), "workforce": record.get("workforce"), "archived": away.get(record.get("id") or each["id"])})
         return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES},
                 "boxSettings": {kind: Box(self.store, kind).settings() for kind in BOXES},
                 "workforceAvailable": workforce_available()}
@@ -305,11 +305,17 @@ class Link:
         history.show(self.store, self.engine.work, project, agent)
 
     # GitHub -----------------------------------------------------------------------------
-    def do_github_look(self, workspace):
+    def do_github_look(self, workspace, workforce=False):
+        record = self._record(workspace)
+        if record.get("workforce") or workforce is True:
+            return workforce_bridge.preview_pull(self.store, self.engine.work, workspace)
         return github.preview(self.engine.work, workspace)
 
-    def do_github_send(self, workspace, seen, title, body=""):
+    def do_github_send(self, workspace, seen, title, body="", workforce=False):
         with self._sending:  # a second press waits, then finds the first one's pull request
+            record = self._record(workspace)
+            if record.get("workforce") or workforce is True:
+                return workforce_bridge.send_pull(self.store, self.engine.work, workspace, seen if isinstance(seen, dict) else {}, title, body)
             return github.send(self.engine.work, workspace, seen if isinstance(seen, dict) else {}, title, body)
 
     # Optional Workforce panel -----------------------------------------------------------
@@ -490,9 +496,23 @@ class Link:
     def do_stop(self, ticket):
         self._end(self._find(ticket))
 
-    def do_accept(self, workspace, snapshot, message, branch=None):
+    def do_accept(self, workspace, snapshot, message, branch=None, workforce=False):
         with self._looking:
-            self._close_consoles(self._record(workspace).get("box"))
+            record = self._record(workspace)
+            self._close_consoles(record.get("box"))
+            if workforce is True:
+                runs = [r for r in self.store.runs() if r.get("workspace") == record.get("tree")]
+                provider = runs[0]["provider"] if runs else None
+                ident = workforce_bridge.accept_identity(self.store, record["repo"], provider)
+                msg = workforce_bridge.format_agent_commit_message(message, ident["co_author"])
+                meta = {"agent": ident["agent"], "project": ident["project"], "actor": ident["actor"]}
+                done = self.engine.work.accept(
+                    workspace, snapshot, msg, branch,
+                    author=(ident["git_name"], ident["git_email"]),
+                    branch_prefix=ident["branch_prefix"],
+                    workforce_meta=meta,
+                )
+                return {"branch": done["branch"], "commit": done["commit"], "actor": ident["actor"]}
             done = self.engine.work.accept(workspace, snapshot, message, branch)
         return {"branch": done["branch"], "commit": done["commit"]}
 

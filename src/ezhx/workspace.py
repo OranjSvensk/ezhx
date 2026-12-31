@@ -41,12 +41,14 @@ class Review:
     ignored: list[str]  # files that .gitignore leaves out, so they would be lost
 
 
-def git(*args, text=True):
+def git(*args, text=True, extra_env=None):
     program = find("git")
     if not program:
         raise HarnessError("Git isn't installed.")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1")
+    if extra_env:
+        env.update(extra_env)
     done = subprocess.run([program, *SAFE, *map(str, args)], env=env, capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     if done.returncode:
         reason = done.stderr.decode("utf-8", "replace").strip().splitlines()
@@ -213,9 +215,10 @@ class Workspaces:
         return self._save(record, state="open", base=start, snapshot=start, seen=None, cleaned=False, git_dir=git("-C", tree, "rev-parse", "--absolute-git-dir"),
                           left_out=len(git("-C", record["repo"], "status", "--porcelain").splitlines()))
 
-    def _new_branch(self, record):
+    def _new_branch(self, record, prefix="ezhx/"):
         """A name for the kept changes. A chat can be kept more than once."""
-        first = name = f"ezhx/{record['id']}"
+        stem = f"{prefix}ezhx-{record['id']}" if prefix != "ezhx/" else f"ezhx/{record['id']}"
+        first = name = stem
         number = 2
         while git("-C", record["repo"], "branch", "--list", name):
             name, number = f"{first}-{number}", number + 1
@@ -255,7 +258,7 @@ class Workspaces:
         """Remember which snapshot was shown, so accept can insist on that one."""
         self._save(self.get(workspace_id), seen=snapshot)
 
-    def accept(self, workspace_id, snapshot, message, branch=None):
+    def accept(self, workspace_id, snapshot, message, branch=None, *, author=None, branch_prefix=None, workforce_meta=None):
         """Put the reviewed changes on a new branch as one commit. Nothing else in the project moves."""
         found, record = self.review(workspace_id), self.get(workspace_id)
         if found.snapshot != snapshot:
@@ -266,11 +269,21 @@ class Workspaces:
             raise HarnessError("These need fixing first: " + "; ".join(found.problems))
         if not message.strip() or secrets_in(message):
             raise HarnessError("Write a commit message with no secrets in it.")
-        branch = branch or self._new_branch(record)
+        prefix = branch_prefix or "ezhx/"
+        branch = branch or self._new_branch(record, prefix=prefix)
         git("check-ref-format", "--branch", branch)
-        commit = self.inside(record, "commit-tree", f"{snapshot}^{{tree}}", "-p", record["base"], "-m", message.strip())
+        extra_env = None
+        if author is not None:
+            name, email = author
+            extra_env = {
+                "GIT_AUTHOR_NAME": name,
+                "GIT_AUTHOR_EMAIL": email,
+                "GIT_COMMITTER_NAME": name,
+                "GIT_COMMITTER_EMAIL": email,
+            }
+        commit = self.inside(record, "commit-tree", f"{snapshot}^{{tree}}", "-p", record["base"], "-m", message.strip(), extra_env=extra_env)
         self.inside(record, "update-ref", f"refs/heads/{branch}", commit, "0" * len(commit))  # only if it doesn't exist yet
-        self._save(record, state="accepted", branch=branch, commit=commit, pull=None)
+        self._save(record, state="accepted", branch=branch, commit=commit, pull=None, workforce=workforce_meta)
         return self._clean(record)
 
     def reject(self, workspace_id, state="rejected"):

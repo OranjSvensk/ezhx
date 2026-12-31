@@ -361,6 +361,73 @@ class WorkforceCoreAndMcpTests(unittest.TestCase):
         with self.assertRaises(Exception):
             workforce_bridge.set_home(store, str(store_dir))
 
+    def test_accept_and_preview_pull_plain_vs_workforce_mode(self):
+        from ezhx.core.store import Store
+        from ezhx.workspace import Workspaces
+        from ezhx import workforce_bridge
+
+        store_dir = self.home / "ezhx-accept"
+        store_dir.mkdir()
+        store = Store(store_dir)
+        workforce_bridge.set_home(store, str(self.home))
+        work = Workspaces(store)
+
+        # Configure repo-level personal git identity so plain vs Workforce commits are clearly distinguishable.
+        _git(self.primary, "config", "user.name", "Ryan V.")
+        _git(self.primary, "config", "user.email", "owner@example.com")
+
+        # 1. Plain mode: personal identity, ezhx/ branch, zero co-author lines.
+        rec_plain = work.create(str(self.primary), here=True)
+        (Path(rec_plain["tree"]) / "plain.txt").write_text("plain mode\n", encoding="utf-8")
+        rev_plain = work.review(rec_plain["id"])
+        kept_plain = work.accept(rec_plain["id"], rev_plain.snapshot, "Added plain file")
+        self.assertTrue(kept_plain["branch"].startswith("ezhx/"))
+        plain_log = subprocess.check_output(
+            ["git", "-C", str(self.primary), "log", "-1", "--format=%an|%ae|%cn|%ce|%B", kept_plain["commit"]],
+            text=True,
+        )
+        self.assertTrue(plain_log.startswith("Ryan V.|owner@example.com|Ryan V.|owner@example.com|Added plain file"))
+        self.assertNotIn("Co-Authored-By", plain_log)
+
+        # 2. Workforce mode: App author/committer, probatio/ branch, owner Co-Authored-By trailer, signed PR preview.
+        ident = workforce_bridge.accept_identity(store, str(self.primary), "claude")
+        self.assertEqual(ident["actor"], "demo-ada[bot]")
+        self.assertEqual(ident["branch_prefix"], "probatio/")
+        self.assertEqual(ident["co_author"], "Co-Authored-By: Ryan V. <owner@example.com>")
+
+        rec_wf = work.create(str(self.primary), here=True)
+        (Path(rec_wf["tree"]) / "agent.txt").write_text("workforce mode\n", encoding="utf-8")
+        rev_wf = work.review(rec_wf["id"])
+        msg = workforce_bridge.format_agent_commit_message("Added agent file", ident["co_author"])
+        kept_wf = work.accept(
+            rec_wf["id"], rev_wf.snapshot, msg,
+            author=(ident["git_name"], ident["git_email"]),
+            branch_prefix=ident["branch_prefix"],
+            workforce_meta={"agent": ident["agent"], "project": ident["project"], "actor": ident["actor"]},
+        )
+        self.assertTrue(kept_wf["branch"].startswith("probatio/ezhx-"))
+        wf_log = subprocess.check_output(
+            ["git", "-C", str(self.primary), "log", "-1", "--format=%an|%ae|%cn|%ce|%B", kept_wf["commit"]],
+            text=True,
+        )
+        self.assertIn("demo-ada[bot]|101+demo-ada[bot]@users.noreply.github.com|demo-ada[bot]|101+demo-ada[bot]@users.noreply.github.com|", wf_log)
+        self.assertIn("Co-Authored-By: Ryan V. <owner@example.com>", wf_log)
+
+        preview = workforce_bridge.preview_pull(store, work, rec_wf["id"])
+        self.assertTrue(preview["workforce"])
+        self.assertEqual(preview["account"], "demo-ada[bot]")
+        self.assertEqual(preview["repository"], "example/demo")
+        self.assertEqual(preview["branch"], kept_wf["branch"])
+        self.assertIn("— Ada Birch (demo-ada[bot])", preview["body"])
+        self.assertNotIn("Co-Authored-By", preview["body"])
+
+        # Unregistered project refuses Workforce accept instead of falling back silently.
+        unreg = self.home / "other-repo"
+        unreg.mkdir()
+        _git(unreg, "init", "-b", "main")
+        with self.assertRaises(Exception):
+            workforce_bridge.accept_identity(store, str(unreg), "claude")
+
 
 if __name__ == "__main__":
     unittest.main()

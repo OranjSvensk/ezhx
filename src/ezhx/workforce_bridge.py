@@ -18,13 +18,16 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 
 from .core.model import HarnessError
+from .core.safety import secrets_in
 from .core.store import put, read
 from .process import NO_WINDOW
 from .workforce.companion_data import AuditLog, ready_prs, summary
 from .workforce.owner_session import waiting_drafts
 from .workforce.server import check_result, now as utc_now, worktree
+from .workspace import git as repo_git, name_statuses, problems as diff_problems
 
 
 def _private_home_hint():
@@ -205,6 +208,235 @@ def match_project(store, repo_path: str):
             except OSError:
                 continue
     return None
+
+
+def _agent_for_provider(registry, project: str, provider: str):
+    """Resolve an ezhx provider ('claude', 'codex', 'agy') to its registered Workforce agent ID."""
+    agents = registry.get("agents", {})
+    workspaces = registry.get("projects", {}).get(project, {}).get("workspaces", {})
+    configured = registry.get("provider_agents")
+    if isinstance(configured, dict) and provider in configured:
+        cand = configured[provider]
+        if cand in agents and cand in workspaces:
+            return cand
+    makers = {"claude": "anthropic", "codex": "openai", "agy": "google"}
+    wanted = makers.get(str(provider or "").casefold())
+    if not wanted:
+        return None
+    for aid in workspaces:
+        entry = agents.get(aid) or {}
+        if str(entry.get("provider") or "").casefold() == wanted:
+            return aid
+    return None
+
+
+def _cred_folder(identity):
+    return re.sub(r"[^a-z0-9]+", "-", str(identity.get("name") or "").casefold()).strip("-")
+
+
+def accept_identity(store, repo_path: str, provider: str):
+    """Return Workforce commit identity & branch prefix for a project + provider, or raise."""
+    home = home_of(store)
+    if not home:
+        raise HarnessError("Configure your Workforce home folder before accepting changes under an agent identity.")
+    registry = _registry(home)
+    project = match_project(store, repo_path)
+    if not project:
+        raise HarnessError("This project isn't registered in workforce.json. Switch off Workforce identities to commit under your own account.")
+    agent = _agent_for_provider(registry, project, provider)
+    if not agent:
+        raise HarnessError(f"No Workforce agent is assigned for {provider} in {project}.")
+    identity = registry["agents"][agent]
+    cfg_path = home / "credentials" / _cred_folder(identity) / "config.json"
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as error:
+        raise HarnessError(f"Complete Workforce onboarding and configure-git for {agent} first.") from error
+    git_name, git_email = cfg.get("git_name"), cfg.get("git_email")
+    if not git_name or not git_email:
+        raise HarnessError(f"Run configure-git for {agent} before committing under its GitHub App identity.")
+    prefix = str(registry.get("policy", {}).get("branch_prefix", "agent/"))
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*/", prefix):
+        raise HarnessError("Invalid policy.branch_prefix in workforce.json.")
+    # Determine owner co-author trailer from local repo git config when available.
+    co_author = None
+    try:
+        owner_name = repo_git("-C", repo_path, "config", "--get", "user.name")
+        owner_email = repo_git("-C", repo_path, "config", "--get", "user.email")
+        if owner_name and owner_email and owner_email.casefold() != git_email.casefold():
+            co_author = f"Co-Authored-By: {owner_name} <{owner_email}>"
+    except HarnessError:
+        pass
+    return {
+        "home": str(home),
+        "project": project,
+        "agent": agent,
+        "display_name": identity["name"],
+        "actor": identity["github_handle"],
+        "git_name": git_name,
+        "git_email": git_email,
+        "branch_prefix": prefix,
+        "co_author": co_author,
+    }
+
+
+def format_agent_commit_message(message: str, co_author: str | None) -> str:
+    text = message.strip()
+    if co_author and co_author.casefold() not in text.casefold():
+        text = f"{text}\n\n{co_author}"
+    return text
+
+
+def preview_pull(store, work, workspace_id: str):
+    """Preview pushing a Workforce-accepted branch and opening a draft PR as the agent's App."""
+    record = work.get(workspace_id)
+    if record["state"] != "accepted":
+        raise HarnessError("Keep the changes first.")
+    meta = record.get("workforce")
+    if not isinstance(meta, dict) or not meta.get("agent") or not meta.get("project"):
+        raise HarnessError("This branch was kept under your personal account, not a Workforce agent identity.")
+    home = home_of(store)
+    if not home:
+        raise HarnessError("Workforce home folder isn't configured.")
+    registry = _registry(home)
+    project, agent = meta["project"], meta["agent"]
+    target = registry.get("projects", {}).get(project)
+    identity = registry.get("agents", {}).get(agent)
+    if not target or not identity:
+        raise HarnessError("The registered Workforce project or agent is missing from workforce.json.")
+    repo, branch = record["repo"], record["branch"]
+    base = target["default_branch"]
+    repository = target["repository"]
+    prefix = str(registry.get("policy", {}).get("branch_prefix", "agent/"))
+    if not branch.startswith(prefix) or branch.casefold() in {base.casefold(), "main", "master", "head"}:
+        raise HarnessError(f"Workforce pushes require a feature branch under {prefix}.")
+    try:
+        tip = repo_git("-C", repo, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}")
+    except HarnessError:
+        raise HarnessError(f"The branch {branch} isn't in the project any more.") from None
+    try:
+        start = repo_git("-C", repo, "rev-parse", "--verify", f"refs/remotes/origin/{base}^{{commit}}")
+    except HarnessError:
+        start = record["base"]
+    commits = [
+        line.split("\0")
+        for line in repo_git(
+            "-C", repo, "log", "--topo-order", "--no-show-signature", "--max-count=101",
+            "--format=%H%x00%P%x00%an%x00%ae%x00%ce%x00%s", f"{start}..{tip}",
+        ).splitlines()
+    ]
+    if not commits:
+        raise HarnessError("GitHub already has all of this.")
+    if len(commits) > 100:
+        raise HarnessError("More than 100 commits aren't on GitHub yet. Push earlier commits first.")
+    found, names = [], set()
+    inside = lambda *args, **extra: repo_git("-C", repo, *args, **extra)  # noqa: E731
+    empty = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    for sha, parents, *_ in commits:
+        ends = [parents.split()[0] if parents else empty, sha]
+        all_names, kept_names = name_statuses(inside, *ends)
+        found += [f"{sha[:8]}: {each}" for each in diff_problems(inside, *ends, file_names=all_names, kept_names=kept_names)]
+        found += [f"{sha[:8]}: the commit message looks like it holds {kind}" for kind in secrets_in(repo_git("-C", repo, "log", "-1", "--format=%B", sha))]
+        names.update(all_names)
+    actor = identity["github_handle"]
+    display = identity["name"]
+    title, _, body = repo_git("-C", repo, "log", "-1", "--format=%B", tip).partition("\n")
+    # Strip Co-Authored-By trailers from the suggested PR description and sign as the App.
+    body_lines = [line for line in body.splitlines() if not line.strip().lower().startswith("co-authored-by:")]
+    clean_body = "\n".join(body_lines).strip()
+    sig = f"\u2014 {display} ({actor})"
+    if sig not in clean_body:
+        clean_body = f"{clean_body}\n\n{sig}".strip() if clean_body else sig
+    return {
+        "repository": repository,
+        "private": True,
+        "account": actor,
+        "branch": branch,
+        "base": base,
+        "tip": tip,
+        "start": start,
+        "commits": [{"id": sha[:8], "title": subject, "author": name} for sha, _, name, _, _, subject in commits],
+        "files": sorted(names),
+        "problems": found,
+        "warnings": [f"Pushes and opens a draft PR strictly as {actor} via Workforce (never falls back to your personal account)."],
+        "title": title.strip(),
+        "body": clean_body,
+        "url": record.get("pull"),
+        "workforce": True,
+    }
+
+
+def send_pull(store, work, workspace_id: str, seen, title: str, body: str = ""):
+    """Push and open a draft PR strictly as the agent's Workforce GitHub App."""
+    if work.store.paused:
+        raise HarnessError("ezhx is paused. Resume it first.")
+    title, body = str(title).strip(), str(body).strip()
+    if not title or "\n" in title or len(title) > 250:
+        raise HarnessError("Give the pull request a title of one line.")
+    if secrets_in(f"{title}\n{body}"):
+        raise HarnessError("The title or description looks like it holds a secret.")
+    now = preview_pull(store, work, workspace_id)
+    if any(now[name] != (seen or {}).get(name) for name in ("repository", "account", "branch", "base", "tip", "start")):
+        raise HarnessError("Something changed since you looked. Look at it again before sending.")
+    if now["problems"]:
+        raise HarnessError("These need fixing first: " + "; ".join(now["problems"][:5]))
+    record = work.get(workspace_id)
+    meta = record["workforce"]
+    home = home_of(store)
+    if not home:
+        raise HarnessError("Workforce home folder isn't configured.")
+    registry = _registry(home)
+    project, agent = meta["project"], meta["agent"]
+    identity = registry["agents"][agent]
+    target = registry["projects"][project]
+    primary = Path(target["primary_workspace"]).resolve()
+    cfg = json.loads((home / "credentials" / _cred_folder(identity) / "config.json").read_text(encoding="utf-8-sig"))
+
+    # Run Workforce push + draft-pr in an isolated linked worktree so the agent's main worktree is untouched.
+    with tempfile.TemporaryDirectory(prefix="ezhx-wf-send-") as tmp_dir:
+        tmp_wt = Path(tmp_dir) / "wt"
+        repo_git("-C", primary, "worktree", "add", "--quiet", str(tmp_wt), now["branch"])
+        try:
+            repo_git("-C", tmp_wt, "config", "--worktree", "user.name", cfg["git_name"])
+            repo_git("-C", tmp_wt, "config", "--worktree", "user.email", cfg["git_email"])
+            old_home = os.environ.get("WORKFORCE_HOME")
+            os.environ["WORKFORCE_HOME"] = str(home)
+            try:
+                import importlib
+                from .workforce import auth, audit, autonomy, draft_pr, push, session, status as wf_status, team
+                for mod in (auth, audit, session, wf_status, autonomy, team, push, draft_pr):
+                    importlib.reload(mod)
+                from contextlib import redirect_stdout
+                import io
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    push.push_branch(agent, project, execute=True, workspace_override=tmp_wt)
+                work.note(workspace_id, sent=now["tip"])
+                buf2 = io.StringIO()
+                with redirect_stdout(buf2):
+                    draft_pr.draft_pull_request(agent, project, now["branch"], now["tip"], title, body, execute=True, workspace_override=tmp_wt)
+                out = buf2.getvalue()
+                match = re.search(r"https://github\.com/[^\s]+/pull/\d+", out)
+                if not match:
+                    raise HarnessError("The branch was pushed, but the draft pull request URL wasn't confirmed.")
+                url = match.group(0)
+                is_new = "Existing draft PR:" not in out
+            except Exception as error:
+                if isinstance(error, HarnessError):
+                    raise
+                raise HarnessError(str(error)[:400]) from None
+            finally:
+                if old_home is None:
+                    os.environ.pop("WORKFORCE_HOME", None)
+                else:
+                    os.environ["WORKFORCE_HOME"] = old_home
+        finally:
+            try:
+                repo_git("-C", primary, "worktree", "remove", "--force", str(tmp_wt))
+            except HarnessError:
+                pass
+    work.note(workspace_id, pull=url)
+    return {"url": url, "new": is_new}
 
 
 def status(store, project=None):
