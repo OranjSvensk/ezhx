@@ -24,7 +24,7 @@ def register(commands):
 def _inside_git_work_tree(path):
     result = subprocess.run(
         ["git", "--no-optional-locks", "-C", str(path), "rev-parse", "--is-inside-work-tree"],
-        env=_clean_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env=_clean_git_env(), capture_output=True, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
     )
     return result.returncode == 0 and result.stdout.strip().lower() == "true"
 

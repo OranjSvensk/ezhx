@@ -47,7 +47,7 @@ def git(workspace, *args):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     try:
         done = subprocess.run(["git", "--no-optional-locks", "-C", str(workspace), *args], env=env, timeout=10,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+                              capture_output=True, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""

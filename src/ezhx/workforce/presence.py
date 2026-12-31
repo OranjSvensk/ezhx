@@ -70,7 +70,7 @@ def save_copy(workspace, agent):
         env = {**_clean_git_env(), "GIT_INDEX_FILE": str(copy)}
 
         def run(*args):
-            done = subprocess.run(["git", "-C", str(workspace), *args], env=env, capture_output=True, text=True,
+            done = subprocess.run(["git", "-C", str(workspace), *args], env=env, capture_output=True, stdin=subprocess.DEVNULL, text=True,
                                   encoding="utf-8", errors="replace")
             if done.returncode:
                 raise SessionError("The unfinished work couldn't be saved, so nothing was changed.")

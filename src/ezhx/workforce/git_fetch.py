@@ -29,7 +29,7 @@ def git(workspace, *args, protocol="", settings=(), allow_missing=False):
         env[f"GIT_CONFIG_VALUE_{index}"] = value
     try:
         result = subprocess.run(["git", "-C", str(workspace), *args], env=env,
-                                capture_output=True, encoding="utf-8", errors="replace", timeout=240)
+                                capture_output=True, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace", timeout=240)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise FetchError(f"Git {args[0]} could not complete.") from error
     if result.returncode == 1 and allow_missing and not result.stderr:

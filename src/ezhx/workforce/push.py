@@ -165,7 +165,7 @@ def send_commit(plan, scratch, token):
     transport = scratch / "transport.git"
     setup = subprocess.run(
         ["git", "init", "--bare", "--template=", str(transport)],
-        env=isolated_git_env(""), capture_output=True,
+        env=isolated_git_env(""), capture_output=True, stdin=subprocess.DEVNULL,
     )
     if setup.returncode:
         raise PushError("Could not initialize the temporary Git transport.")
@@ -181,7 +181,7 @@ def send_commit(plan, scratch, token):
     sent = subprocess.run(
         ["git", "-C", str(transport), "push", "--porcelain", "--no-follow-tags",
          "--recurse-submodules=no", plan.remote, f"{plan.head}:{plan.ref}"],
-        env=env, capture_output=True, timeout=240,
+        env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=240,
     )
     if sent.returncode:
         # Git's refusal lines carry no credentials (the token travels in a header).

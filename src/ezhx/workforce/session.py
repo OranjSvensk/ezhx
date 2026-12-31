@@ -56,7 +56,7 @@ def _clean_git_env():
 def git(workspace, *args, missing_ok=False):
     result = subprocess.run(
         ["git", "--no-optional-locks", "-C", str(workspace), *args],
-        env=_clean_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env=_clean_git_env(), capture_output=True, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
     )
     if result.returncode == 1 and missing_ok and not result.stderr:
         return ""

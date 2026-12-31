@@ -63,7 +63,9 @@ def start(registry, agent, project, text):
     if link:
         os.startfile(ready)
     else:
-        subprocess.Popen(ready, cwd=folder, env=child_env(), creationflags=subprocess.CREATE_NEW_CONSOLE)
+        # The owner types in a new console; do not inherit the engine pipe or redirect its input to NUL.
+        subprocess.Popen(ready, cwd=folder, env=child_env(), stdin=None, close_fds=True,
+                         creationflags=subprocess.CREATE_NEW_CONSOLE)
     steps = "Your message should be filled in. If it isn't, press Ctrl+V." if filled else "Paste with Ctrl+V."
     where = f" Choose the project folder first: {folder}." if link and "{folder}" not in link else ""
     return f"Opened {name}'s app.{where} {steps} Check it, then send."

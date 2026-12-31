@@ -155,7 +155,7 @@ def run_demo(port, browser):
         code = "import sys; from ezhx.workforce.demo import inside; sys.exit(inside(int(sys.argv[1]), '--browser' in sys.argv))"
         try:
             return subprocess.run([command()[0], "-c", code, str(port), *flags],
-                                  env={**os.environ, "WORKFORCE_HOME": folder}).returncode
+                                  env={**os.environ, "WORKFORCE_HOME": folder}, stdin=subprocess.DEVNULL).returncode
         except KeyboardInterrupt:
             return 0
 
