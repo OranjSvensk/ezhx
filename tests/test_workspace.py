@@ -204,6 +204,14 @@ class WorkspaceTest(unittest.TestCase):
         self.assertNotIn(KEY, str(caught.exception))
         self.assertEqual(self.work.get(self.id)["state"], "open")
 
+    def test_non_markdown_handoff_blocks_accept(self):
+        (self.tree / "HANDOFF.txt").write_text("private notes")
+        review = self.work.review(self.id)
+        self.assertIn("HANDOFF.txt is a private file", review.problems)
+        with self.assertRaises(HarnessError):
+            self.work.accept(self.id, review.snapshot, "x")
+        self.assertEqual(self.work.get(self.id)["state"], "open")
+
     def test_a_workspace_id_cannot_leave_the_folder(self):
         for bad in ("..", "", "../../x"):
             with self.assertRaises(HarnessError):
@@ -230,6 +238,16 @@ class SafetyTests(unittest.TestCase):
     def test_private_files(self):
         self.assertTrue(all(map(private_path, (".env", "a/.env.local", "docs/CLAUDE.md", "agents/x.py", "key.PEM"))))
         self.assertFalse(any(map(private_path, ("", ".", ".env.example", "src/agent.py", "README.md"))))
+
+    def test_handoff_paths_are_private_in_review_and_workforce_push(self):
+        from ezhx.workforce.push import private_path as push_private
+
+        for check in (private_path, push_private):
+            for path in ("HANDOFF", "HANDOFF.txt", "docs/Handoff-1.md", "a/b/haNdOfF_notes.json", "a/HANDOFFS/b/note.txt"):
+                with self.subTest(scanner=check.__module__, path=path):
+                    self.assertTrue(check(path))
+            self.assertFalse(check("docs/team-handoff.md"))
+            self.assertFalse(check("docs/handbook.md"))
 
     def test_saved_logs_and_prompts_are_screened(self):
         with tempfile.TemporaryDirectory() as home:

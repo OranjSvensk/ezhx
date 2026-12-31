@@ -48,7 +48,7 @@ def private_path(path):
     return (
         bool(forbidden_dirs.intersection(parts[:-1]))
         or name in {"agents.md", "claude.md", "gemini.md", ".env"}
-        or (name.startswith("handoff") and name.endswith(".md"))
+        or name.startswith("handoff")
         or name.endswith((".pem", ".pfx", ".p12"))
     )
 

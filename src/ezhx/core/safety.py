@@ -41,4 +41,4 @@ def private_path(path):
     *folders, name = parts
     return (bool(PRIVATE_FOLDERS.intersection(folders)) or name in {"agents.md", "claude.md", "gemini.md"}
             or name == ".env" or (name.startswith(".env.") and name != ".env.example")
-            or (name.startswith("handoff") and name.endswith(".md")) or name.endswith((".pem", ".pfx", ".p12")))
+            or name.startswith("handoff") or name.endswith((".pem", ".pfx", ".p12")))

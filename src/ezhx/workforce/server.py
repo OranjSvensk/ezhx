@@ -239,7 +239,7 @@ class Hub:
         """Hand every open task to someone else. Returns (worked, what happened)."""
         tasks = [t["id"] for t in self.queue(project)["tasks"] if t.get("owner") == agent]
         for task in tasks:
-            ok, output = self.run("handoff", agent, project, task, "--to", to, "--note", "Handed over by the owner")
+            ok, output = self.run("handoff", agent, project, task, "--to", to, "--note", "Handed over")
             if not ok:
                 return False, f"{task}: {self.last_line(output)}"
         return True, f"Handed over {len(tasks)} task{'' if len(tasks) == 1 else 's'}."

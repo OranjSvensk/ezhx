@@ -600,7 +600,7 @@ def action(store, kind, *, project=None, agent=None, task=None, to=None, allow=N
         tasks, _, _, _ = _read_db(home, chosen)
         mine = [t["id"] for t in tasks if t.get("owner") == agent]
         for tid in mine:
-            _run_cli(home, "handoff", agent, chosen, tid, "--to", to, "--note", "Handed over by the owner", timeout=60)
+            _run_cli(home, "handoff", agent, chosen, tid, "--to", to, "--note", "Handed over", timeout=60)
         return {"ok": True, "text": f"Handed over {len(mine)} task(s) to {to}."}
     if kind == "authorize":
         if not task or not allow or not target:
