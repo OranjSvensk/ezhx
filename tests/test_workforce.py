@@ -334,6 +334,33 @@ class WorkforceCoreAndMcpTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("ada: Ada Birch, ready", buf.getvalue())
 
+    def test_workforce_bridge_status_config_and_actions(self):
+        from ezhx.core.store import Store
+        from ezhx import workforce_bridge
+
+        store_dir = self.home / "ezhx-home"
+        store_dir.mkdir()
+        store = Store(store_dir)
+        self.assertEqual(workforce_bridge.set_home(store, str(self.home)), str(self.home))
+        self.assertEqual(workforce_bridge.match_project(store, str(self.primary)), "demo")
+        self.assertEqual(workforce_bridge.match_project(store, str(self.ada_wt)), "demo")
+
+        st = workforce_bridge.status(store)
+        self.assertTrue(st["configured"])
+        self.assertEqual(st["project"], "demo")
+        self.assertEqual(st["repository"], "example/demo")
+        self.assertEqual({a["id"] for a in st["agents"]}, {"ada", "basil"})
+        self.assertEqual({a["github_handle"] for a in st["agents"]}, {"demo-ada[bot]", "demo-basil[bot]"})
+        self.assertFalse(st["paused"])
+
+        with patch.object(workforce_bridge, "_run_cli", return_value="Marked as away.") as mock_cli:
+            res = workforce_bridge.action(store, "away", project="demo", agent="ada")
+            self.assertTrue(res["ok"])
+            mock_cli.assert_called_once_with(self.home, "away", "ada", "demo", timeout=60)
+
+        with self.assertRaises(Exception):
+            workforce_bridge.set_home(store, str(store_dir))
+
 
 if __name__ == "__main__":
     unittest.main()

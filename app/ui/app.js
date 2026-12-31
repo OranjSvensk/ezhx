@@ -11,7 +11,7 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local Model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, here: false, light: false, project: null, closing: false, choice: {}, chats: {}, menu: null, notify: true, billing: {}, link: null, archive: { days: null, older: 0 }, sure: null,
-  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, net: {}, netWatch: null, work: {}, servers: null, skills: null, lounge: { list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '', here: false }, pulls: {}, tools: { servers: [], projects: {} }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
+  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, net: {}, netWatch: null, work: {}, servers: null, skills: null, lounge: { list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '', here: false }, pulls: {}, tools: { servers: [], projects: {} }, wf: { data: null, project: null, busy: false, error: '', preview: null }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
 try { for (const [key, on] of Object.entries(JSON.parse(localStorage.getItem('use')) ?? {})) if (key in S.use) S.use[key] = on === true; } catch { /* the usual choices */ }
 try { for (const [key, kept] of Object.entries(JSON.parse(localStorage.getItem('choice')) ?? {})) if (key in AGENTS) S.choice[key] = { model: String(kept.model ?? ''), effort: String(kept.effort ?? '') }; } catch { /* each program's own */ }
 try { S.notify = localStorage.getItem('notify') !== 'off'; } catch { /* on */ }
@@ -224,8 +224,10 @@ function side() {
     return list.length ? `<details class="agent" data-folder="${esc(key)}" ${S.shut.has(key) ? '' : 'open'}><summary>${mark(agent, busy ? poseOf(busy) : 'sleep')}<b>${esc(called(agent))}</b><small>${list.length}</small><button class="show" data-show="${agent}" data-project="${esc(project)}" aria-label="Open the folder with these conversations" title="Open the folder with these conversations">${icon('folder')}</button></summary>${list.map(group => row(group, true)).join('')}</details>` : '';
   }).join('');
   const first = all.filter(group => LABELS[group.status][1]), rest = all.filter(group => !LABELS[group.status][1]);
+  const wfVisible = S.data.workforceAvailable && Workforce.anyEnabled(localStorage, S.data.projects);
+  const wfNeeds = S.wf.data?.needs_you?.length || 0;
   return `<nav class="side" aria-label="Runs"><button class="new" id="new" data-ledge="new">${icon('plus')}New run<kbd>Ctrl N</kbd></button><div class="list">${first.length ? `<h3>Waiting for you</h3>${first.map(group => row(group)).join('')}` : ''}${[...new Set(rest.map(group => group.project))].map(project => `<h3>${esc(folder(project))}</h3>${folders(project)}`).join('')}${all.length ? '' : `<p class="empty">${put ? 'Every chat is in the archive.' : 'Your runs will appear here.'}</p>`}${S.archive.older ? `<button class="tidy" id="tidy" title="Keeps the newest three of each agent, and any that wait for you">${icon('store')}Archive ${S.archive.older} older chat${S.archive.older > 1 ? 's' : ''}</button>` : ''}</div>
-  <div class="foot"><button id="archive">${icon('store')}Archive${put ? `<small>${put}</small>` : ''}</button><button id="boxes">${icon('box')}Boxes and projects</button><button id="lounge" class="${talks().some(asks) ? 'need' : ''}">${icon('talk')}Agent Lounge${talks().some(asks) ? '<i class="dot"></i>' : ''}</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
+  <div class="foot">${wfVisible ? `<button id="workforce-nav" class="${wfNeeds ? 'need' : ''}">${icon('net')}Workforce${wfNeeds ? `<small>${wfNeeds}</small>` : ''}</button>` : ''}<button id="archive">${icon('store')}Archive${put ? `<small>${put}</small>` : ''}</button><button id="boxes">${icon('box')}Boxes and projects</button><button id="lounge" class="${talks().some(asks) ? 'need' : ''}">${icon('talk')}Agent Lounge${talks().some(asks) ? '<i class="dot"></i>' : ''}</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
 }
 
 const DOING = { Personal: ['box', 'Using personal integration', 'Used personal integration'], Browser: ['find', 'Using browser', 'Used browser'], WebFetch: ['find', 'Fetching', 'Fetched'], NotebookEdit: ['edit', 'Editing notebook', 'Edited notebook'], Read: ['read', 'Reading', 'Read'], Grep: ['find', 'Searching for', 'Searched for'], Glob: ['find', 'Looking for', 'Looked for'], Search: ['find', 'Searching', 'Searched'], Edit: ['edit', 'Editing', 'Edited'], Write: ['edit', 'Writing', 'Wrote'], Delete: ['no', 'Deleting', 'Deleted'], Move: ['edit', 'Moving', 'Moved'], Bash: ['cmd', 'Running', 'Ran'], Command: ['cmd', 'Running', 'Ran'], WebSearch: ['find', 'Searching the web for', 'Searched the web for'], Agent: ['plus', 'Helper working on', 'Helper finished'], Task: ['plus', 'Helper working on', 'Helper finished'], Skill: ['read', 'Using the skill', 'Used the skill'] };
@@ -415,6 +417,7 @@ function setWorkforce(project, on) {
   if (!Workforce.setEnabled(localStorage, project, on)) {
     toast('Could not save Workforce mode. Check the switch again after restarting.');
   }
+  if (!Workforce.anyEnabled(localStorage, S.data.projects) && S.view === 'workforce') S.view = 'start';
   draw();
 }
 function runTools(agent, project, here = S.here) {
@@ -660,6 +663,105 @@ function archive() {
   return `<section class="page"><div><h1>Archive</h1><p>Chats you’ve put away. Reply to one and it goes back to the list.</p>
   <div class="plan"><div class="row wrap timer"><label class="switch"><input type="checkbox" id="timer-on" ${days ? 'checked' : ''}>Delete archived chats after</label><input type="number" id="timer" min="1" max="3650" value="${days ?? 30}" aria-label="Days until an archived chat is deleted" ${days ? '' : 'disabled'}><span>days</span></div><p class="note">Counted from the day you archive a chat. Branches you kept always stay in your project.</p></div>
   ${all.length ? `<div class="plan"><h2>${all.length} chat${all.length > 1 ? 's' : ''}<button class="plain bad end" id="delete-all">Delete all</button></h2>${all.map(group => `<div class="kept">${mark(group.agent, 'sleep')}<button class="open" data-run="${esc(group.key)}"><b>${esc(group.title)}</b><small>${esc(called(group.agent, group))} · ${esc(folder(group.project))} · ${when(group.started)}${days ? ` · <span class="${left(group) <= 3 ? 'need' : ''}">goes ${left(group) ? soon(left(group)) : 'today'}</span>` : ''}</small></button><button class="show" data-back="${esc(group.key)}" aria-label="Take it out of the archive" title="Take it out">${icon('undo')}</button><button class="show" data-delete="${esc(group.key)}" aria-label="Delete it" title="Delete">${icon('bin')}</button></div>`).join('')}</div>` : '<p class="empty">Nothing is archived. Point at a chat in the list and press the box beside it.</p>'}</div></section>`;
+}
+
+async function loadWorkforce(project = S.wf.project) {
+  S.wf.busy = true;
+  S.wf.error = '';
+  draw();
+  try {
+    const data = await call('workforce_status', { project: project || null });
+    S.wf.data = data;
+    S.wf.project = data.project ?? project ?? null;
+  } catch (error) {
+    S.wf.error = error.message;
+  }
+  S.wf.busy = false;
+  draw();
+}
+async function runWorkforceAction(kind, params = {}) {
+  S.wf.busy = true;
+  S.wf.error = '';
+  draw();
+  try {
+    const res = await call('workforce_action', { kind, project: S.wf.project, ...params });
+    if (kind === 'free_preview') {
+      S.wf.preview = { agent: params.agent, text: res.text };
+    } else {
+      S.wf.preview = null;
+      if (res?.text) toast(res.text.split('\n').at(-1));
+      await loadWorkforce(S.wf.project);
+      return;
+    }
+  } catch (error) {
+    S.wf.error = error.message;
+    toast(error.message);
+  }
+  S.wf.busy = false;
+  draw();
+}
+function workforceView() {
+  const wf = S.wf, d = wf.data, off = wf.busy ? 'disabled' : '';
+  const homeForm = `<details class="plan" data-folder="wf-home"><summary><b>Workforce home folder</b><small>${esc(d?.home || 'Not configured')}</small></summary>
+    <form class="form" id="wf-home-form"><label>Folder containing workforce.json<input id="wf-home" value="${esc(S.fields['wf-home'] ?? d?.home ?? '')}" placeholder="C:\\Users\\Example\\.workforce" autocomplete="off"></label>
+    <div class="row wrap"><button class="plain" ${off}>Save folder</button></div></form></details>`;
+  if (!d) return `<section class="page"><div><h1>Workforce</h1><p class="step">${wf.busy ? 'Loading Workforce hub…' : esc(wf.error || 'No data yet.')}</p>${homeForm}</div></section>`;
+  if (!d.configured || !d.projects?.length) {
+    return `<section class="page"><div><h1>Workforce</h1><p>Point ezhx to a folder containing <code>workforce.json</code> to view agent queues, presence, owner grants and audit logs.</p>${wf.error ? `<p class="warn">${esc(wf.error)}</p>` : ''}${homeForm}</div></section>`;
+  }
+  const needs = d.needs_you ?? [], agents = d.agents ?? [], tasks = d.tasks ?? [], grants = d.grants ?? [], audit = d.audit ?? [];
+  const ci = d.default_branch ?? {};
+  return `<section class="page"><div><h1>Workforce <span class="tag ${d.paused ? 'open' : ''}">${d.paused ? 'Paused' : 'Active'}</span></h1>
+    <p>Optional multi-agent GitHub App coordination for <b>${esc(d.repository)}</b>${ci.name ? ` · <code>${esc(ci.name)}</code>${ci.result ? ` (${esc(ci.result)})` : ''}` : ''}.</p>
+    ${wf.error ? `<p class="warn">${esc(wf.error)}</p>` : ''}
+    <div class="row wrap">
+      <select id="wf-project" aria-label="Workforce project">${d.projects.map(p => `<option value="${esc(p)}" ${p === d.project ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+      <button type="button" class="plain" id="wf-refresh" ${off}>Refresh</button>
+      <button type="button" class="plain" data-wf-act="check_github" ${off}>Check GitHub</button>
+      <button type="button" class="${d.paused ? 'go' : 'bad'}" data-wf-act="${d.paused ? 'resume' : 'pause'}" ${off}>${d.paused ? 'Resume (Windows Hello)' : 'Pause Workforce'}</button>
+    </div>
+    ${wf.preview ? `<div class="plan"><h2>Confirm free branch for ${esc(wf.preview.agent)}</h2><pre class="built">${esc(wf.preview.text)}</pre><div class="row wrap"><button type="button" class="go" data-wf-act="free" data-wf-agent="${esc(wf.preview.agent)}" ${off}>Free branch now</button><button type="button" class="plain" id="wf-cancel-preview">Cancel</button></div></div>` : ''}
+    <div class="plan"><h2>Needs you<small>${needs.length}</small></h2>
+      ${needs.length ? needs.map(it => `<div class="kept"><div><b>${esc(it.title)}</b><small>${esc(it.detail)}</small></div>
+        <div class="row wrap">${it.url ? `<button type="button" class="plain" data-pull="${esc(it.url)}">Open</button>` : ''}${it.kind === 'draft' ? `<button type="button" class="plain" data-wf-act="owner_decline" data-wf-item="${esc(it.digest)}" ${off}>Decline</button>` : ''}${it.can_dismiss ? `<button type="button" class="plain" data-wf-act="dismiss" data-wf-item="${esc(it.id)}" ${off}>Dismiss</button>` : ''}</div></div>`).join('') : '<p class="note">Nothing waiting for you right now.</p>'}
+    </div>
+    <div class="plan"><h2>Agents &amp; presence<small>${agents.length}</small></h2>
+      ${agents.map(a => `<div class="kept"><div><b>${esc(a.name)}</b> <code class="mono">${esc(a.github_handle || a.id)}</code>${a.away ? ' <span class="tag open">Away</span>' : a.active ? ' <span class="tag">Active</span>' : ''}
+        <small>Branch: ${esc(a.branch || '(detached)')} · ${a.changed_files || 0} modified · ${a.unpushed || 0} unpushed${a.backup?.at ? ` · Backup ${when(a.backup.at)}` : ''}</small>
+        ${a.tasks?.length ? `<small>Tasks: ${esc(a.tasks.map(t => `${t.id} (${t.state})`).join(', '))}</small>` : ''}
+        ${a.reviews?.length ? `<small>Reviewing: ${esc(a.reviews.join(', '))}</small>` : ''}</div>
+        <div class="row wrap">
+          ${a.away ? `<button type="button" class="plain" data-wf-act="back" data-wf-agent="${esc(a.id)}" ${off}>Back</button>` : `<button type="button" class="plain" data-wf-act="away" data-wf-agent="${esc(a.id)}" ${off}>Away</button>`}
+          ${a.branch ? `<button type="button" class="plain" data-wf-act="free_preview" data-wf-agent="${esc(a.id)}" ${off}>Free branch</button>` : ''}
+          <button type="button" class="plain" data-wf-act="backup" data-wf-agent="${esc(a.id)}" ${off}>Backup</button>
+        </div></div>`).join('')}
+    </div>
+    <div class="plan"><h2>Team queue &amp; lanes<small>${tasks.length} open</small></h2>
+      ${d.queue_error ? `<p class="warn">${esc(d.queue_error)}</p>` : ''}
+      ${tasks.length ? tasks.map(t => `<div class="kept"><div><b>${esc(t.id)}</b> <span class="tag ${t.state === 'blocked' ? 'open' : ''}">${esc(t.state)}</span>
+        <small>Owner: ${esc(t.owner)}${t.reviewer ? ` · Reviewer: ${esc(t.reviewer)}` : ''} · Areas: ${esc((t.areas || []).join(', '))}</small>
+        ${t.note ? `<small>${esc(t.note)}</small>` : ''}</div></div>`).join('') : '<p class="note">No open tasks in the queue.</p>'}
+    </div>
+    <div class="plan"><h2>Owner grants<small>${grants.length} active</small></h2>
+      ${grants.length ? grants.map(g => `<div class="kept"><div><b>${esc(g.agent)} · ${esc(g.action)}</b> <code class="mono">${esc(g.target)}</code>
+        <small>Task ${esc(g.task)} · Expires ${when(g.expires_iso)}</small></div>
+        <button type="button" class="plain bad" data-wf-act="revoke" data-wf-agent="${esc(g.agent)}" data-wf-task="${esc(g.task)}" ${off}>Revoke</button></div>`).join('') : '<p class="note">No active delegated grants.</p>'}
+      <details data-folder="wf-grant-form"><summary>Grant a short-lived permission (Windows Hello)</summary>
+        <form class="form" id="wf-grant-form">
+          <label>Agent<select id="wf-g-agent">${agents.map(a => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join('')}</select></label>
+          <label>Operation<select id="wf-g-allow">${(d.delegated_ops || []).map(op => `<option value="${esc(op)}">${esc(op)}</option>`).join('')}</select></label>
+          <label>Task ID<input id="wf-g-task" value="${field('wf-g-task')}" placeholder="e.g. task-123" autocomplete="off"></label>
+          <label>Target<input id="wf-g-target" value="${field('wf-g-target')}" placeholder="PR:SHA, issue #, place ID, or SHA256" autocomplete="off"></label>
+          <label>Hours (1–${d.max_grant_hours || 24})<input id="wf-g-hours" type="number" min="1" max="${d.max_grant_hours || 24}" value="${esc(S.fields['wf-g-hours'] ?? '8')}"></label>
+          <div class="row wrap"><button class="go" ${off || d.paused ? 'disabled' : ''}>Authorize with Windows Hello</button></div>
+        </form></details>
+    </div>
+    <div class="plan"><h2>Recent audit log<small>${audit.length}</small></h2>
+      ${audit.length ? `<div class="net-feed">${audit.map(e => `<div class="net-row"><div class="net-meta"><span class="net-kind ${e.status === 'success' || e.status === 'recorded' ? 'model' : 'blocked'}">${esc(e.status)}</span><code class="net-target">${esc(e.agent)} · ${esc(e.operation)}</code><span class="net-time mono">${esc(when(e.timestamp))}</span></div>
+        <div class="net-sub">${e.branch ? `<code>${esc(e.branch)}</code>` : ''}${e.commit ? `<code class="mono">${esc(String(e.commit).slice(0, 12))}</code>` : ''}${e.number ? `<span>#${esc(e.number)}</span>` : ''}${e.reason ? `<span>${esc(e.reason)}</span>` : ''}</div></div>`).join('')}</div>` : '<p class="note">No audit entries yet.</p>'}
+    </div>
+    ${homeForm}
+  </div></section>`;
 }
 
 // The plan each agent runs on, as a small gem. The colour says how high it is.
@@ -1126,7 +1228,7 @@ function paint() {
   const chat = $('chat'), before = chat?.children.length ?? 0, asking = !!main.querySelector('.ask'), bottom = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60, tops = ['chat', 'files', 'talks'].map(id => [id, $(id)?.scrollTop ?? 0]), list = main.querySelector('.list')?.scrollTop ?? 0;
   main.className = `main ${group ? '' : 'solo'} ${group && S.tab !== 'chat' ? 'changes' : ''} ${S.open ? 'open' : ''}`;
   part('side', side());
-  part('mid', group ? conversation(group) : `<div class="mid single">${{ start, usage, boxes, looks, lounge, archive }[S.view]()}</div>`);
+  part('mid', group ? conversation(group) : `<div class="mid single">${{ start, usage, boxes, looks, lounge, archive, workforce: workforceView }[S.view]()}</div>`);
   part('review', group ? changes(group) : '');
   // Only what is new slides in, so nothing moves twice while an agent works.
   if (!same) $('p-mid').firstElementChild?.classList.add('fresh');
@@ -1247,6 +1349,9 @@ const CLICKS = {
   boxes: () => { attempt(refresh()); findServers(); findSkills(); findTools(); go('boxes'); },
   looks: () => go('looks'),
   archive: () => go('archive'),
+  'workforce-nav': () => { go('workforce'); attempt(loadWorkforce()); },
+  'wf-refresh': () => attempt(loadWorkforce()),
+  'wf-cancel-preview': () => { S.wf.preview = null; draw(); },
   tidy: () => attempt(call('archive_older').then(many => { Crew.burstLedge('new'); toast(`${many} chat${many === 1 ? '' : 's'} archived. They’re under Archive.`); return refresh(); })),
   'sure-yes': () => { const { doing } = S.sure; S.sure = null; sure(); doing(); },
   'sure-no': () => { S.sure = null; sure(); draw(); },
@@ -1336,6 +1441,7 @@ document.addEventListener('click', event => {
     if (taken) toast('That name is in use. Choose another name.');
   }
   else if (at.dataset.untool) attempt(call('remove_tools', { name: at.dataset.untool }).then(found => { S.tools = found; draw(); }));
+  else if (at.dataset.wfAct) attempt(runWorkforceAction(at.dataset.wfAct, { agent: at.dataset.wfAgent || null, task: at.dataset.wfTask || null, item: at.dataset.wfItem || null }));
   else if (at.dataset.unskill) attempt(call('remove_skill', { name: at.dataset.unskill }).then(found => { S.skills = found; draw(); }));
   else if (forget) attempt(call('remove_project', { path: forget }).then(refresh));
   else CLICKS[at.id]?.();
@@ -1347,6 +1453,8 @@ document.addEventListener('submit', event => {
   if (event.target.dataset?.boxSave) attempt(saveBox(event.target.dataset.boxSave));
   if (event.target.id === 'net-add') attempt(allowNetHost(event.target.dataset.netBox, text('net-host')));
   if (event.target.id === 'connect-tools') attempt(addTools());
+  if (event.target.id === 'wf-home-form') attempt(call('workforce_config', { home: $('wf-home')?.value ?? '' }).then(() => { delete S.fields['wf-home']; toast('Saved Workforce home folder.'); return loadWorkforce(null); }));
+  if (event.target.id === 'wf-grant-form') attempt(runWorkforceAction('authorize', { agent: $('wf-g-agent')?.value, allow: $('wf-g-allow')?.value, task: text('wf-g-task'), target: text('wf-g-target'), hours: Number($('wf-g-hours')?.value || 8) }).then(() => { for (const k of ['wf-g-task', 'wf-g-target']) delete S.fields[k]; }));
   if (event.target.id === 'meet') attempt(meet());
   if (event.target.id === 'l-own') attempt(call('lounge_helper', { command: $('l-helper').value }).then(found => { S.lounge.helper = found.command; delete S.fields['l-helper']; toast(found.command ? 'Saved. The agents post from their own accounts where they can.' : 'Turned off. Everything posts from your account.'); return findPlace(); }));
   if (event.target.id === 'hub-send') attempt(hub(true));
@@ -1407,6 +1515,7 @@ document.addEventListener('change', ({ target }) => {
   if (target.id === 'where') { S.here = target.value === 'here'; S.pick = S.pick.filter(ready); if (!S.pick.length) S.pick = ['claude']; draw(); }
   if (target.id === 'l-where') { S.lounge.here = target.value === 'here'; draw(); }
   if (target.id === 'l-project') { S.project = target.value; findPlace(); }
+  if (target.id === 'wf-project') { S.wf.project = target.value; attempt(loadWorkforce(target.value)); }
   if (target.id === 'timer' || target.id === 'timer-on') {
     const on = target.id === 'timer' || target.checked;
     attempt(timer(on ? Math.round(+($('timer')?.value || 30)) : null));

@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 
-from . import __version__, archive, billing, files, github, history, lounge, skills, tools
+from . import __version__, archive, billing, files, github, history, lounge, skills, tools, workforce_bridge
 from .console import Console
 from .core.model import Decision, HarnessError
 from .core.store import put, read
@@ -81,6 +81,7 @@ class Link:
                           "box_set_up", "box_configure", "box_check", "net_status", "net_mode", "net_allow", "net_remove", "net_watch", "net_unwatch", "servers", "skills", "add_skill", "remove_skill",
                           "tools", "personal_tools", "add_tools", "remove_tools", "choose_tools", "save_preset", "remove_preset", "github_look", "github_send", "open_history",
                           "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing",
+                          "workforce_status", "workforce_config", "workforce_action",
                           "archive", "archive_put", "archive_back", "archive_older", "archive_delete", "archive_days")}
         self._builds, self._sending, self._expired = {}, threading.Lock(), time.monotonic() - 3600
         self._meeting = None  # one at a time, since each agent has one box
@@ -310,6 +311,20 @@ class Link:
     def do_github_send(self, workspace, seen, title, body=""):
         with self._sending:  # a second press waits, then finds the first one's pull request
             return github.send(self.engine.work, workspace, seen if isinstance(seen, dict) else {}, title, body)
+
+    # Optional Workforce panel -----------------------------------------------------------
+    def do_workforce_status(self, project=None):
+        return workforce_bridge.status(self.store, project)
+
+    def do_workforce_config(self, home=None):
+        with self._lock:
+            return {"home": workforce_bridge.set_home(self.store, home)}
+
+    def do_workforce_action(self, kind, project=None, agent=None, task=None, to=None, allow=None, target=None, hours=None, item=None):
+        return workforce_bridge.action(
+            self.store, kind, project=project, agent=agent, task=task, to=to,
+            allow=allow, target=target, hours=hours, item=item,
+        )
 
     # The lounge -------------------------------------------------------------------------
     def _talking(self):
