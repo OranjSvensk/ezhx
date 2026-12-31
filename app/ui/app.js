@@ -344,10 +344,12 @@ function changes(group) {
 // Sending a kept change to GitHub: look first, then say yes to exactly that.
 function pull(group) {
   const now = S.pulls[group.workspace] ?? {}, seen = now.seen, url = now.url ?? group.pull;
+  const badge = Workforce.identityBadge(isWorkforce(group.project), S.data.workforceAvailable);
+  const idTag = `<p class="step"><span class="tag ${badge.mode === 'workforce' ? 'open' : ''}" title="${esc(badge.detail)}">${esc(badge.label)}</span></p>`;
   const link = url ? `<div class="row wrap"><button class="go" data-pull="${esc(url)}">Open the pull request</button><code>${esc(url)}</code></div>` : '';
   const trouble = now.error ? `<p class="warn">${esc(now.error)}</p>` : '';
-  if (!seen) return `<div class="send">${link}${trouble}<div class="row"><button class="plain" id="hub-look" ${now.busy || S.data.paused ? 'disabled' : ''}>${now.busy ? 'Looking…' : url ? 'Send newer commits' : 'Send to GitHub…'}</button></div>${url ? '' : '<p class="note">You see everything it would send first. It opens a draft pull request and never merges.</p>'}</div>`;
-  return `<form class="send" id="hub-send">${trouble}<h2>${esc(seen.repository)} <span class="tag ${seen.private ? '' : 'open'}">${seen.private ? 'Private' : 'Public'}</span></h2>
+  if (!seen) return `<div class="send">${idTag}${link}${trouble}<div class="row"><button class="plain" id="hub-look" ${now.busy || S.data.paused ? 'disabled' : ''}>${now.busy ? 'Looking…' : url ? 'Send newer commits' : 'Send to GitHub…'}</button></div>${url ? '' : '<p class="note">You see everything it would send first. It opens a draft pull request and never merges.</p>'}</div>`;
+  return `<form class="send" id="hub-send">${idTag}${trouble}<h2>${esc(seen.repository)} <span class="tag ${seen.private ? '' : 'open'}">${seen.private ? 'Private' : 'Public'}</span></h2>
   <p class="note">As ${esc(seen.account)}, on the new branch <code>${esc(seen.branch)}</code>, for <code>${esc(seen.base)}</code></p>
   ${seen.problems.map(each => `<p class="warn">${esc(each)}</p>`).join('')}${seen.warnings.map(each => `<p class="step">${icon('info')}<span>${esc(each)}</span></p>`).join('')}
   <h3>${seen.commits.length} commit${seen.commits.length > 1 ? 's' : ''}, ${seen.files.length} file${seen.files.length > 1 ? 's' : ''}</h3><ul>${seen.commits.map(each => `<li><code>${esc(each.id)}</code> ${esc(each.title)} <small>${esc(each.author)}</small></li>`).join('')}</ul><ul class="mono">${seen.files.slice(0, 50).map(each => `<li>${esc(each)}</li>`).join('')}${seen.files.length > 50 ? `<li>and ${seen.files.length - 50} more</li>` : ''}</ul>
@@ -399,8 +401,7 @@ const personal = new Set();
 for (const agent of ['claude', 'codex', 'agy']) {
   try { if (localStorage.getItem('trust-personal:' + agent) === 'yes') personal.add(agent); } catch { /* off */ }
 }
-let workforceOn = false;
-try { workforceOn = localStorage.getItem('workforce-identities') === 'yes'; } catch { /* off by default */ }
+const isWorkforce = project => Workforce.isEnabled(localStorage, project);
 function setPersonal(agent, on) {
   if (!['claude', 'codex', 'agy'].includes(agent)) return;
   try { localStorage.setItem('trust-personal:' + agent, on ? 'yes' : 'no'); }
@@ -409,10 +410,11 @@ function setPersonal(agent, on) {
   else personal.delete(agent);
   draw();
 }
-function setWorkforce(on) {
-  workforceOn = on === true;
-  try { localStorage.setItem('workforce-identities', workforceOn ? 'yes' : 'no'); }
-  catch { toast('Could not save Workforce mode. Check the switch again after restarting.'); }
+function setWorkforce(project, on) {
+  if (!project) return;
+  if (!Workforce.setEnabled(localStorage, project, on)) {
+    toast('Could not save Workforce mode. Check the switch again after restarting.');
+  }
   draw();
 }
 function runTools(agent, project, here = S.here) {
@@ -421,7 +423,7 @@ function runTools(agent, project, here = S.here) {
   const servers = selected.servers.filter(name => toolsOf(project).includes(name));
   if (servers.length) abilities.push('tools');
   const trusted = here && selected.name === 'native' && personal.has(agent);
-  const workforce = trusted && workforceOn && S.data.workforceAvailable !== false;
+  const workforce = trusted && isWorkforce(project) && S.data.workforceAvailable !== false;
   return { abilities, servers, ...(trusted ? { trust_agent: agent } : {}), ...(workforce ? { workforce: true } : {}) };
 }
 function queuedAccess({ live, agent, project, here }) {
@@ -441,7 +443,7 @@ function uses(agents, project, here = S.here) {
     <label>Tools <select id="preset" title="${esc([...abilities.map(k => USES[k][0]), ...servers].join(', ') || 'No optional tools')}">${labels.map(([key, label]) => `<option value="${esc(key)}" ${name === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
     <button type="button" class="plain" id="customize" aria-expanded="${S.editTools === project}">${S.editTools === project ? 'Done' : 'Customize'}</button>
     ${trusted.length ? `<small class="warn">Personal access · ${trusted.map(a => AGENTS[a].name).join(', ')}</small>` : ''}
-    ${trusted.length && S.data.workforceAvailable ? `<label class="switch" title="Off: plain commits under your Git account (no co-author or AI credit lines). On: use each agent's assigned GitHub App via Workforce."><input type="checkbox" data-workforce="1" ${workforceOn ? 'checked' : ''}>Workforce identities</label>` : ''}
+    ${trusted.length && S.data.workforceAvailable ? (() => { const on = isWorkforce(project), b = Workforce.identityBadge(on, true); return `<label class="switch" title="${esc(b.detail)}"><input type="checkbox" data-workforce="${esc(project)}" ${on ? 'checked' : ''}>Workforce identities</label><span class="tag ${on ? 'open' : ''}" title="${esc(b.detail)}">${esc(b.label)}</span>`; })() : ''}
     ${agents.includes('claude') && !here && !S.data.boxes.claude && (servers.length || abilities.some(k => ['memory', 'skills'].includes(k))) ? '<small>Claude needs a box or On this PC for skills, past chats and providers</small>' : ''}
     ${abilities.includes('helpers') ? '<small>Helpers on</small>' : ''}
     ${agents.includes('codex') && abilities.includes('search') ? '<small>Codex uses cached search</small>' : ''}
@@ -674,8 +676,7 @@ function personalSettings() {
   return `<div class="plan projects"><h2>Personal access<small>On this PC · Native preset only</small></h2>
     <p class="note">Trust this agent’s personal plugins, hooks, browser and signed-in accounts across projects. They may run commands, read files or change accounts without an ezhx prompt, even in read-only runs. Those actions are outside the final diff.</p>
     <div class="uses">${['claude', 'codex', 'agy'].map(a => `<label class="switch"><input type="checkbox" data-personal="${a}" ${personal.has(a) ? 'checked' : ''}>Trust ${AGENTS[a].name}</label>`).join('')}</div>
-    ${S.data.workforceAvailable ? `<div class="uses"><label class="switch"><input type="checkbox" data-workforce="1" ${workforceOn ? 'checked' : ''}>Use Workforce agent identities (GitHub Apps)</label></div>
-    <p class="note">Off by default: kept changes commit under your Git account with no co-author or AI credit lines and push through your own GitHub account. Switch on whenever you want trusted agents to use their assigned GitHub Apps via Workforce.</p>` : ''}
+    ${S.data.workforceAvailable ? '<p class="note">Workforce agent identities are off by default for every project (plain commits under your Git account with no credit lines). Switch them on per project below or in the compose bar.</p>' : ''}
     <p class="note">Turning access off affects future sends. Stop active runs separately. Antigravity can load global settings independently. Use a box to isolate it.</p></div>`;
 }
 function boxes() {
@@ -697,7 +698,7 @@ function boxes() {
       ${blocked.length ? `<div class="uses" role="group" aria-label="Recently blocked hosts">${blocked.map(item => { const host = item.host ?? item; return `<button class="plain" type="button" data-allow-host="${esc(host)}" data-kind="${key}" ${off}>Allow ${esc(host)}</button>`; }).join('')}</div>` : ''}
     </form></details>` : '';
     return `<div class="plan"><h2>${mark(key)}${esc(called(key))}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${cfgForm}${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${esc(now.busy)}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
-  }).join('')}${personalSettings()}<div class="plan projects"><h2>Skills<small>Instructions an agent reads when a task needs them</small></h2>${(S.skills ?? []).map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.about)}</small></span><button class="plain" data-unskill="${esc(each.name)}">Remove</button></div>`).join('')}<div class="row"><button class="plain" id="skill">Add a skill folder</button></div></div>${connected()}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>${S.tools.servers.length ? `<div class="uses" role="group" aria-label="Connected tools for this project">${S.tools.servers.map(each => `<label class="switch"><input type="checkbox" data-tools="${esc(each.name)}" data-project="${esc(path)}" ${toolsOf(path).includes(each.name) ? 'checked' : ''}>${esc(each.name)}</label>`).join('')}</div>` : ''}`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
+  }).join('')}${personalSettings()}<div class="plan projects"><h2>Skills<small>Instructions an agent reads when a task needs them</small></h2>${(S.skills ?? []).map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.about)}</small></span><button class="plain" data-unskill="${esc(each.name)}">Remove</button></div>`).join('')}<div class="row"><button class="plain" id="skill">Add a skill folder</button></div></div>${connected()}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>${S.data.workforceAvailable ? `<div class="uses"><label class="switch" title="Off: plain commits under your Git account. On: use each agent’s assigned GitHub App via Workforce."><input type="checkbox" data-workforce="${esc(path)}" ${isWorkforce(path) ? 'checked' : ''}>Workforce agent identities</label><span class="tag ${isWorkforce(path) ? 'open' : ''}">${esc(Workforce.identityBadge(isWorkforce(path), true).label)}</span></div>` : ''}${S.tools.servers.length ? `<div class="uses" role="group" aria-label="Connected tools for this project">${S.tools.servers.map(each => `<label class="switch"><input type="checkbox" data-tools="${esc(each.name)}" data-project="${esc(path)}" ${toolsOf(path).includes(each.name) ? 'checked' : ''}>${esc(each.name)}</label>`).join('')}</div>` : ''}`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
 }
 function connected() {
   return `<div class="plan projects"><h2>Connected tools<small>Extra things an agent can ask to use, such as GitHub</small></h2>${S.tools.servers.map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.where)}${each.key ? ' · has a key' : ''}</small></span><button class="plain" data-untool="${esc(each.name)}">Remove</button></div>`).join('')}
@@ -1195,7 +1196,7 @@ async function begin(prompt, agents, project, write, into, images = [], here = f
   for (const [index, agent] of agents.entries()) {
     const { model, effort } = chosen(agent, group);
     if (settings[index].trust_agent && !personal.has(agent)) delete settings[index].trust_agent;
-    if (settings[index].workforce && (!workforceOn || !personal.has(agent))) delete settings[index].workforce;
+    if (settings[index].workforce && (!isWorkforce(project) || !personal.has(agent))) delete settings[index].workforce;
     const { ticket } = await call('start', { agent, prompt, project, write, model: model || null, effort: effort || null, into: into ?? null, images, ...settings[index], no_box: here, light: here && agent === 'codex' && S.light });
     if (ended.has(ticket)) continue;
     const live = S.live[ticket] = { ticket, agent, prompt, project, into, here, write, model, effort, images: images.length, ...settings[index], notices: [], question: null, streaming: '', liveUsage: null };
@@ -1369,7 +1370,7 @@ document.addEventListener('input', ({ target }) => {
 });
 document.addEventListener('change', ({ target }) => {
   if (target.dataset.personal) { setPersonal(target.dataset.personal, target.checked); return; }
-  if (target.dataset.workforce) { setWorkforce(target.checked); return; }
+  if (target.dataset.workforce) { setWorkforce(target.dataset.workforce, target.checked); return; }
   if (target.dataset.boxNet) S.fields[target.id] = target.value;
   const crewChecks = { 'crew-on': 'crew', 'weather-on': 'weather', 'holidays-on': 'holidays', 'fidgets-on': 'fidgets', 'fx-on': 'uiEffects', 'sound-on': 'sound' };
   const crewSelects = { season: 'season', accent: 'accent', 'day-night': 'dayNight', accessories: 'accessories' };
