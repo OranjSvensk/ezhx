@@ -109,7 +109,7 @@ def refused(app, output):
 def stop_tree(process):
     """End the app and anything it started."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, creationflags=NO_WINDOW)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True, creationflags=NO_WINDOW)
     process.kill()
 
 
