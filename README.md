@@ -3,7 +3,7 @@
 My harness for AI coding agents, and the companion to [ezbx](https://github.com/OranjSvensk/ezbx). One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is v0.2.4. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
+> This is v0.2.5. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
 
 ## The idea
 
