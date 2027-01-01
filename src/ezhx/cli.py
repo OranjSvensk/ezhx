@@ -11,6 +11,7 @@ from .core.model import ABILITIES, HarnessError
 from .core.store import Store, default_home
 from .engine import AGENTS, Engine
 from .link import connect as serve_app
+from .process import child_env, find
 from .providers import PROVIDERS
 from .runtime.ezbx import BOXES, NETWORK_MODES, SIGN_IN, Box, program, set_up_boxes
 from .terminal import TerminalApprover, plain, show
@@ -41,6 +42,18 @@ def show_changes(work, workspace_id):
     if found.files and not found.problems:
         print(f'\nKeep it:    ezhx accept {short} -m "What changed"')
     print(f"Discard it: ezhx reject {short}")
+
+
+def installations(args, store, work):
+    import json
+    from .maintenance import inventory, manage
+    if args.action_name == "list":
+        data = inventory(store, args.check, probe_versions=args.probe_versions)
+    else:
+        cats = [c.strip() for c in args.categories.split(",") if c.strip()] if args.categories else None
+        data = manage(store, args.provider, args.action_name, args.confirm, args.plan_id, args.label,
+                      target=args.target, categories=cats)
+    print(json.dumps(data, indent=2))
 
 
 def doctor(args, store, work):
@@ -162,6 +175,12 @@ def box_config(args, store, work):
 
 
 def sign_in(args, store, work):
+    if args.no_box:
+        exe = find(args.kind)
+        if not exe:
+            raise HarnessError(f"{args.kind} CLI isn't installed on Windows. Install it first in Settings -> Agent installations.")
+        # You type into the provider CLI directly, so ezhx never sees the sign-in.
+        return subprocess.run([exe, *SIGN_IN[args.kind]], env=child_env()).returncode
     chosen = Box(store, args.kind)
     with chosen.up():
         # You type into the box directly, so the harness never sees the sign-in.
@@ -251,6 +270,19 @@ def parser():
         p.set_defaults(action=action)
         return p
 
+    p = add(installations, "Inspect and manage private CLIs and boxes")
+    p.add_argument("action_name", nargs="?", default="list",
+                   choices=["list", "inspect", "verify", "name", "stop", "rebuild", "update", "repair",
+                            "reinstall", "home", "builds", "remove", "install", "uninstall",
+                            "cleanup_preview", "cleanup_apply"])
+    p.add_argument("provider", nargs="?", choices=["claude", "codex", "agy", "local"])
+    p.add_argument("--check", action="store_true", help="Check upstream releases")
+    p.add_argument("--probe-versions", action="store_true", help="Probe running Docker boxes for live versions")
+    p.add_argument("--target", default="", choices=["", "windows", "docker", "both"])
+    p.add_argument("--categories", default="", help="Comma-separated cleanup categories")
+    p.add_argument("--label", default="")
+    p.add_argument("--confirm", default="")
+    p.add_argument("--plan-id", default="")
     add(doctor, "Check what is installed and signed in")
     p = add(run, "Give an agent something to do in its own copy of a project")
     p.add_argument("provider", choices=AGENTS)
@@ -302,7 +334,9 @@ def parser():
     p.add_argument("--readonly", action="append", default=None, metavar="PATH", help="replace read-only folders and files (repeatable)")
     p.add_argument("--clear-readonly", action="store_true")
     p.add_argument("--tools", help="comma-separated tool packs or tools, or none")
-    add(sign_in, "Sign in to an agent inside its box", "sign-in").add_argument("kind", nargs="?", choices=SIGN_IN, default="claude")
+    p = add(sign_in, "Sign in to an agent inside its box or on Windows", "sign-in")
+    p.add_argument("kind", nargs="?", choices=SIGN_IN, default="claude")
+    p.add_argument("--no-box", action="store_true", help="Sign in to the standalone Windows CLI instead of the Docker box")
     add(usage, "Show how much of each plan is used")
     add(connect, "Used by the desktop app. It talks to the engine through this")
     add(pause, "Stop every running agent and start nothing new")

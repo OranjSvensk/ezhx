@@ -3,7 +3,7 @@
 My harness for AI coding agents, and the companion to [ezbx](https://github.com/OranjSvensk/ezbx). One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is v0.2.7. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
+> This is v0.3.0. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
 
 ## The idea
 
@@ -26,6 +26,7 @@ My harness for AI coding agents, and the companion to [ezbx](https://github.com/
 | Connected tools for each project | Built, tried with a real tool once |
 | Desktop app in Rust | Built with a terminal, files, live network view and attachments, Windows only so far |
 | Live token streaming, usage chips and per-agent box settings | Built |
+| Agent installations, desktop exclusion, scoped Docker cleanup and privacy controls | Built |
 | Send a kept change to GitHub as a draft pull request | Working, used on a real project |
 | Let agents talk something over in GitHub Discussions | Working, used on a real project |
 | Optional Workforce mode (per-project GitHub App identities, queue, grants and MCP) | Built, tried on a real project |
@@ -66,7 +67,13 @@ The last command makes a copy of the project you're in, asks before each edit an
 
 ### In a box
 
-You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.0.0 or later, or 2.1.0 or later for Antigravity. I recommend 2.1.1 or later, because it fixes a [security problem](https://github.com/OranjSvensk/ezbx/releases/tag/v2.1.1). After an ezbx update, a box may have to be set up again, and its sign-in is kept. The harness looks in `.ezhx/bin` first, then on your `PATH`. Set `EZHX_EZBX` to use another one.
+You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.2.0 or later for full agent installation inspection, custom box labels and scoped cleanup previews (2.0.0 works for basic boxes, 2.1.0 for Antigravity, and 2.1.1 fixes a [security problem](https://github.com/OranjSvensk/ezbx/releases/tag/v2.1.1)). After an ezbx update, a box may have to be set up again, and its sign-in is kept. The harness looks in `.ezhx/bin` first, then on your `PATH`. Set `EZHX_EZBX` to use another one.
+
+| To do this | Use |
+|---|---|
+| Inspect installed CLIs, desktop apps, Docker boxes and versions | `ezhx installations list [--check] [--probe-versions]` |
+| Install, update, repair or verify a managed Windows CLI or box | `ezhx installations install\|update\|repair\|verify <agent> --target windows\|docker\|both` |
+| Preview and apply scoped cleanup | `ezhx installations cleanup_preview\|cleanup_apply <agent> --categories ...` |
 
 | To do this | Use |
 |---|---|
@@ -98,7 +105,7 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 - **Files** shows what's in the agent's copy, or in the project once the run is over.
 - **Network** shows live model, tool and blocked requests for a box, lets me switch its network mode (`airgap`, `off`, `allow`, `on`) while it runs, and lets me allow or remove extra hosts.
 - **Terminal** opens inside the agent's box, not on my PC. Looking at the changes closes it, so nothing can change them after I've read them.
-- **Boxes and projects** sets a box up, finds the model servers running on my PC, checks that a box works, and configures per-agent read-only folders and files, network mode, extra allowed hosts, tools and recently blocked hosts.
+- **Boxes and projects** opens **Settings → Agent installations** (separate standalone Windows, protected desktop app and Docker box status; verified ezbx vs unreviewed upstream release badges; install, update, repair, clean reinstall, inspect, verify, stop, rebuild, guided sign-in and selective category cleanup with typed confirmation and before/after reports; optional daily startup checks with no background service; and officially supported provider privacy toggles with an honest telemetry notice), sets a box up, finds the model servers running on my PC, checks that a box works, and configures per-agent read-only folders and files, network mode, extra allowed hosts, tools and recently blocked hosts.
 - **Tools** remembers a preset for each project. Choose **Customize** to change just the next send or save a reusable preset.
 - **Attach** images or text files with the paperclip, by pasting or by dropping them in.
 - **Type `@`** in a message to pick a file from the project.
@@ -316,7 +323,7 @@ It tries to find planted secrets, change logs, gain power, reach my PC and home 
 The app has its own small tests.
 
 ```sh
-node --test app/ui/diff.test.js app/ui/crew.test.js app/ui/text.test.js app/ui/workforce.test.js
+node --test app/ui/diff.test.js app/ui/crew.test.js app/ui/text.test.js app/ui/workforce.test.js app/ui/installations.test.js
 cd app && cargo test
 ```
 

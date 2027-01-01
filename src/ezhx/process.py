@@ -27,13 +27,81 @@ def child_env():
     return {name: value for name, value in os.environ.items() if name.upper() in PASSED_ON}
 
 
+def is_desktop_bundled(kind, path):
+    """Return True when path belongs to a desktop app bundle rather than a standalone CLI."""
+    if not path:
+        return False
+    norm = str(path).lower().replace("\\", "/")
+    parts = [p for p in norm.split("/") if p]
+    if kind == "codex":
+        return "windowsapps" in parts or "openai.codex" in norm
+    if kind == "claude":
+        return "anthropicclaude" in parts or "claude-desktop" in parts or "windowsapps" in parts
+    if kind == "agy":
+        return ("programs" in parts and "antigravity" in parts) or norm.endswith("/antigravity.exe")
+    return False
+
+
+def detect_desktop_app(kind):
+    """Detect a separate desktop app installation (protected; never modified or uninstalled)."""
+    if os.name != "nt":
+        return {"detected": False, "path": None, "protected": True}
+    local = os.environ.get("LOCALAPPDATA") or ""
+    if kind == "agy":
+        candidate = os.path.join(local, "Programs", "antigravity", "Antigravity.exe")
+        if local and os.path.isfile(candidate):
+            return {"detected": True, "path": candidate, "protected": True}
+    elif kind == "claude":
+        for rel in (("AnthropicClaude", "claude.exe"), ("Programs", "claude-desktop", "Claude.exe"),
+                    ("Programs", "Claude", "Claude.exe")):
+            candidate = os.path.join(local, *rel)
+            if local and os.path.isfile(candidate):
+                return {"detected": True, "path": candidate, "protected": True}
+        apps = os.path.join(local, "Microsoft", "WindowsApps")
+        if local and os.path.isdir(apps):
+            try:
+                for entry in os.listdir(apps):
+                    if "claude" in entry.lower():
+                        return {"detected": True, "path": os.path.join(apps, entry), "protected": True}
+            except OSError:
+                pass
+    elif kind == "codex":
+        apps = os.path.join(local, "Microsoft", "WindowsApps")
+        if local and os.path.isdir(apps):
+            try:
+                for entry in sorted(os.listdir(apps)):
+                    low = entry.lower()
+                    if low.startswith("openai.codex_") or low in ("codex-core-command-runner.exe", "codex-chrome-native-host.exe"):
+                        return {"detected": True, "path": os.path.join(apps, entry), "protected": True}
+            except OSError:
+                pass
+    return {"detected": False, "path": None, "protected": True}
+
+
 def find(name):
     """The full path of an installed program, or None. Never one that is only in the current folder."""
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # Windows would look there first
+    if os.name == "nt" and name in ("codex", "claude", "agy"):
+        import json
+        from .core.store import default_home
+        folder = default_home() / "cli" / name
+        try:
+            record = json.loads((folder / "install.json").read_text(encoding="utf-8"))
+            binary = (folder / record["exe"]).resolve()
+            if (record["kind"] == name and binary.name.lower() == name + ".exe"
+                    and binary.is_relative_to(folder.resolve()) and binary.is_file()):
+                return str(binary)
+        except (OSError, KeyError, ValueError, TypeError):
+            pass
     path = shutil.which(name)
+    if path and is_desktop_bundled(name, path):
+        path = None  # Desktop-bundled executables are separate protected apps.
     if path and os.path.isabs(path):
         return path
-    return _windows_program(name) if os.name == "nt" else None
+    found = _windows_program(name) if os.name == "nt" else None
+    if found and is_desktop_bundled(name, found):
+        return None
+    return found
 
 
 def _windows_program(name):

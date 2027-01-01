@@ -16,6 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ..core.model import Event, HarnessError, RunSpec
+from ..core.store import default_home
 from ..process import Process, child_env, find
 from ..runtime.ezbx import KEY_NAME
 from ..workforce.mcp import READ_TOOLS as GITHUB_READ_TOOLS
@@ -97,11 +98,37 @@ class Here:
         return {KEY_NAME: self.gate.key} if self.gate else {}
 
 
+def _privacy_flags():
+    """Read officially supported provider privacy flags saved under EZHX_HOME."""
+    defaults = {
+        "claude_disable_telemetry": True,
+        "claude_disable_nonessential": True,
+        "codex_disable_analytics": True,
+        "codex_disable_update_check": True,
+        "agy_disable_auto_update": True,
+    }
+    try:
+        saved = json.loads((default_home() / "privacy.json").read_text(encoding="utf-8"))
+        if isinstance(saved, dict):
+            return {k: bool(saved.get(k, v)) for k, v in defaults.items()}
+    except (OSError, ValueError):
+        pass
+    return defaults
+
+
 class HereClaude(Here, Claude):
     def open(self, spec: RunSpec):
         check_model(spec)
         tools = tools_for(spec, *(["Bash"] if spec.mode == "write" else []))
-        env = {**child_env(), **environment(spec), **lay_out(spec, {f".agents/{SKILLS_CARD}": (b'{"name": "yours"}', False)}), **self._key()}
+        priv = _privacy_flags()
+        priv_env = {}
+        if priv["claude_disable_telemetry"]:
+            priv_env["DISABLE_TELEMETRY"] = "1"
+            priv_env["DISABLE_ERROR_REPORTING"] = "1"
+        if priv["claude_disable_nonessential"]:
+            priv_env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+            priv_env["DISABLE_AUTOUPDATER"] = "1"
+        env = {**child_env(), **environment(spec), **priv_env, **lay_out(spec, {f".agents/{SKILLS_CARD}": (b'{"name": "yours"}', False)}), **self._key()}
         folder = given(spec.workspace)
         name = self._gate_name(spec)
         server = {"type": "http", "url": self.gate.url, "headers": {"Authorization": f"Bearer ${{{KEY_NAME}}}"}} if self.gate else None
@@ -175,8 +202,14 @@ class HereCodex(Here, Codex):
         if not program[0]:
             raise HarnessError(f"{CODEX} isn't installed on this computer.")
         light = ['windows.sandbox="unelevated"'] if spec.light else []  # runs commands as you, with limits, not as a Windows account of its own
+        priv = _privacy_flags()
+        priv_cfg = []
+        if priv["codex_disable_analytics"]:
+            priv_cfg.append("analytics.enabled=false")
+        if priv["codex_disable_update_check"]:
+            priv_cfg.append("check_for_update_on_startup=false")
         extras = () if spec.trusted else EXTRAS
-        settings = [part for each in ("sandbox_workspace_write.network_access=false", *extras, *light, self._untrusted(spec.workspace), *more) for part in ("-c", each)]
+        settings = [part for each in ("sandbox_workspace_write.network_access=false", *priv_cfg, *extras, *light, self._untrusted(spec.workspace), *more) for part in ("-c", each)]
         return Process([*program, *settings, *switches(spec.abilities - {"tools"}), "app-server"], spec.workspace, env)
 
     @staticmethod
@@ -222,7 +255,9 @@ class HereAgy(Here, Agy):
         check_model(spec)
         if spec.trusted and any(os.path.lexists(spec.workspace / ".agents" / file) for file in ("hooks.json", "mcp_config.json")):
             raise HarnessError("This copy contains Antigravity workspace hooks or MCP settings. Use its box instead.")
-        env = {**child_env(), **lay_out(spec)}
+        priv = _privacy_flags()
+        priv_env = {"AGY_CLI_DISABLE_AUTO_UPDATE": "true"} if priv["agy_disable_auto_update"] else {}
+        env = {**child_env(), **priv_env, **lay_out(spec)}
         server = {"type": "http", "name": self._gate_name(spec), "url": self.gate.url, "headers": [{"name": "Authorization", "value": f"Bearer {self.gate.key}"}]} if self.gate else None
         spec, personal = integrations(spec)
         session = HereAgySession(Process(self._command("acp"), spec.workspace, env), spec, server)

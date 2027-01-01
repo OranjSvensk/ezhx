@@ -17,7 +17,7 @@ import threading
 import tomllib
 
 from ..core.model import HarnessError
-from ..core.store import default_home
+from ..core.store import default_home, put
 from ..process import NO_WINDOW, Process, child_env, find, stop_tree
 
 BOXES = {"claude": "Claude Code with your plan", "codex": "Codex with your plan", "agy": "Antigravity with your plan",
@@ -89,9 +89,38 @@ class Box:
             raise HarnessError("Unknown box.")
         self.kind, self.name, self._store = kind, f"harness-{kind}", store  # a sign-in is kept under this name, so it can't change
         self.home = store.home / "ezbx" / kind  # settings and state, never mounted
+        label = self.home / "label.txt"
+        self.label = label.read_text(encoding="utf-8").strip() if label.is_file() else ""
+        if self.is_set_up:
+            # A Docker home volume belongs to the original ID even after changing its label.
+            try:
+                saved = tomllib.loads((self.home / "ezbx.toml").read_text(encoding="utf-8"))["box"]
+                if len(saved) == 1 and re.fullmatch(self.name + r"-[a-z0-9][a-z0-9-]*", next(iter(saved))):
+                    self.name = next(iter(saved))
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        elif self.label:
+            self.name += "-" + self.slug(self.label)
         self.folder = store.home / "boxes" / kind  # the only folder the box can see
         self.waiting = store.home / "workspaces"  # where copies wait while another chat uses the box. On the same drive, so they can be moved
         self.env = {**child_env(), "EZBX_HOME": str(self.home)}
+
+    @staticmethod
+    def slug(label):
+        name = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+        if not name or len(name) > 16:
+            raise HarnessError("Use 1 to 16 letters or numbers, separated by spaces or dashes.")
+        return name
+
+    def set_label(self, label):
+        label = label.strip()
+        if label:
+            self.slug(label)
+            if not re.fullmatch(r"[a-zA-Z0-9 -]{1,16}", label):
+                raise HarnessError("Use up to 16 letters, digits, spaces or dashes.")
+        self.home.mkdir(parents=True, exist_ok=True)
+        put(self.home / "label.txt", label)
+        return {"message": "Name saved. Existing Docker IDs stay linked to their sign-in."}
 
     @property
     def is_set_up(self):
@@ -141,10 +170,11 @@ class Box:
         }
 
     # Setting up -----------------------------------------------------------------
-    def set_up(self, url=None, tools=None, said=None, began=lambda process: None, allow=None, readonly=None, network=None):
+    def set_up(self, url=None, tools=None, said=None, began=lambda process: None, allow=None, readonly=None, network=None, locked=False):
         """Write the box's settings and build it. Building may download programs.
 
         "said" gets each line of the build. Without it, they go to the terminal."""
+        from contextlib import nullcontext
         saved = self.settings() if self.is_set_up else None
         chosen_net = network if network is not None else (saved["network"] if saved else ("allow" if self.kind in SIGN_IN else "off"))
         if chosen_net not in NETWORK_MODES:
@@ -162,7 +192,7 @@ class Box:
             tools = (",".join(saved["tools"]) if saved and saved["tools"] else "none")
         if self.kind == "local" and not url:
             raise HarnessError("Add your model server's address, such as --url http://127.0.0.1:8080")
-        with self.hold():
+        with (nullcontext() if locked else self.hold()):
             self._stop()
             self.home.mkdir(parents=True, exist_ok=True)
             self.folder.mkdir(parents=True, exist_ok=True)
@@ -180,6 +210,12 @@ class Box:
                     before.replace(settings)
                 raise
             before.unlink(missing_ok=True)
+            from ..maintenance import catalog
+            try:
+                row = catalog(self._store)[0]["claude" if self.kind == "local" else self.kind]
+                put(self.home / "build.json", json.dumps({"version": row["pinned"]}))
+            except (OSError, HarnessError):
+                pass  # Older runtimes can still build boxes.
 
     def configure(self, allow=None, add_allow=(), remove_allow=(), readonly=None, tools=None, network=None):
         """Update this box's folders, network allowlist, mode or tools without losing its sign-in."""

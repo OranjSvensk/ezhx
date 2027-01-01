@@ -76,6 +76,8 @@ match args[0]:
             features.append("readonly-files")
         if claude_mode != "no-gateway-events":
             features.append("gateway-events-jsonl")
+        if claude_mode != "old-ezbx":
+            features.extend(["box-inspect", "cleanup-plan"])
         answer(version="9.9.9", contractVersion=1, features=features)
     case "create":
         box_name = value("--box")
@@ -122,6 +124,35 @@ match args[0]:
         known["allow"] = list(cfg.get("allow") or [])
         write_cfg(box_name, cfg, engine_url)
         answer({})
+    case "harness":
+        if len(args) >= 2 and args[1] == "updates":
+            if "--offline" in args:
+                rows = [{"id": k, "package": k, "pinned": v, "status": "bundled"} for k, v in
+                        (("claude", "2.1.330"), ("codex", "0.171.0"), ("agy", "1.6.4"))]
+            else:
+                rows = [{"id": "claude", "package": "@anthropic-ai/claude-code", "pinned": "2.1.330", "latest": "2.1.335", "status": "update_available"},
+                        {"id": "codex", "package": "@openai/codex", "pinned": "0.171.0", "latest": "0.171.0", "status": "up_to_date"},
+                        {"id": "agy", "package": "antigravity-cli", "pinned": "1.6.4", "latest": "1.6.4", "status": "up_to_date"}]
+            notes.write_text(json.dumps(known))
+            print(json.dumps(rows))
+            raise SystemExit(0)
+        if len(args) >= 2 and args[1] == "update":
+            box_name = value("--box")
+            answer(prepared=True, rebuild="--rebuild" in args, harnesses=[box_name], pins={"claude": "2.1.330", "codex": "0.171.0", "agy": "1.6.4"}, restartRequired=known["state"] == "running")
+        raise SystemExit(2)
+    case "destroy":
+        box_name = value("--box")
+        scope = "home-only" if "--home-only" in args else ("builds-only" if "--builds-only" in args else "remove-config")
+        items = known.get("destroy_items") or [f"volume    ezbx-{box_name}-home: the agent's home"]
+        plan_id = "a" * 64
+        if "--plan" in args:
+            answer(items=items, planId=plan_id, scope=scope, categories={"volumes": [f"ezbx-{box_name}-home"]}, busy=known.get("busy") or [], kept=["image ezbx-box:x: kept"], before={"itemCount": len(items), "stateBytes": 1024})
+        if "--yes" in args:
+            if "--plan-id" in args and value("--plan-id") != plan_id:
+                answer(error="cleanup changed; preview again")
+            known["destroy_items"] = []
+            answer(removed=items, kept=[], scope=scope, failed=0, before={"stateBytes": 1024}, after={"stateBytes": 0})
+        raise SystemExit(2)
     case "build":
         notes.write_text(json.dumps(known))
         print("built <b>one</b>", flush=True)

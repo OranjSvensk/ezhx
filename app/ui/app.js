@@ -227,7 +227,7 @@ function side() {
   const wfVisible = S.data.workforceAvailable && Workforce.anyEnabled(localStorage, S.data.projects);
   const wfNeeds = S.wf.data?.needs_you?.length || 0;
   return `<nav class="side" aria-label="Runs"><button class="new" id="new" data-ledge="new">${icon('plus')}New run<kbd>Ctrl N</kbd></button><div class="list">${first.length ? `<h3>Waiting for you</h3>${first.map(group => row(group)).join('')}` : ''}${[...new Set(rest.map(group => group.project))].map(project => `<h3>${esc(folder(project))}</h3>${folders(project)}`).join('')}${all.length ? '' : `<p class="empty">${put ? 'Every chat is in the archive.' : 'Your runs will appear here.'}</p>`}${S.archive.older ? `<button class="tidy" id="tidy" title="Keeps the newest three of each agent, and any that wait for you">${icon('store')}Archive ${S.archive.older} older chat${S.archive.older > 1 ? 's' : ''}</button>` : ''}</div>
-  <div class="foot">${wfVisible ? `<button id="workforce-nav" class="${wfNeeds ? 'need' : ''}">${icon('net')}Workforce${wfNeeds ? `<small>${wfNeeds}</small>` : ''}</button>` : ''}<button id="archive">${icon('store')}Archive${put ? `<small>${put}</small>` : ''}</button><button id="boxes">${icon('box')}Boxes and projects</button><button id="lounge" class="${talks().some(asks) ? 'need' : ''}">${icon('talk')}Agent Lounge${talks().some(asks) ? '<i class="dot"></i>' : ''}</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
+  <div class="foot">${wfVisible ? `<button id="workforce-nav" class="${wfNeeds ? 'need' : ''}">${icon('net')}Workforce${wfNeeds ? `<small>${wfNeeds}</small>` : ''}</button>` : ''}<button id="archive">${icon('store')}Archive${put ? `<small>${put}</small>` : ''}</button><button id="boxes">${icon('box')}Boxes and projects${Installs.badge()}</button><button id="lounge" class="${talks().some(asks) ? 'need' : ''}">${icon('talk')}Agent Lounge${talks().some(asks) ? '<i class="dot"></i>' : ''}</button><button id="looks">${icon('leaf')}Crew and look</button></div></nav><div class="shade" id="shade"></div>`;
 }
 
 const DOING = { Personal: ['box', 'Using personal integration', 'Used personal integration'], Browser: ['find', 'Using browser', 'Used browser'], WebFetch: ['find', 'Fetching', 'Fetched'], NotebookEdit: ['edit', 'Editing notebook', 'Edited notebook'], Read: ['read', 'Reading', 'Read'], Grep: ['find', 'Searching for', 'Searched for'], Glob: ['find', 'Looking for', 'Looked for'], Search: ['find', 'Searching', 'Searched'], Edit: ['edit', 'Editing', 'Edited'], Write: ['edit', 'Writing', 'Wrote'], Delete: ['no', 'Deleting', 'Deleted'], Move: ['edit', 'Moving', 'Moved'], Bash: ['cmd', 'Running', 'Ran'], Command: ['cmd', 'Running', 'Ran'], WebSearch: ['find', 'Searching the web for', 'Searched the web for'], Agent: ['plus', 'Helper working on', 'Helper finished'], Task: ['plus', 'Helper working on', 'Helper finished'], Skill: ['read', 'Using the skill', 'Used the skill'] };
@@ -783,7 +783,7 @@ function personalSettings() {
     <p class="note">Turning access off affects future sends. Stop active runs separately. Antigravity can load global settings independently. Use a box to isolate it.</p></div>`;
 }
 function boxes() {
-  return `<section class="page"><div><h1>Boxes and projects</h1><p>An agent in a box sees its own sign-in and its copy of the project, but none of your other files, keys or logs.</p>${Object.entries(AGENTS).map(([key, each]) => {
+  return `<section class="page"><div><h1>Boxes and projects</h1><p>An agent in a box sees its own sign-in and its copy of the project, but none of your other files, keys or logs.</p>${Installs.heading()}${Object.entries(AGENTS).map(([key, each]) => {
     const set = S.data.boxes[key], now = S.work[key] ?? {}, off = now.busy || S.data.paused ? 'disabled' : '';
     const cfg = S.data.boxSettings?.[key] ?? { network: key === 'local' ? 'off' : 'allow', allow: [], readonly: [], tools: [] };
     const netVal = S.fields[`bn-${key}`] ?? cfg.network;
@@ -800,7 +800,7 @@ function boxes() {
       <p class="note">Changes to folders and hosts keep your sign-in. Changing tools takes effect after Set up again.</p>
       ${blocked.length ? `<div class="uses" role="group" aria-label="Recently blocked hosts">${blocked.map(item => { const host = item.host ?? item; return `<button class="plain" type="button" data-allow-host="${esc(host)}" data-kind="${key}" ${off}>Allow ${esc(host)}</button>`; }).join('')}</div>` : ''}
     </form></details>` : '';
-    return `<div class="plan"><h2>${mark(key)}${esc(called(key))}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${cfgForm}${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${esc(now.busy)}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
+    return `<div class="plan"><h2>${mark(key)}${esc(called(key))}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${Installs.panel(key)}${cfgForm}${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${esc(now.busy)}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
   }).join('')}${personalSettings()}<div class="plan projects"><h2>Skills<small>Instructions an agent reads when a task needs them</small></h2>${(S.skills ?? []).map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.about)}</small></span><button class="plain" data-unskill="${esc(each.name)}">Remove</button></div>`).join('')}<div class="row"><button class="plain" id="skill">Add a skill folder</button></div></div>${connected()}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>${S.data.workforceAvailable ? `<div class="uses"><label class="switch" title="Off: plain commits under your Git account. On: use each agent’s assigned GitHub App via Workforce."><input type="checkbox" data-workforce="${esc(path)}" ${isWorkforce(path) ? 'checked' : ''}>Workforce agent identities</label><span class="tag ${isWorkforce(path) ? 'open' : ''}">${esc(Workforce.identityBadge(isWorkforce(path), true).label)}</span></div>` : ''}${S.tools.servers.length ? `<div class="uses" role="group" aria-label="Connected tools for this project">${S.tools.servers.map(each => `<label class="switch"><input type="checkbox" data-tools="${esc(each.name)}" data-project="${esc(path)}" ${toolsOf(path).includes(each.name) ? 'checked' : ''}>${esc(each.name)}</label>`).join('')}</div>` : ''}`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
 }
 function connected() {
@@ -851,6 +851,7 @@ async function tend(what, kind) {
     }
   } catch (error) { now.error = error.message; }
   now.busy = '';
+  attempt(Installs.scan());
   attempt(refresh());
   draw();
   nudge();
@@ -1392,11 +1393,18 @@ const CLICKS = {
   leave: () => attempt(close()),
   stay: () => { S.closing = false; draw(); },
 };
+document.addEventListener('change', event => {
+  const el = event.target;
+  if (el?.dataset?.maintTarget) { Installs.setTarget(el.dataset.maintTarget, el.value); return; }
+  if (el?.dataset?.maintCat) { Installs.toggleCategory(el.dataset.kind, el.dataset.maintCat, el.checked); return; }
+  if (el?.dataset?.maintPrivacy) { attempt(Installs.setPrivacy(el.dataset.maintPrivacy, el.checked)); return; }
+});
 document.addEventListener('click', event => {
   const at = event.target.closest('button, #shade');
   if (S.menu && !event.target.closest('#picker, [data-model-of]')) { S.menu = null; draw(); }
   if (!at) return;
   const { run, tab, pick, step, kind, forget } = at.dataset;
+  if (at.dataset.maint) { attempt(Installs.act(kind, at.dataset.maint)); return; }
   const panel = at.closest('.presets');
   if (panel) {
     const project = panel.dataset.project;
@@ -1563,6 +1571,7 @@ document.addEventListener('keydown', event => {
     S.ready = true;
     await refresh();
     await findTools();
+    Installs.startup();
     findServers();
     setInterval(() => { if (document.hasFocus() && S.data.boxes.local) findServers(); }, 30000);
     window.addEventListener('focus', () => { if (S.data.boxes.local) findServers(); });

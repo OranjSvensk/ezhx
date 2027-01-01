@@ -1,6 +1,6 @@
 [package]
 name = "ezhx-app"
-version = "0.2.7"
+version = "0.3.0"
 description = "The desktop window for ezhx."
 authors = ["Ryan Ven"]
 license = "Apache-2.0"

@@ -10,11 +10,15 @@ use std::process::Command;
 use crate::engine::program;
 
 /// The harness arguments for a step, or why it isn't allowed.
-fn arguments(step: &str, kind: &str) -> Result<[String; 2], String> {
-    if step != "sign-in" || !matches!(kind, "claude" | "codex" | "agy") {
+fn arguments(step: &str, kind: &str) -> Result<Vec<String>, String> {
+    if !matches!(kind, "claude" | "codex" | "agy") {
         return Err("That isn't something the app can open.".into());
     }
-    Ok([step.into(), kind.into()])
+    match step {
+        "sign-in" => Ok(vec!["sign-in".into(), kind.into()]),
+        "sign-in-host" => Ok(vec!["sign-in".into(), kind.into(), "--no-box".into()]),
+        _ => Err("That isn't something the app can open.".into()),
+    }
 }
 
 #[cfg(windows)]
@@ -99,8 +103,15 @@ mod tests {
 
     #[test]
     fn only_fixed_steps_are_allowed() {
-        assert_eq!(arguments("sign-in", "agy").unwrap(), ["sign-in", "agy"]);
-        for (step, kind) in [("run", "claude"), ("box", "claude"), ("sign-in", "local"), ("sign-in", "claude; calc")] {
+        assert_eq!(arguments("sign-in", "agy").unwrap(), vec!["sign-in", "agy"]);
+        assert_eq!(arguments("sign-in-host", "codex").unwrap(), vec!["sign-in", "codex", "--no-box"]);
+        for (step, kind) in [
+            ("run", "claude"),
+            ("box", "claude"),
+            ("sign-in", "local"),
+            ("sign-in", "claude; calc"),
+            ("sign-in-host", "local"),
+        ] {
             assert!(arguments(step, kind).is_err(), "{step} {kind}");
         }
     }

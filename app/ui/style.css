@@ -256,3 +256,15 @@ background:linear-gradient(var(--a) 0 4px,var(--b) 4px calc(100% - 4px),var(--c)
 .preset-detail small{flex-basis:100%}
 .presets select,.preset-detail input[type=text],#preset-name{background:transparent;color:inherit;border:1px solid var(--line);border-radius:7px;padding:5px 8px;font:inherit}
 .presets option{color:CanvasText;background:Canvas}
+/* Agent installations */
+.installation{display:grid;gap:8px;margin-top:8px;padding-top:10px;border-top:1px solid var(--line)}
+.inst-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.inst-grid>div{display:grid;gap:2px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--side)}
+.inst-grid small{font-size:12px;color:var(--soft)}.inst-grid b{font-size:13px;overflow-wrap:anywhere}
+.inst-panel{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--side)}
+.inst-panel h3{margin:0;font-size:14px}
+.inst-cats{display:grid;gap:6px}.inst-cats .switch{align-items:flex-start;gap:8px}.inst-cats span{display:grid;gap:1px}.inst-cats small{color:var(--soft);font-size:12px;font-weight:400}
+.inst-list{margin:0;padding-left:18px;font-size:13px;display:grid;gap:4px;overflow-wrap:anywhere}
+.inst-target{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--soft)}
+.inst-target select{background:var(--raise);color:inherit;border:1px solid var(--line);border-radius:7px;padding:4px 8px;font:inherit}
+.form label.switch{display:flex;align-items:center;gap:8px;color:var(--ink)}.form label.switch input{flex:none}

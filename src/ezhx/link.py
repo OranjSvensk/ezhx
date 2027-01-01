@@ -78,7 +78,7 @@ class Link:
         self._methods = {name: getattr(self, f"do_{name}") for name in
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
                           "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
-                          "box_set_up", "box_configure", "box_check", "net_status", "net_mode", "net_allow", "net_remove", "net_watch", "net_unwatch", "servers", "skills", "add_skill", "remove_skill",
+                          "installations", "maintain", "box_set_up", "box_configure", "box_check", "net_status", "net_mode", "net_allow", "net_remove", "net_watch", "net_unwatch", "servers", "skills", "add_skill", "remove_skill",
                           "tools", "personal_tools", "add_tools", "remove_tools", "choose_tools", "save_preset", "remove_preset", "github_look", "github_send", "open_history",
                           "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing",
                           "workforce_status", "workforce_config", "workforce_action",
@@ -580,6 +580,16 @@ class Link:
         self._console(terminal).close()
 
     # Boxes -----------------------------------------------------------------------------------
+    def do_installations(self, online=False, daily=None, probe_versions=False):
+        from .maintenance import inventory, put
+        if isinstance(daily, bool):
+            put(self.store.home / "update-policy.json", json.dumps({"daily": daily}))
+        return inventory(self.store, online, probe_versions=probe_versions)
+
+    def do_maintain(self, kind, action, **options):
+        from .maintenance import manage
+        return manage(self.store, kind, action, **options)
+
     def do_box_set_up(self, kind, url=None, tools=None, allow=None, readonly=None, network=None):
         """Set a box up, or again after an update. Each line of the build is sent as it comes."""
         self._free(kind)
