@@ -28,7 +28,7 @@ SHOWN_ERRORS = (DraftPullError, FetchError, IssueError, OnboardingError, PullReq
 def show_status():
     print(f"Workforce {__version__}, home folder {ROOT}")
     if not AGENTS:
-        print("No agents yet. Run 'workforce init', then edit workforce.json.")
+        print("No agents yet. Run 'ezhx workforce init', then edit workforce.json.")
     for agent, identity in REGISTRY_AGENTS.items():
         try:
             config, key_path = load_config(agent)

@@ -329,6 +329,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.allowed(write=True):
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if 0 < length <= 40_000:
+                    self.rfile.read(length)
+            except (ValueError, OSError):
+                pass
             return self.error("Forbidden.", 403)
         try:
             length = int(self.headers.get("Content-Length") or 0)

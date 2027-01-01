@@ -3,7 +3,7 @@
 My harness for AI coding agents, and the companion to [ezbx](https://github.com/OranjSvensk/ezbx). One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is v0.2.6. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
+> This is v0.2.7. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
 
 ## The idea
 
@@ -248,7 +248,7 @@ Turn on **Workforce** for a specific project in the composer (or pass `--workfor
 - **Per-project toggle.** Switching Workforce on for one project never affects plain projects. Each run shows an identity badge so you can always see whether it will commit as your account or an agent's GitHub App.
 - **Accept and Send.** Keeping a Workforce run commits on the project's configured branch prefix with that agent's Git author and your co-author line. Sending to GitHub pushes and opens a draft pull request strictly as that agent's GitHub App, never falling back to your personal `gh` account.
 - **Workforce panel.** Hidden until at least one project enables Workforce. Shows the team task queue and lane overlaps, items waiting on you, agent presence and backups, time-limited grants, and the recent audit log.
-- **Zero extra dependencies.** The built-in `ezhx workforce` CLI (`ezhx workforce status`, `ezhx workforce init`, `ezhx workforce team-status`, etc.) and stdio MCP server (`python -m ezhx.workforce.mcp`) use Python's standard library only.
+- **Zero extra dependencies.** The built-in `ezhx workforce` CLI (`ezhx workforce status`, `ezhx workforce init`, `ezhx workforce team-status`, `ezhx workforce roadmap-read`, `ezhx workforce companion --browser`, etc.) and stdio MCP server (`python -m ezhx.workforce.mcp`) use Python's standard library only. See [docs/setup.md](docs/setup.md) for the setup guide.
 - **Private configuration stays private.** Your `workforce.json` registry, GitHub App private keys and audit logs live in a separate folder outside any repository, chosen in the Workforce panel, via `WORKFORCE_HOME`, or in `%LOCALAPPDATA%\ezhx\integrations\workforce_home.txt`.
 
 ### Agent Lounge
