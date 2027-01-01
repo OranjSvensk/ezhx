@@ -18,6 +18,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..process import stop_tree, track_tree
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TURN_SECONDS = 600
 MAX_TEXT = 8000
@@ -104,13 +106,6 @@ def refused(app, output):
         if isinstance(found, dict) and found.get("denied_actions"):
             return found.get("conversation_id")
     return None
-
-
-def stop_tree(process):
-    """End the app and anything it started."""
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True, creationflags=NO_WINDOW)
-    process.kill()
 
 
 class Chats:
@@ -274,6 +269,8 @@ class Chats:
         with self._lock:
             if self._running.get(key) is turn:
                 del self._running[key]
+            else:
+                reply, problem = None, "Stopped."
             extra = {"thread": thread} if thread else {}
             if reply:
                 self._add(*key, turn["conversation"], "agent", reply, **extra)
@@ -293,25 +290,30 @@ class Chats:
         command, stdin = command_for(app, workspace, thread, prompt, turn["model"], turn["effort"])
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, encoding="utf-8", errors="replace", cwd=workspace, env=child_env(),
-                                   creationflags=NO_WINDOW)
-        with self._lock:
-            stopped = self._running.get(key) is not turn
-            turn["process"] = process
-        if stopped:
-            stop_tree(process)
+                                   creationflags=NO_WINDOW, start_new_session=os.name != "nt")
+        track_tree(process)
         try:
-            output, _ = process.communicate(stdin, timeout=TURN_SECONDS)
-        except subprocess.TimeoutExpired:
-            stop_tree(process)
-            process.communicate()
-            raise
-        return output, process.returncode
+            with self._lock:
+                stopped = self._running.get(key) is not turn
+                turn["process"] = process
+            if stopped:
+                stop_tree(process)
+            try:
+                output, _ = process.communicate(stdin, timeout=TURN_SECONDS)
+            except subprocess.TimeoutExpired:
+                stop_tree(process)
+                process.communicate(timeout=10)
+                raise
+            return output, process.returncode
+        finally:
+            with self._lock:
+                turn["process"] = None
 
     def stop(self, project, agent):
         with self._lock:
             turn = self._running.pop((project, agent), None)
-        if turn and turn["process"]:
-            stop_tree(turn["process"])
+            if turn and turn["process"]:
+                stop_tree(turn["process"])
 
     # The shared room ---------------------------------------------------------
     def ask_room(self, project, text, agents, rounds):

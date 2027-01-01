@@ -185,6 +185,14 @@ class LinkTests(ClaudeTest):
         self.assertEqual(self.app.get("remove_project", path=self.project), [])
         self.assertTrue(self.repo.exists())
 
+    def test_coffee_readings_reach_the_desktop(self):
+        ticket = self.start("coffee")
+        plan = self.app.until("plan")
+        self.assertEqual((plan["ticket"], plan["boxed"], plan["limits"][0]["used"]), (ticket, False, 8))
+        live = self.app.until("run", "plan_live")
+        self.assertEqual((live["ticket"], live["data"]["used"]), (ticket, 72))
+        self.assertEqual(self.app.until("finished")["status"], "done")
+
     def test_usage_check_and_models(self):
         self.assertEqual(self.app.get("usage", agent="claude")["limits"][0]["used"], 8)
         self.assertEqual(self.app.get("check", agent="claude")["plan"], "Claude Pro")

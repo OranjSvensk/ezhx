@@ -268,3 +268,30 @@ background:linear-gradient(var(--a) 0 4px,var(--b) 4px calc(100% - 4px),var(--c)
 .inst-target{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--soft)}
 .inst-target select{background:var(--raise);color:inherit;border:1px solid var(--line);border-radius:7px;padding:4px 8px;font:inherit}
 .form label.switch{display:flex;align-items:center;gap:8px;color:var(--ink)}.form label.switch input{flex:none}
+
+/* Claude's five-hour allowance */
+.coffee{--level:0;display:flex;align-items:center;gap:12px;padding:9px 16px 9px 10px;border-radius:15px;border:1px solid var(--line);background:var(--side);text-align:left;color:var(--ink);font-variant-numeric:tabular-nums;width:100%;max-width:420px;justify-self:center}
+.coffee:hover,.coffee:focus-visible{background:var(--go-wash);border-color:var(--go)}
+.coffee svg{width:74px;height:auto;flex:none}
+.coffee .brew{transform:translateY(calc((1 - var(--level))*23px));transition:transform .7s ease}
+.coffee .pour{opacity:0}
+.coffee .pot-copy{display:grid;gap:7px;flex:1;min-width:0}
+.pot-copy>span{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+.coffee b,.coffee strong{font-size:14px;font-weight:650}
+.coffee small,.coffee time{font-size:12px;color:var(--soft)}
+.coffee strong{color:var(--go-text)}
+.coffee .grounds{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.coffee .grounds i{width:100%;height:100%;background:linear-gradient(90deg,#b75b2c,#f6923c);transform:scaleX(var(--level));transform-origin:left;transition:transform .7s ease}
+.coffee.unknown .grounds{background:repeating-linear-gradient(120deg,var(--line) 0 4px,transparent 4px 8px)}
+.coffee.refilling .pour{animation:drip 1.65s both}
+.coffee.refilling .brew,.coffee.refilling .grounds i{transition-duration:1.65s}
+@keyframes drip{0%,100%{opacity:0}10%,90%{opacity:1}}
+.head .coffee{max-width:246px;padding:3px 9px;gap:6px;border-radius:10px}
+.head .coffee svg{width:44px}
+.head .coffee .pot-copy{gap:2px}
+.head .coffee .grounds{height:4px}
+.head .coffee :is(b,strong,time,small){font-size:11px}
+.head>div{min-width:0}
+@media(max-width:1050px){.head .coffee{width:auto}.head .coffee :is(b,small){display:none}.head .coffee svg{width:33px}}
+@media(max-width:550px){.head{padding:6px;gap:4px}.head .coffee{padding:3px 5px}.head .coffee svg{display:none}.head .coffee time{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.coffee .brew,.coffee .grounds i{transition:none}}

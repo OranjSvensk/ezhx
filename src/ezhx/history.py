@@ -30,7 +30,7 @@ def _safe(text, limit=50):
     return f"_{name}" if not name or BAD_NAME.fullmatch(name) else name
 
 
-def _project(store, repo):
+def _project(store, repo, *, create=True):
     """A project's folder. A second project with the same name gets a few more letters, so the two never mix."""
     name, whole = _safe(Path(repo).name), os.path.normcase(os.path.abspath(repo))
     for each in (name, f"{name}-{hashlib.sha256(whole.encode()).hexdigest()[:6]}"):
@@ -41,6 +41,8 @@ def _project(store, repo):
         except FileNotFoundError:
             if not folder.exists():
                 break
+    if not create:
+        return None
     folder.mkdir(parents=True, exist_ok=True)
     (folder / ".project").write_text(whole, encoding="utf-8")
     return folder
@@ -74,6 +76,17 @@ def conversations(store, work, repo=None):
 def files_of(store, work, wanted):
     """The readable files for one copy."""
     return [_project(store, record["repo"]) / NAMES[agent] / _name(record, runs) for record, agent, runs in conversations(store, work, wanted["repo"]) if record["id"] == wanted["id"]]
+
+
+def exported_files(store, work, provider):
+    """Existing exports only. Looking for cleanup targets must not create folders."""
+    for record, agent, runs in conversations(store, work):
+        if agent == provider:
+            project = _project(store, record["repo"], create=False)
+            if project is not None:
+                path = project / NAMES[agent] / _name(record, runs)
+                if path.is_file():
+                    yield path
 
 
 def all_files(store, work):

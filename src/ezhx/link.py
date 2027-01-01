@@ -468,6 +468,7 @@ class Link:
             with self._looking:  # a review that is still stopping the box goes first
                 self._close_consoles(agent)  # an agent gets its box to itself when it starts
             run_id, record = self.engine.run(agent, prompt, project, live.asker, write=write, model=model, effort=effort, into=into, no_box=no_box, light=light, images=images, abilities=abilities, servers=servers, trust_agent=trust_agent, workforce=workforce, stop=live.stop, began=began,
+                                             plan=lambda boxed, limits, extra: self._send(event="plan", ticket=ticket, boxed=boxed, limits=limits, extra=extra),
                                              show=show, notice=lambda text: self._send(event="notice", ticket=ticket, text=text))
             ended = {"run": run_id, "workspace": record["id"] if record else None, "status": self.store.run(run_id)["status"]}
         except HarnessError as error:

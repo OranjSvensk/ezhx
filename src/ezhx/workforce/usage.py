@@ -7,6 +7,7 @@ None of these send a message to a model, so checking uses nothing.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -15,7 +16,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from .chat import NO_WINDOW, app_for, child_env, stop_tree
+from .chat import NO_WINDOW, app_for, child_env, stop_tree, track_tree
 
 EVERY_SECONDS = 600
 WAIT_SECONDS = 45
@@ -68,7 +69,8 @@ def agy_rows(output):
 
 def ask(command):
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                               encoding="utf-8", errors="replace", env=child_env(), cwd=tempfile.gettempdir(), creationflags=NO_WINDOW)
+                               encoding="utf-8", errors="replace", env=child_env(), cwd=tempfile.gettempdir(), creationflags=NO_WINDOW, start_new_session=os.name != "nt")
+    track_tree(process)
     timer = threading.Timer(WAIT_SECONDS, stop_tree, (process,))
     timer.start()
     return process, timer

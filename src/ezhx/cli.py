@@ -11,6 +11,7 @@ from .core.model import ABILITIES, HarnessError
 from .core.store import Store, default_home
 from .engine import AGENTS, Engine
 from .link import connect as serve_app
+from .privacy import claude_env
 from .process import child_env, find
 from .providers import PROVIDERS
 from .runtime.ezbx import BOXES, NETWORK_MODES, SIGN_IN, Box, program, set_up_boxes
@@ -176,11 +177,15 @@ def box_config(args, store, work):
 
 def sign_in(args, store, work):
     if args.no_box:
-        exe = find(args.kind)
-        if not exe:
-            raise HarnessError(f"{args.kind} CLI isn't installed on Windows. Install it first in Settings -> Agent installations.")
-        # You type into the provider CLI directly, so ezhx never sees the sign-in.
-        return subprocess.run([exe, *SIGN_IN[args.kind]], env=child_env()).returncode
+        with Box(store, args.kind).hold():
+            exe = find(args.kind)
+            if not exe:
+                raise HarnessError(f"{args.kind} CLI isn't installed on Windows. Install it first in Settings -> Agent installations.")
+            # You type into the provider CLI directly, so ezhx never sees the sign-in.
+            env = child_env()
+            if args.kind == "claude":
+                env.update(claude_env())
+            return subprocess.run([exe, *SIGN_IN[args.kind]], env=env).returncode
     chosen = Box(store, args.kind)
     with chosen.up():
         # You type into the box directly, so the harness never sees the sign-in.

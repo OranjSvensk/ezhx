@@ -86,6 +86,11 @@ if mode == "hang":
     note(child=child.pid)
     say(type="assistant", message={"content": [{"type": "text", "text": "thinking"}]})
     time.sleep(60)
+elif mode == "coffee":
+    for window in ("seven_day", None, "five_hour"):
+        say(type="rate_limit_event", rate_limit_info={"rateLimitType": window, "utilization": 0.72,
+                                                      "resetsAt": 1900000000})
+    result()
 elif mode == "overage":
     say(type="rate_limit_event", rate_limit_info={"status": "allowed", "isUsingOverage": True})
     result()

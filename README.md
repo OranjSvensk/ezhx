@@ -26,7 +26,7 @@ My harness for AI coding agents, and the companion to [ezbx](https://github.com/
 | Connected tools for each project | Built, tried with a real tool once |
 | Desktop app in Rust | Built with a terminal, files, live network view and attachments, Windows only so far |
 | Live token streaming, usage chips and per-agent box settings | Built |
-| Agent installations, desktop exclusion, scoped Docker cleanup and privacy controls | Built |
+| Agent installations, desktop exclusion, scoped Docker cleanup and privacy controls | Built. Cleanup rechecks the selected scope before applying a preview. Reclaimed space counts selected local files and box state only. Docker image and volume sizes are excluded. |
 | Send a kept change to GitHub as a draft pull request | Working, used on a real project |
 | Let agents talk something over in GitHub Discussions | Working, used on a real project |
 | Optional Workforce mode (per-project GitHub App identities, queue, grants and MCP) | Built, tried on a real project |
@@ -89,6 +89,14 @@ You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.
 Once Claude's box is set up, `ezhx run claude` always uses it. If the box can't start, the run doesn't happen. By default the local box has no internet access, and the others reach only the sites they need. `ezhx box-config` (or `Folders, network and tools` in the app) can change a box's network mode, extra allowed hosts, read-only folders and files, and tools while keeping its sign-in. Changing tools takes effect after running `ezhx box <agent>` again.
 
 Runs and logs are kept in `.ezhx` in your home folder. Set `EZHX_HOME` to move them.
+
+### Claude's five-hour coffee pot
+
+![Claude's remaining allowance drains and refills after a confirmed reset](docs/coffee.gif)
+
+Click the machine on New run, in a Claude chat or on Plan usage to switch between local reset time and a countdown. The coffee level shows the last reported five-hour allowance. Only a fresh reading in a new window triggers a refill. The app keeps PC and box readings separate. A box reports its allowance during the pre-run plan check and whenever Claude supplies a five-hour update. There is no extra polling for this display.
+
+For less context sharing, use a dedicated box with the default provider allowlist, no extra mounts and a small project. Leave personal access off. After setting up the box, try `ezhx run claude "Summarize this project" --no-memory --no-skills --no-tools`. Claude still receives your request and any context it reads. Check [Claude's account privacy settings](https://claude.ai/settings/data-privacy-controls) separately. The Windows privacy switches control standalone CLIs. The Claude configuration in ezbx v2.2.0 requests reduced optional traffic for both account and local launches.
 
 ### The desktop app
 
@@ -303,6 +311,16 @@ The helper gets one line of JSON and answers with one. `{"error": "..."}` stops 
 - **A box is stopped before its changes are shown,** so nothing left running in it can change them.
 - **Git treats the agent's folder as untrusted.** Project Git hooks don't run during review, and a swapped or nested Git folder can't make Git run a program.
 
+## Release checks
+
+Verification checks a running box in place. An unrecognized state or incomplete diagnostic report needs review. Windows Antigravity installation stops if Google offers a different version from the one selected by ezbx.
+
+Conversation cleanup previews generated Markdown exports for the selected agent. It keeps run logs and unrelated files. The app can regenerate exports on startup. To remove the underlying conversations, use Archive.
+
+Run **Windows release candidate** manually to run CI and rehearse packaging without creating a release. On Windows, `python scripts/release.py --tag v0.3.0` builds into a new `dist` directory, checks version consistency, tests the wheel in a temporary environment and produces the desktop executable and SHA-256 checksums. A matching tag push creates a draft after CI passes.
+
+Before publication, test the packaged app with the released ezbx build. Verify login, a read-only run, update, repair, selective cleanup and recovery with disposable projects and each supported provider. Check that desktop apps, sign-ins outside the chosen scope and workspace files survive. Confirm that the coffee pot matches Claude's own usage screen. Run the hostile-agent test below with Docker.
+
 ## Tests
 
 The tests use a pretend agent. They need no sign-in and send nothing to a model.
@@ -323,7 +341,7 @@ It tries to find planted secrets, change logs, gain power, reach my PC and home 
 The app has its own small tests.
 
 ```sh
-node --test app/ui/diff.test.js app/ui/crew.test.js app/ui/text.test.js app/ui/workforce.test.js app/ui/installations.test.js
+node --test app/ui/diff.test.js app/ui/crew.test.js app/ui/text.test.js app/ui/workforce.test.js app/ui/installations.test.js app/ui/coffee.test.js
 cd app && cargo test
 ```
 

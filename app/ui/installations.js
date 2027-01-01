@@ -19,12 +19,12 @@ const Installs = (() => {
 
   const CATEGORY_META = [
     { id: 'cli_binary', label: 'Managed Windows CLI executable', note: 'Only removes ezhx’s private CLI folder. External and desktop apps stay.' },
-    { id: 'temp_cache', label: 'Download caches and temporary files', note: 'Removes cached release metadata and ezhx staging folders.' },
-    { id: 'conversation_history', label: 'Saved conversation history (opt-in)', note: 'Preserved by default. Check only to erase this provider’s saved history.' },
+    { id: 'temp_cache', label: 'Release check cache', note: 'Clears shared release metadata. Active staging folders stay.' },
+    { id: 'conversation_history', label: 'Exported conversations (opt-in)', note: 'Removes only generated Markdown copies. Saved runs remain and can recreate the files on startup. Use Archive to delete saved chats.' },
     { id: 'docker_containers', label: 'Docker containers and networks', note: 'Stops the box and removes its containers and networks. Keeps workspace and volume.' },
     { id: 'docker_volumes', label: 'Docker home volume', note: 'Erases in-box provider sign-in, configuration and history. Workspace stays.' },
     { id: 'docker_images', label: 'Eligible Docker box images', note: 'Removes only images not shared with other boxes or containers. Build cache stays.' },
-    { id: 'docker_remove', label: 'Remove Docker box and state', note: 'Removes box configuration, snapshots and state. Keeps workspace and unrelated projects.' },
+    { id: 'docker_remove', label: 'Remove Docker box and state', note: 'Also select containers and home volume. Erases sign-in, snapshots, state and configuration.' },
   ];
 
   const PRIVACY_META = [
@@ -143,7 +143,7 @@ const Installs = (() => {
     if (cleanupOpen !== key) return '';
     const chosen = new Set(cleanupCats[key] ?? defaultCats(key, r));
     return `<div class="inst-panel"><h3>Selective cleanup</h3>
-      <p class="note">Choose exact categories to remove. Credentials, provider configuration, custom skills, desktop apps and unrelated Docker projects are protected.</p>
+      <p class="note">Clean one Docker category at a time unless removing the box. Host credentials and desktop apps stay protected.</p>
       <div class="inst-cats">
         ${CATEGORY_META.filter(cat => key !== 'local' || cat.id !== 'cli_binary').map(cat => {
           const disabled = cat.id.startsWith('docker_') && !r.configured;

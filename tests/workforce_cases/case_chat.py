@@ -126,13 +126,16 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(self.prompts, [])
 
     def test_stop_ends_the_real_process_and_blocks_a_second_message(self):
-        code = "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); time.sleep(60)"
+        ready = self.chats.folder / "child-ready"
+        child = f"import pathlib,time; pathlib.Path({str(ready)!r}).touch(); time.sleep(60)"
+        code = f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{child!r}]); time.sleep(60)"
         with patch.object(chat, "command_for", return_value=([sys.executable, "-c", code], "")):
             self.chats.send("game", "ada", "Hi")
             self.assertIn("still replying", self.chats.send("game", "ada", "Hi again"))
             end = time.time() + 10
-            while not self.chats._running[("game", "ada")]["process"] and time.time() < end:
+            while not ready.exists() and time.time() < end:
                 time.sleep(.01)
+            self.assertTrue(ready.exists(), "child failed to start")
             process = self.chats._running[("game", "ada")]["process"]
             self.chats.stop("game", "ada")
             process.wait(10)

@@ -36,7 +36,7 @@ def is_desktop_bundled(kind, path):
     if kind == "codex":
         return "windowsapps" in parts or "openai.codex" in norm
     if kind == "claude":
-        return "anthropicclaude" in parts or "claude-desktop" in parts or "windowsapps" in parts
+        return "/programs/claude/" in norm or "anthropicclaude" in parts or "claude-desktop" in parts or "windowsapps" in parts
     if kind == "agy":
         return ("programs" in parts and "antigravity" in parts) or norm.endswith("/antigravity.exe")
     return False
@@ -89,7 +89,8 @@ def find(name):
             record = json.loads((folder / "install.json").read_text(encoding="utf-8"))
             binary = (folder / record["exe"]).resolve()
             if (record["kind"] == name and binary.name.lower() == name + ".exe"
-                    and binary.is_relative_to(folder.resolve()) and binary.is_file()):
+                    and folder.resolve() == default_home().resolve() / "cli" / name
+                    and not is_desktop_bundled(name, binary) and binary.is_relative_to(folder.resolve()) and binary.is_file()):
                 return str(binary)
         except (OSError, KeyError, ValueError, TypeError):
             pass
@@ -131,10 +132,34 @@ def _windows_program(name):
     return None
 
 
+def track_tree(process):
+    """Keep descendants together even when taskkill cannot enumerate them."""
+    if os.name != "nt":
+        return
+    import weakref
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    handle = wintypes.HANDLE(kernel.CreateJobObjectW(None, None))
+    if handle and kernel.AssignProcessToJobObject(handle, wintypes.HANDLE(int(process._handle))):
+        process._ezhx_job = kernel, handle
+        weakref.finalize(process, kernel.CloseHandle, handle)
+        return
+    if handle:
+        kernel.CloseHandle(handle)
+    return None
+
+
 def stop_tree(process):
     """End a program and everything it started. Elsewhere than Windows, it needs a session of its own."""
     if os.name == "nt":
+        job = getattr(process, "_ezhx_job", None)
+        if job and job[0].TerminateJobObject(job[1], 1):
+            return
         subprocess.run([find("taskkill") or "taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        if process.poll() is None:
+            process.kill()
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -152,6 +177,7 @@ class Process:
                                              stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **own_group)
         except OSError as error:
             raise HarnessError(f"{os.path.basename(command[0])} couldn't start.") from error
+        track_tree(self._process)
         self._lines, self._errors, self._stopping = queue.Queue(), deque(maxlen=20), threading.Lock()
         self._readers = [threading.Thread(target=self._read, daemon=True), threading.Thread(target=self._read_errors, daemon=True)]
         for reader in self._readers:

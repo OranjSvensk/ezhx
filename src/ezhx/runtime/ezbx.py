@@ -265,12 +265,21 @@ class Box:
             raise HarnessError("The box couldn't be built.")
 
     def problems(self):
-        """Start the box, have ezbx check it, and stop it again. Returns what needs attention."""
-        with self.up():
+        """Check a running box in place. Only stop a box started for this check."""
+        with self.up(diagnostic=True):
             try:
                 done = subprocess.run([*program(), "doctor", "--box", self.name, "--json"], env=self.env, capture_output=True, text=True, encoding="utf-8",
                                       errors="replace", stdin=subprocess.DEVNULL, timeout=300, creationflags=NO_WINDOW)
                 checks = json.loads(done.stdout)["checks"]
+                if not isinstance(checks, list) or not checks or any(
+                    not isinstance(row, dict) or row.get("status") not in ("pass", "warn", "fail", "skip")
+                    for row in checks
+                ):
+                    raise HarnessError("ezbx returned an incomplete diagnostic report.")
+                if not any(row["status"] != "skip" for row in checks):
+                    raise HarnessError("ezbx skipped every diagnostic check.")
+                if done.returncode and not any(row["status"] == "fail" for row in checks):
+                    raise HarnessError("ezbx diagnostics did not finish successfully.")
                 return [{name: str(each.get(name) or "") for name in ("status", "name", "detail", "fix")} for each in checks if each["status"] in ("warn", "fail")]
             except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
                 raise HarnessError("ezbx couldn't check the box.") from None
@@ -299,13 +308,21 @@ class Box:
             self._ask("box", "update", "--box", self.name, "--clear-board")
 
     @contextmanager
-    def up(self, gate=None):
+    def up(self, gate=None, *, diagnostic=False):
         """The box, started fresh and stopped at the end whatever happens."""
         if not self.is_set_up:
             raise HarnessError(f"Set the box up first: ezhx box {self.kind}")
         self.check_version()
         with self.hold():
-            self._stop()  # one left behind by a crash
+            if diagnostic:
+                state = self.state()
+                if state == "running":
+                    yield self
+                    return
+                if state != "stopped":
+                    raise HarnessError(f"Cannot verify box in state {state}.")
+            else:
+                self._stop()  # one left behind by a crash
             try:
                 self._route(gate)
                 self._ask("start", "--box", self.name)

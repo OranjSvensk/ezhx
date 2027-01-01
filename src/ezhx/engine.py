@@ -86,7 +86,7 @@ class Engine:
         return abilities, {**packed, **past}, hint, folder
 
     def run(self, agent, prompt, project, approver, *, write=False, model=None, effort=None, base="HEAD", into=None, no_box=False, light=False,
-            images=(), abilities=(), servers=None, trust_agent=None, workforce=False, show=lambda event: None, notice=lambda text: None, began=lambda run_id, record: None, stop=None):
+            images=(), abilities=(), servers=None, trust_agent=None, workforce=False, show=lambda event: None, notice=lambda text: None, plan=lambda boxed, limits, extra: None, began=lambda run_id, record: None, stop=None):
         """Run an agent from its prompt to its ending. Returns the run's ID, and its copy's record if there is something to look at."""
         here = self.outside(no_box, into)
         abilities = self._validate_run(agent, prompt, model, effort, abilities, light, here)
@@ -127,8 +127,12 @@ class Engine:
         else:
             self.work.make_room(boxed)
         try:
-            with (tools.Gate(wanted, notice) if wanted else nullcontext()) as gate, provider.ready(**({"gate": gate} if full else {})):
-                self._check_plan(provider, boxed, model, notice)
+            with (
+                Box(self.store, agent).hold() if not boxed else nullcontext(),
+                tools.Gate(wanted, notice) if wanted else nullcontext() as gate,
+                provider.ready(**({"gate": gate} if full else {})),
+            ):
+                self._check_plan(provider, boxed, model, notice, plan if agent == "claude" else None)
                 if stop and stop.is_set():
                     raise HarnessError("Stopped before it began.")
                 if not into:
@@ -179,10 +183,12 @@ class Engine:
             pass  # it stays open, and nothing in it is lost
 
     @staticmethod
-    def _check_plan(provider, boxed, model, notice):
+    def _check_plan(provider, boxed, model, notice, plan=None):
         if boxed == "local":
             return  # nothing to pay for
         found = provider.usage()
+        if plan and found:
+            plan(bool(boxed), found.get("limits", []), bool(found.get("extra")))
         if not found or not found["limits"]:
             notice("Your plan's usage couldn't be checked, so watch for extra charges.")
         elif any(each["used"] >= 100 and counts(each, model) for each in found["limits"]):

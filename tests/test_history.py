@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from ezhx import history
+from ezhx import history, maintenance
 from ezhx.core.model import Event, HarnessError, RunSpec
 from ezhx.core.store import Store
 from ezhx.providers.paths import handed
@@ -31,6 +31,27 @@ class HistoryTests(InABox):
 
     def files(self):
         return sorted(path.relative_to(self.home / "history").as_posix() for path in (self.home / "history").rglob("*.md"))
+
+    def test_cleanup_only_removes_selected_generated_exports(self):
+        for agent in history.NAMES:
+            store, work, _ = self.spoken(agent, repo=str(self.top / 'project'))
+        self.assertEqual(maintenance.history_entries(store, "agy"), [])
+        history.sync(store, work)
+        exports = {agent: maintenance.history_entries(store, agent) for agent in history.NAMES}
+        for agent, paths in exports.items():
+            self.assertEqual(len(paths), 1)
+            self.assertEqual(paths[0].parent.name, history.NAMES[agent])
+        note = exports["agy"][0].with_name("personal.md")
+        note.write_text("keep")
+        cats = ["conversation_history"]
+        plan = maintenance.manage(store, "agy", "cleanup_preview", categories=cats)
+        self.assertEqual(len(plan["items"]), 1)
+        maintenance.manage(store, "agy", "cleanup_apply", "agy", plan["planId"], categories=cats)
+        self.assertFalse(exports["agy"][0].exists())
+        self.assertTrue(all(paths[0].exists() for agent, paths in exports.items() if agent != "agy"))
+        self.assertEqual(note.read_text(), "keep")
+        history.sync(store, work)
+        self.assertTrue(exports["agy"][0].exists())
 
     def test_each_agent_has_its_own_folder_for_a_project(self):
         app = self.app()

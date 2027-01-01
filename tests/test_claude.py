@@ -131,6 +131,16 @@ class SessionTests(ClaudeTest):
         self.assertIn("isn't signed in with a plan", run["detail"])
         self.assertNotIn("prompt", self.noted())
 
+    def test_only_five_hour_usage_streams_without_persistence(self):
+        work = self.top / "coffee"
+        work.mkdir()
+        seen = []
+        run = runner.run(self.store, RunSpec("claude", "Check", work, "write", None),
+                         self.claude("coffee").open, FakeApprover(), show=seen.append)
+        self.assertEqual([e.data for e in seen if e.kind == "plan_live"],
+                         [{"label": "5 hours", "used": 72, "resets": 1900000000000}])
+        self.assertFalse(any(e["kind"] == "plan_live" for e in self.store.events(run)))
+
     def test_problems_end_the_run(self):
         for mode, detail in (("extra-tool", "doesn't allow"), ("overage", "paid extra usage began"), ("fails", "Limit reached"), ("closes", "something broke")):
             with self.subTest(mode):

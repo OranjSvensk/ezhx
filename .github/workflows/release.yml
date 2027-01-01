@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Ryan Ven
+# SPDX-License-Identifier: Apache-2.0
+name: Windows release candidate
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Build and verify installed engine and desktop package
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            python scripts/release.py --tag $env:GITHUB_REF_NAME
+          } else {
+            python scripts/release.py
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content dist/SHA256SUMS.txt
+      - name: Stage a draft for review
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $wheel = (Get-Item dist/ezhx-*.whl).FullName
+          gh release create $env:GITHUB_REF_NAME --verify-tag --draft --generate-notes --title "ezhx $env:GITHUB_REF_NAME" dist/ezhx-app.exe $wheel dist/SHA256SUMS.txt

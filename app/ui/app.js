@@ -46,6 +46,16 @@ function hear(line) {
   const live = S.live[found.ticket];
   if (found.event === 'finished') ended.add(found.ticket);
   if (!live) return;
+  if (live.agent === 'claude' && found.event === 'plan') {
+    live.coffeeSource = found.boxed ? 'box' : 'pc';
+    if (found.boxed) S.boxPlan = { limits: found.limits, extra: found.extra };
+    Coffee.update(live.coffeeSource, found.limits);
+    return;
+  }
+  if (found.event === 'run' && found.kind === 'plan_live') {
+    if (live.agent === 'claude') Coffee.update(live.coffeeSource || (live.here || !S.data.boxes.claude ? 'pc' : 'box'), [found.data]);
+    return;
+  }
   if (found.event === 'notice') live.notices.push(found.text);
   if (found.event === 'began') {
     const key = keyOf(live);
@@ -322,7 +332,7 @@ function conversation(group) {
   const first = live && !live.run ? mine(live.prompt, live.images, live.abilities, live.model || live.effort ? label(group.agent, live) : '') : '';
   const stream = live?.streaming ? `<div class="say streaming" id="stream">${Text.html(live.streaming, esc)}</div>` : '';
   const liveChip = live?.liveUsage ? `<div class="usage-chip mono" id="live-usage">${esc(fmtUsage(live.liveUsage, true))}</div>` : '';
-  return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(called(group.agent, group))}${group.box ? ' in its box' : group.here ? ' on this PC' : ', without a box'} · ${esc(folder(group.project))}${tokens ? ` · <span class="mono">${fmtTokens(tokens)} tok</span>` : ''}</p></div>${group.here ? '<span class="tag open" title="This run isn’t in a box, so a command you allow can reach anything you can">On this PC</span>' : ''}${live ? '<button class="bad" id="stop">Stop</button>' : canPut(group) ? `<span class="acts">${group.archived ? `<button class="show" data-back="${esc(group.key)}" aria-label="Take it out of the archive" title="Take it out of the archive">${icon('undo')}</button>` : `<button class="show" data-put="${esc(group.key)}" aria-label="Archive this chat" title="Archive">${icon('store')}</button>`}<button class="show" data-delete="${esc(group.key)}" aria-label="Delete this chat" title="Delete">${icon('bin')}</button></span>` : ''}</header>${tabs(group)}
+  return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(called(group.agent, group))}${group.box ? ' in its box' : group.here ? ' on this PC' : ', without a box'} · ${esc(folder(group.project))}${tokens ? ` · <span class="mono">${fmtTokens(tokens)} tok</span>` : ''}</p></div>${group.agent === 'claude' ? Coffee.slot(group.box || live?.coffeeSource === 'box') : ''}${group.here ? '<span class="tag open" title="This run isn’t in a box, so a command you allow can reach anything you can">On this PC</span>' : ''}${live ? '<button class="bad" id="stop">Stop</button>' : canPut(group) ? `<span class="acts">${group.archived ? `<button class="show" data-back="${esc(group.key)}" aria-label="Take it out of the archive" title="Take it out of the archive">${icon('undo')}</button>` : `<button class="show" data-put="${esc(group.key)}" aria-label="Archive this chat" title="Archive">${icon('store')}</button>`}<button class="show" data-delete="${esc(group.key)}" aria-label="Delete this chat" title="Delete">${icon('bin')}</button></span>` : ''}</header>${tabs(group)}
   <div class="chat" id="chat">${group.runs.map(run => log(run.id, group.agent)).join('')}${first}${(live?.notices ?? []).map(text => `<p class="step">${icon('info')}${esc(text)}</p>`).join('')}${stream}${liveChip}${live?.question ? question(live.question, group.here) : live && !live.streaming && !Crew.look.crew ? `<p class="step live" role="status"><i class="dot"></i>${live.run ? 'Working' : 'Getting ready'}</p>` : ''}${waiting ? `<div class="queued">${mine(waiting.words, waiting.images.length)}<p class="step">Goes when this is done. <button type="button" class="link" id="unqueue">Take it back</button></p></div>` : ''}</div>
   <div class="box">${perch(group)}<form class="compose" id="reply" data-ledge="reply">${attached()}<textarea id="more" rows="1" aria-label="Message" placeholder="${live ? waiting ? 'Add to your next message' : 'Write your next message. It goes when this one is done' : group.workspace ? 'Reply' : 'Start a new chat in this project'}" ${off ? 'disabled' : ''}>${field('more')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files" ${off ? 'disabled' : ''}>${icon('clip')}</button><span class="step">${icon('box')}${esc(boxBadge(group))}</span>${pickModel(group.agent, group)}<label class="switch"><input type="checkbox" id="reply-write" ${canWrite(group) ? 'checked' : ''}>Can make changes</label><button class="go" ${off ? 'disabled' : ''}>${live ? 'Send next' : 'Send'}</button></div>${live ? queuedAccess(group) : uses([group.agent], group.project, group.here)}${!live && group.here && group.agent === 'codex' ? lighter() : ''}</form></div></section>`;
 }
@@ -533,10 +543,11 @@ const bills = key => S.billing[key] ? `<br><span class="${S.billing[key].days <=
 
 function start() {
   return `<section class="start"><div><h1>What should be done?</h1>
+  ${S.pick.includes('claude') ? Coffee.slot(!S.here && S.data.boxes.claude) : ''}
   ${S.data.projects.length ? `<form class="compose" id="begin" data-ledge="begin">${attached()}<textarea id="draft" rows="3" aria-label="What should be done" placeholder="Describe a change, or ask a question about the project. Type @ to mention a file">${field('draft')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files">${icon('clip')}</button><select id="project" aria-label="Project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === S.project ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select>${S.pick.map(agent => pickModel(agent)).join('')}<select id="where" aria-label="Where it runs"><option value="box">In its box</option><option value="here" ${S.here ? 'selected' : ''}>On this PC</option></select><label class="switch"><input type="checkbox" id="write" ${S.write ? 'checked' : ''}>Can make changes</label><button class="go" ${S.data.paused ? 'disabled' : ''}>${S.pick.length > 1 ? `Start ${S.pick.length} runs` : 'Start'}</button></div>${uses(S.pick, S.project)}${S.here ? `<p class="open-air">${icon('info')}<span><b>No box around this one.</b> It works in a copy of the project and asks before edits and commands. But a command you allow can reach anything on this PC, and it may read files without asking.</span></p>${S.pick.includes('codex') ? lighter() : ''}` : ''}</form>`
     : '<p>Add a project to begin. It has to be a folder that uses Git. Agents only ever work on a copy of it.</p><div class="row"><button class="go" id="add">Add a project</button></div>'}
   <div class="who" role="group" aria-label="Agents">${Object.entries(AGENTS).map(([key, each]) => {
-    const all = S.usage[key]?.limits ?? [], week = all.find(limit => /week/i.test(limit.label)) ?? all[0], tired = week && week.used >= 85;
+    const all = (key === 'claude' && !S.here && S.data.boxes.claude ? S.boxPlan : S.usage[key])?.limits ?? [], week = all.find(limit => /week/i.test(limit.label)) ?? all[0], tired = week && week.used >= 85;
     const pose = !ready(key) || S.data.paused ? 'sleep' : tired ? 'tired' : S.pick.includes(key) ? 'idle' : 'sleep';
     return `<div class="card">${tier(key)}<button type="button" data-pick="${key}" aria-pressed="${S.pick.includes(key)}" ${ready(key) ? '' : 'disabled'}>${mark(key, pose, 2)}<b>${esc(called(key))}</b><small>${!ready(key) ? S.here ? 'Only runs in its box' : 'Set up its box first' : key === 'local' ? 'Free, on this PC' : week ? `${100 - Math.round(week.used)}% ${/week/i.test(week.label) ? 'of the week ' : ''}left` : ' '}${bills(key)}</small></button></div>`;
   }).join('')}</div><p class="note">Pick more than one to give them the same job and compare. Each works on its own copy of the project.</p></div></section>`;
@@ -548,8 +559,8 @@ function usage() {
     return `<div class="meter"><span>${esc(limit.label.replace('Gemini, ', '').replace('other models, ', 'Others, '))}</span><div><i class="${limit.used > 85 ? 'hot' : ''}" data-width="${Math.min(100, Math.max(0, Number(limit.used) || 0))}"></i></div><span>${Math.round(limit.used)}% used${reset ? `, resets ${esc(reset)}` : ''}</span></div>`;
   };
   return `<section class="page"><div><h1>Plan usage</h1>${Object.entries(AGENTS).map(([key, each]) => {
-    const found = S.usage[key];
-    return `<div class="plan"><h2>${mark(key)}${esc(called(key))}${tier(key)}<small>${key === 'local' ? 'On this PC, no internet' : ''}</small></h2>${key === 'local' ? '<p class="step">No limits.</p>' : found?.limits?.length ? found.limits.map(line).join('') : `<p class="step">${found === undefined ? 'Checking…' : 'Usage isn’t available right now.'}</p>`}${found?.extra ? `<p class="step">${icon('info')}Paid extra usage is on in your account. Nothing starts once a limit is full.</p>` : ''}${key === 'local' ? '' : `<div class="row wrap bill"><label>Next billing date<input type="date" id="bill-${key}" data-bill="${key}" value="${esc(S.billing[key]?.next ?? '')}"></label><label>Billed<select id="every-${key}" data-every="${key}"><option value="month">Monthly</option><option value="year" ${S.billing[key]?.every === 'year' ? 'selected' : ''}>Yearly</option></select></label>${S.billing[key] ? `<span class="step ${S.billing[key].days <= 3 ? 'need' : ''}">${esc(soon(S.billing[key].days).replace(/^./, c => c.toUpperCase()))}</span>` : ''}</div>`}</div>`;
+    const found = key === 'claude' && !S.here && S.data.boxes.claude ? S.boxPlan : S.usage[key];
+    return `<div class="plan"><h2>${mark(key)}${esc(called(key))}${tier(key)}<small>${key === 'local' ? 'On this PC, no internet' : ''}</small></h2>${key === 'claude' ? Coffee.slot(!S.here && S.data.boxes.claude) : ''}${key === 'local' ? '<p class="step">No limits.</p>' : found?.limits?.length ? found.limits.filter(limit => key !== 'claude' || limit.label !== '5 hours').map(line).join('') : `<p class="step">${key === 'claude' && !S.here && S.data.boxes.claude ? 'The next boxed run checks this account.' : found === undefined ? 'Checking…' : 'Usage isn’t available right now.'}</p>`}${found?.extra ? `<p class="step">${icon('info')}Paid extra usage is on in your account. Nothing starts once a limit is full.</p>` : ''}${key === 'local' ? '' : `<div class="row wrap bill"><label>Next billing date<input type="date" id="bill-${key}" data-bill="${key}" value="${esc(S.billing[key]?.next ?? '')}"></label><label>Billed<select id="every-${key}" data-every="${key}"><option value="month">Monthly</option><option value="year" ${S.billing[key]?.every === 'year' ? 'selected' : ''}>Yearly</option></select></label>${S.billing[key] ? `<span class="step ${S.billing[key].days <= 3 ? 'need' : ''}">${esc(soon(S.billing[key].days).replace(/^./, c => c.toUpperCase()))}</span>` : ''}</div>`}</div>`;
   }).join('')}<p class="note">The agents’ own programs don’t say when you’re billed, so type each date in once. It moves on by itself after that.</p></div></section>`;
 }
 
@@ -1237,6 +1248,7 @@ function paint() {
   else if (before) for (const each of [...$('chat')?.children ?? []].slice(before)) each.classList.add('fresh');
   if (same && !asking) main.querySelector('.ask')?.classList.add('fresh');
   seat();
+  Coffee.paint();
   for (const bar of main.querySelectorAll('[data-width]')) bar.style.width = `${bar.dataset.width}%`;
   main.querySelector('.list').scrollTop = list;
   if (same) for (const [id, top] of tops) if ($(id)) $(id).scrollTop = top;
@@ -1286,7 +1298,11 @@ function measure() {
   if (Date.now() - measured < 60000) return;
   measured = Date.now();
   for (const agent of Object.keys(AGENTS)) if (agent !== 'local') {
-    call('usage', { agent }).then(found => { S.usage[agent] = found; }, () => { S.usage[agent] = null; }).then(draw);
+    if (agent === 'claude' && !S.here && S.data.boxes.claude) continue;
+    call('usage', { agent }).then(found => {
+      S.usage[agent] = found;
+      if (agent === 'claude') Coffee.update('pc', found?.limits);
+    }, () => { S.usage[agent] = null; }).then(draw);
     if (!S.checks[agent]) call('check', { agent }).then(found => { S.checks[agent] = found; draw(); }, () => {});
   }
 }

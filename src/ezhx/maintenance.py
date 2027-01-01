@@ -7,6 +7,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -15,6 +16,7 @@ import urllib.request
 
 from .core.model import HarnessError
 from .core.store import put
+from .privacy import PRIVACY_DEFAULTS, claude_env, privacy_flags
 from .process import NO_WINDOW, child_env, detect_desktop_app, find, is_desktop_bundled
 from .runtime.ezbx import BOXES, SIGN_IN, Box, program
 
@@ -27,16 +29,10 @@ PACKAGES = {"codex": "@openai/codex", "claude": "@anthropic-ai/claude-code"}
 GOOGLE = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_amd64.json"
 VERSION = re.compile(r"\d+(?:\.\d+){1,4}")
 TELEMETRY_NOTICE = (
+    "These switches apply to standalone CLIs. Claude boxes use the privacy defaults bundled with ezbx. "
     "Docker isolation protects local host files and restricts network egress to approved provider domains, "
     "but does not eliminate provider-side telemetry on requests sent to allowed provider domains."
 )
-PRIVACY_DEFAULTS = {
-    "claude_disable_telemetry": True,
-    "claude_disable_nonessential": True,
-    "codex_disable_analytics": True,
-    "codex_disable_update_check": True,
-    "agy_disable_auto_update": True,
-}
 CLEANUP_CATEGORIES = (
     "cli_binary",
     "temp_cache",
@@ -57,8 +53,7 @@ def read(path):
 
 
 def privacy_policy(store):
-    saved = read(store.home / "privacy.json")
-    return {key: bool(saved.get(key, default)) for key, default in PRIVACY_DEFAULTS.items()}
+    return privacy_flags(store.home)
 
 
 def save_privacy(store, updates):
@@ -109,13 +104,16 @@ def ezbx_info():
         return {"found": False, "path": None, "version": None, "contractVersion": None, "features": [], "error": str(error)}
 
 
-def windows_version(path):
+def windows_version(path, kind):
     """Detect the actual installed Windows CLI version; return None when unavailable."""
     if not path or not Path(path).is_file():
         return None
     try:
+        env = child_env()
+        if kind == "claude":
+            env.update(claude_env())
         done = subprocess.run([path, "--version"], stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", env=child_env(),
+                              text=True, encoding="utf-8", errors="replace", env=env,
                               timeout=8, creationflags=NO_WINDOW)
         text = (done.stdout or "") + "\n" + (done.stderr or "")
         match = VERSION.search(text)
@@ -220,16 +218,12 @@ def docker_inspect(box, probe_versions=False, rt=None):
 
 
 def history_entries(store, kind):
-    """Return history directories belonging to this provider (preserved by default)."""
-    root = store.home / "history"
-    found = []
-    if not root.is_dir():
-        return found
-    for proj in sorted(root.iterdir()):
-        candidate = proj / kind
-        if candidate.is_dir():
-            found.append(candidate)
-    return found
+    from .history import exported_files
+    from .workspace import Workspaces
+
+    if not (store.home / "history").is_dir():
+        return []
+    return sorted(set(exported_files(store, Workspaces(store), kind)))
 
 
 def temp_cache_paths(store, kind):
@@ -238,11 +232,6 @@ def temp_cache_paths(store, kind):
     cache_file = store.home / "agent-updates.json"
     if cache_file.is_file():
         found.append(cache_file)
-    cli_root = store.home / "cli"
-    if cli_root.is_dir():
-        for entry in sorted(cli_root.iterdir()):
-            if entry.is_dir() and entry.name not in SIGN_IN and entry.name.startswith("tmp"):
-                found.append(entry)
     return found
 
 
@@ -254,7 +243,7 @@ def protected_summary(store, kind, desktop):
     items = [
         {"name": "Desktop application", "detail": desktop["path"] if desktop["detected"] else "Not detected", "protected": True},
         {"name": "Saved credentials & provider config", "detail": "Host provider profiles (~/.claude, ~/.codex, ~/.gemini) are never removed by ezhx.", "protected": True},
-        {"name": "Conversation history", "detail": f"{len(hist)} project folder(s), {hist_bytes / 1024:.1f} KB (kept by default)", "protected": True},
+        {"name": "Conversation history", "detail": f"{len(hist)} exported file(s), {hist_bytes / 1024:.1f} KB (kept by default)", "protected": True},
         {"name": "Custom skills", "detail": str(skills) if skills.exists() else "No custom skills folder", "protected": True},
         {"name": "Repositories, handoffs & Workforce credentials", "detail": "Never touched by cleanup.", "protected": True},
         {"name": "Unrelated Docker workloads & build cache", "detail": "Global Docker prune is never used.", "protected": True},
@@ -284,9 +273,9 @@ def inventory(store, online=False, probe_versions=False):
         if path and is_desktop_bundled(kind, path):
             path = None
         win_status = "managed" if receipt.get("kind") == kind else ("external" if path else "missing")
-        installed_win_ver = receipt.get("version") if win_status == "managed" else (windows_version(path) if path else None)
+        installed_win_ver = receipt.get("version") if win_status == "managed" else (windows_version(path, kind) if path else None)
         if win_status == "managed" and path and not installed_win_ver:
-            installed_win_ver = windows_version(path)
+            installed_win_ver = windows_version(path, kind)
         cli_size = folder_stats(folder)[0] if folder.is_dir() else 0
         row_key = "claude" if kind == "local" else kind
         row = dict(rows.get(row_key) or {"id": row_key, "pinned": None, "status": "unavailable", "detail": catalog_error or "Release check unavailable"})
@@ -335,25 +324,36 @@ def inventory(store, online=False, probe_versions=False):
     }
 
 
+def google_release(version):
+    """Only accept the Windows build selected by the bundled catalog."""
+    try:
+        with urllib.request.urlopen(GOOGLE, timeout=25) as response:
+            info = json.loads(response.read(32768))
+    except (ValueError, OSError) as error:
+        raise HarnessError("Could not verify the Google release. Nothing was installed.") from error
+    if not isinstance(info, dict) or info.get("version") != version:
+        raise HarnessError(f"Google did not offer the ezbx version ({version}). Existing installation kept.")
+    url, digest = info.get("url"), info.get("sha512")
+    if (not isinstance(url, str) or not isinstance(digest, str)
+            or not re.fullmatch(r"[0-9a-fA-F]{128}", digest)
+            or not re.fullmatch(r"https://storage\.googleapis\.com/antigravity-public/antigravity-cli/" +
+                                re.escape(version) + r"-[0-9]+/windows-x64/cli_windows_x64\.exe", url)):
+        raise HarnessError("Unexpected Google release. Nothing was installed.")
+    return url, digest.lower()
+
+
 def stage_windows(kind, version, stage):
     if os.name != "nt" or platform.machine().lower() not in ("amd64", "x86_64"):
         raise HarnessError("Managed Windows installs currently require Windows x64.")
     if kind == "agy":
-        with urllib.request.urlopen(GOOGLE, timeout=25) as response:
-            info = json.loads(response.read(32768))
-        version = info["version"]
-        url = info["url"]
-        if not VERSION.fullmatch(version) or not re.fullmatch(
-                r"https://storage\.googleapis\.com/antigravity-public/antigravity-cli/" +
-                re.escape(version) + r"-[0-9]+/windows-x64/cli_windows_x64\.exe", url):
-            raise HarnessError("Unexpected Google release. Nothing was installed.")
+        url, expected = google_release(version)
         exe = stage / "agy.exe"
         digest = hashlib.sha512()
         with urllib.request.urlopen(url, timeout=90) as response, exe.open("xb") as target:
             while chunk := response.read(1024 * 1024):
                 target.write(chunk)
                 digest.update(chunk)
-        if digest.hexdigest() != info["sha512"].lower():
+        if digest.hexdigest() != expected:
             raise HarnessError("Google download checksum mismatch.")
     else:
         node = find("node")
@@ -394,7 +394,9 @@ def windows(store, kind, remove):
     if remove and not existing:
         raise HarnessError("No managed install. Remove external programs with their own installer.")
     with tempfile.TemporaryDirectory(dir=base) as work:
-        stage, old = Path(work) / "new", Path(work) / "previous"
+        stage, old = Path(work) / "new", base / (kind + ".rollback")
+        if os.path.lexists(old):
+            raise HarnessError(f"Resolve the saved installation at {old} first.")
         if not remove:
             stage.mkdir()
             version = stage_windows(kind, catalog(store)[0][kind]["pinned"], stage)
@@ -407,6 +409,8 @@ def windows(store, kind, remove):
                 if existing:
                     old.rename(folder)
                 raise
+        if existing:
+            shutil.rmtree(old)
     return {"message": "Managed CLI removed." if remove else f"Windows CLI installed ({version})."}
 
 
@@ -458,7 +462,44 @@ def _verify_box_config(box):
         raise HarnessError("Box configuration does not match this workspace.")
 
 
-def _cleanup_preview(store, box, categories):
+def _manifest(store, path):
+    """Bind every entry, including empty directories. Never walk redirected paths."""
+    root = store.home.resolve()
+    digest = hashlib.sha256()
+
+    def visit(item):
+        info = item.lstat()
+        if (stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or item.resolve(strict=True) != root / item.relative_to(store.home)):
+            raise HarnessError("Cleanup refused a redirected path.")
+        digest.update(json.dumps([str(item), info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns]).encode())
+        if stat.S_ISDIR(info.st_mode):
+            for child in sorted(item.iterdir()):
+                visit(child)
+        elif stat.S_ISREG(info.st_mode):
+            with item.open("rb") as source:
+                digest.update(hashlib.file_digest(source, "sha256").digest())
+        else:
+            raise HarnessError("Unexpected cleanup entry.")
+
+    visit(path)
+    return digest.hexdigest()
+
+
+def _docker_scope(categories):
+    selected = set(categories)
+    if "docker_remove" in selected:
+        if not {"docker_containers", "docker_volumes"} <= selected:
+            raise HarnessError("Removing a box requires selecting containers and the home volume too.")
+        return ["--remove-config"] + ([] if "docker_images" in selected else ["--keep-images"])
+    if len(selected) != 1:
+        raise HarnessError("Preview containers, volumes and images separately to keep box state.")
+    return [{"docker_containers": "--containers-only", "docker_volumes": "--home-only",
+             "docker_images": "--builds-only"}[selected.pop()]]
+
+
+def _cleanup_preview(store, box, categories, targets=None):
+    targets = [] if targets is None else targets
     if not categories:
         raise HarnessError("Choose at least one cleanup category.")
     unknown = set(categories) - set(CLEANUP_CATEGORIES)
@@ -469,7 +510,7 @@ def _cleanup_preview(store, box, categories):
     if docker_cats and not box.is_set_up:
         raise HarnessError("Select a configured box for Docker cleanup.")
 
-    items, entries, kept, bind_entries = [], [], [], []
+    items, kept, bind_entries = [], [], []
     by_cat = {}
     bytes_before = 0
     ezbx_plan_id = ""
@@ -481,78 +522,73 @@ def _cleanup_preview(store, box, categories):
         if box.kind in SIGN_IN and folder.exists():
             if read(folder / "install.json").get("kind") != box.kind:
                 raise HarnessError("Unrecognized Windows installation. No files changed.")
-            sz, files, mtime = folder_stats(folder)
+            sz, files, _ = folder_stats(folder)
             bytes_before += sz
             line = f"windows   {folder} ({files} files, {sz / 1048576:.1f} MB)"
             items.append(line)
             by_cat["cli_binary"] = [line]
-            bind_entries.append(f"cli_binary:{folder}:{files}:{sz}:{mtime}")
+            signature = _manifest(store, folder)
+            targets.append(("cli_binary", folder, signature))
+            bind_entries.append(f"cli_binary:{folder}:{signature}")
         else:
             kept.append("Windows CLI: no managed install present (external and desktop apps are never removed).")
 
     if "temp_cache" in cats:
         cache_items = []
         for p in temp_cache_paths(store, box.kind):
-            sz, files, mtime = folder_stats(p)
+            sz, files, _ = folder_stats(p)
             bytes_before += sz
             line = f"cache     {p} ({files} file(s), {sz / 1024:.1f} KB)"
             items.append(line)
             cache_items.append(line)
-            bind_entries.append(f"temp_cache:{p}:{files}:{sz}:{mtime}")
+            signature = _manifest(store, p)
+            targets.append(("temp_cache", p, signature))
+            bind_entries.append(f"temp_cache:{p}:{signature}")
         if cache_items:
             by_cat["temp_cache"] = cache_items
         else:
             kept.append("Download caches: none present.")
 
     if "conversation_history" in cats:
+        kept.append("Run logs remain. The app can recreate exported files on startup.")
         hist_items = []
         for p in history_entries(store, box.kind):
-            sz, files, mtime = folder_stats(p)
+            sz, files, _ = folder_stats(p)
             bytes_before += sz
-            line = f"history   {p} ({files} file(s), {sz / 1024:.1f} KB)"
+            line = f"export    {p} ({sz / 1024:.1f} KB)"
             items.append(line)
             hist_items.append(line)
-            bind_entries.append(f"history:{p}:{files}:{sz}:{mtime}")
+            signature = _manifest(store, p)
+            targets.append(("history", p, signature))
+            bind_entries.append(f"history:{p}:{signature}")
         if hist_items:
             by_cat["conversation_history"] = hist_items
         else:
             kept.append("Conversation history: none present for this provider.")
     else:
-        kept.append("Conversation history: preserved by default.")
+        kept.append("Host conversation history: preserved by default.")
 
-    if "docker_containers" in cats and box.is_set_up:
-        state = box.state()
-        if state != "stopped" and state != "missing":
-            line = f"stop      box {box.name} containers and networks (home volume and workspace kept)"
-            items.append(line)
-            by_cat["docker_containers"] = [line]
-            bind_entries.append(f"docker_containers:{box.name}:{state}")
-        else:
-            kept.append(f"Docker containers: box {box.name} is already stopped.")
-
-    if any(c in cats for c in ("docker_remove", "docker_volumes", "docker_images")):
+    if docker_cats:
+        ezbx_scope_args = _docker_scope(docker_cats)
         box.check_version(("cleanup-plan",))
         _verify_box_config(box)
-        if "docker_remove" in cats:
-            ezbx_scope_args = ["--remove-config", "--images" if "docker_images" in cats else "--keep-images"]
-        elif "docker_volumes" in cats and "docker_images" not in cats:
-            ezbx_scope_args = ["--home-only"]
-        elif "docker_images" in cats and "docker_volumes" not in cats:
-            ezbx_scope_args = ["--builds-only"]
-        else:
-            ezbx_scope_args = ["--keep-images"] if "docker_images" not in cats else []
         plan = box._ask("destroy", "--box", box.name, *ezbx_scope_args, "--plan")["data"]
+        expected_scope = "-".join(flag.removeprefix("--") for flag in ezbx_scope_args)
+        if plan.get("scope") != expected_scope:
+            raise HarnessError("Docker cleanup scope differs from the selection. Nothing was removed.")
         busy = list(plan.get("busy") or [])
         ezbx_plan_id = plan.get("planId") or ""
+        if not re.fullmatch(r"[0-9a-f]{64}", ezbx_plan_id):
+            raise HarnessError("Invalid Docker cleanup plan. Nothing was removed.")
         plan_items = list(plan.get("items") or [])
         items.extend(plan_items)
         kept.extend(plan.get("kept") or [])
         if plan_items:
-            key = "docker_remove" if "docker_remove" in cats else ("docker_volumes" if "docker_volumes" in cats else "docker_images")
+            key = "docker_remove" if "docker_remove" in cats else ("docker_volumes" if "docker_volumes" in cats else docker_cats[0])
             by_cat[key] = plan_items
         bind_entries.extend(f"ezbx:{it}" for it in plan_items)
-        st_bytes = ((plan.get("before") or {}).get("stateBytes")) or 0
-        bytes_before += st_bytes
+        if "docker_remove" in cats:
+            bytes_before += (plan.get("before") or {}).get("stateBytes") or 0
 
     desktop = detect_desktop_app(box.kind) if box.kind in SIGN_IN else {"detected": False}
     if desktop.get("detected"):
@@ -578,7 +614,8 @@ def _cleanup_preview(store, box, categories):
 def _cleanup_apply(store, box, categories, confirmation, plan_id):
     if not re.fullmatch(r"[0-9a-f]{64}", str(plan_id or "")):
         raise HarnessError("Preview cleanup first before confirming.")
-    fresh = _cleanup_preview(store, box, categories)
+    targets = []
+    fresh = _cleanup_preview(store, box, categories, targets)
     if confirmation != fresh["target"]:
         raise HarnessError(f"Type {fresh['target']} exactly to confirm.")
     if fresh["busy"]:
@@ -587,46 +624,33 @@ def _cleanup_apply(store, box, categories, confirmation, plan_id):
         raise HarnessError("Cleanup target list changed after preview. Preview again.")
 
     removed = []
+    after_bytes = 0
     cats = fresh["categories"]
-    if "docker_containers" in cats and box.is_set_up:
-        state = box.state()
-        if state not in ("stopped", "missing"):
-            box.stop()
-            removed.append(f"stopped box {box.name}")
-
     if fresh["ezbxScopeArgs"] is not None:
         result = box._ask("destroy", "--box", box.name, *fresh["ezbxScopeArgs"], "--yes", "--plan-id", fresh["ezbxPlanId"], seconds=620)["data"]
         removed.extend(result.get("removed") or [])
+        if "docker_remove" in cats:
+            after_bytes += (result.get("after") or {}).get("stateBytes") or 0
         if "docker_remove" in cats or "docker_images" in cats:
             (box.home / "build.json").unlink(missing_ok=True)
 
-    if "cli_binary" in fresh["byCategory"]:
-        windows(store, box.kind, remove=True)
-        removed.append(f"removed managed Windows CLI {box.kind}")
+    for category, path, signature in targets:
+        if _manifest(store, path) != signature:
+            raise HarnessError("Cleanup target changed. Preview again.")
+        if category == "cli_binary":
+            windows(store, box.kind, remove=True)
+        elif path.is_file():
+            path.unlink()
+        else:
+            shutil.rmtree(path)
+        removed.append(f"removed {category} {path}")
 
-    if "temp_cache" in cats:
-        for p in temp_cache_paths(store, box.kind):
-            if p.is_file():
-                p.unlink(missing_ok=True)
-                removed.append(f"removed cache {p}")
-            elif p.is_dir():
-                shutil.rmtree(p)
-                removed.append(f"removed temp dir {p}")
-
-    if "conversation_history" in cats:
-        for p in history_entries(store, box.kind):
-            shutil.rmtree(p)
-            removed.append(f"removed history {p}")
-
-    after_bytes = 0
     if "cli_binary" in cats:
         after_bytes += folder_stats(store.home / "cli" / box.kind)[0]
     if "temp_cache" in cats:
         after_bytes += sum(folder_stats(p)[0] for p in temp_cache_paths(store, box.kind))
     if "conversation_history" in cats:
         after_bytes += sum(folder_stats(p)[0] for p in history_entries(store, box.kind))
-    if box.is_set_up:
-        after_bytes += folder_stats(box.home / "state" / box.name)[0]
 
     reclaimed = max(0, fresh["before"]["bytes"] - after_bytes)
     return {
@@ -644,7 +668,7 @@ def _verify_install(store, box, target="both"):
     if target in ("windows", "both") and box.kind in SIGN_IN:
         path = find(box.kind)
         if path and not is_desktop_bundled(box.kind, path):
-            ver = windows_version(path)
+            ver = windows_version(path, box.kind)
             checks.append({"scope": "windows", "ok": bool(ver), "path": path, "version": ver or "unknown",
                            "detail": f"Detected {ver}" if ver else "Executable found, version check failed"})
         else:
@@ -660,7 +684,9 @@ def _verify_install(store, box, target="both"):
             try:
                 rt = ezbx_info()
                 st = box.status()
-                problems = box.problems() if st.get("state") in ("stopped", "running") else []
+                if st.get("state") not in ("stopped", "running"):
+                    raise HarnessError("Box state is unknown or incomplete. Verification did not run.")
+                problems = box.problems()
                 checks.append({
                     "scope": "docker",
                     "ok": rt["found"] and not any(p.get("status") == "fail" for p in problems),
@@ -681,6 +707,8 @@ def manage(store, kind, action, confirmation="", plan_id="", label="", target=""
     if kind not in BOXES:
         raise HarnessError("Unknown provider.")
     box = Box(store, kind)
+    if target and (target not in ("windows", "docker", "both") or (kind == "local" and target != "docker")):
+        raise HarnessError("Choose a supported target. Local models run only in Docker.")
     if action == "inspect":
         desktop = detect_desktop_app(kind) if kind in SIGN_IN else {"detected": False, "path": None, "protected": True}
         win_path = find(kind) if kind in SIGN_IN else None
@@ -689,7 +717,7 @@ def manage(store, kind, action, confirmation="", plan_id="", label="", target=""
         return {
             "kind": kind,
             "name": box.name,
-            "windows": {"path": win_path, "version": windows_version(win_path) if win_path else None, "desktop": desktop},
+            "windows": {"path": win_path, "version": windows_version(win_path, kind) if win_path else None, "desktop": desktop},
             "docker": docker_inspect(box, probe_versions=True),
             "protectedPaths": protected_summary(store, kind, desktop),
         }
@@ -711,7 +739,7 @@ def manage(store, kind, action, confirmation="", plan_id="", label="", target=""
         if action == "rebuild":
             return _update_docker_box(store, box, rebuild=True)
         if action == "update":
-            chosen = target or ("docker" if kind == "local" else "docker")
+            chosen = target or "docker"
             msgs = []
             if chosen in ("docker", "both") and box.is_set_up:
                 msgs.append(_update_docker_box(store, box, rebuild=False)["message"])

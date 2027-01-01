@@ -1,4 +1,5 @@
 """A pretend ezbx. It notes each call, keeps a box's state in a file and runs the pretend Claude in the right folder."""
+import hashlib
 import io
 import json
 import os
@@ -142,16 +143,28 @@ match args[0]:
         raise SystemExit(2)
     case "destroy":
         box_name = value("--box")
-        scope = "home-only" if "--home-only" in args else ("builds-only" if "--builds-only" in args else "remove-config")
-        items = known.get("destroy_items") or [f"volume    ezbx-{box_name}-home: the agent's home"]
-        plan_id = "a" * 64
+        flags = [a for a in args if a in ("--containers-only", "--home-only", "--builds-only",
+                                           "--remove-config", "--keep-images")]
+        scope = "-".join(a[2:] for a in flags) or "full"
+        resources = {
+            "containers-only": ["container", "network"],
+            "home-only": ["volume"],
+            "builds-only": ["image"],
+            "remove-config-keep-images": ["container", "network", "volume", "file"],
+            "remove-config": ["container", "network", "volume", "file", "image"],
+        }.get(scope, ["volume"])
+        items = known.get("destroy_items", [f"{kind:9} ezbx-{box_name}" for kind in resources])
+        plan_id = hashlib.sha256(json.dumps([box_name, scope, items]).encode()).hexdigest()
+        before = {"itemCount": len(items), "stateBytes": 1024 if "file" in resources else 0}
         if "--plan" in args:
-            answer(items=items, planId=plan_id, scope=scope, categories={"volumes": [f"ezbx-{box_name}-home"]}, busy=known.get("busy") or [], kept=["image ezbx-box:x: kept"], before={"itemCount": len(items), "stateBytes": 1024})
+            answer(data=dict(items=items, planId=plan_id, scope=scope, busy=known.get("busy") or [],
+                             kept=[], before=before))
         if "--yes" in args:
             if "--plan-id" in args and value("--plan-id") != plan_id:
                 answer(error="cleanup changed; preview again")
             known["destroy_items"] = []
-            answer(removed=items, kept=[], scope=scope, failed=0, before={"stateBytes": 1024}, after={"stateBytes": 0})
+            answer(data=dict(removed=items, kept=[], scope=scope, failed=0, before=before,
+                             after={"stateBytes": 0 if "file" in resources else 1024}))
         raise SystemExit(2)
     case "build":
         notes.write_text(json.dumps(known))

@@ -11,7 +11,7 @@ import threading
 from contextlib import nullcontext
 
 from .core.model import HarnessError
-from .process import NO_WINDOW, stop_tree
+from .process import NO_WINDOW, stop_tree, track_tree
 from .runtime.ezbx import git_env
 
 SIZES = range(2, 1001)
@@ -57,6 +57,7 @@ class Console:
             script = STARTING.format(columns=self._columns, rows=self._rows, note=self._note)
             command = self.box.command("script", "-qfc", script, "/dev/null", cwd=where, env=[*git_env(where), "TERM=xterm-256color", "LC_ALL=C.UTF-8"])
             self._process = subprocess.Popen(command, env=self.box.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, creationflags=NO_WINDOW)
+            track_tree(self._process)
             self._ready.set()
             if self._stop.is_set():
                 stop_tree(self._process)  # with the docker program ezbx started, which would hold the pipe open

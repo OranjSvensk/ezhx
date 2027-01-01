@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 FROM_AGENT = {"conversation", "text", "tool_started", "tool_finished", "approval_needed", "file_changed", "usage", "done", "failed"}
-EPHEMERAL = {"text_delta", "usage_live"}  # streamed to the UI only; never saved as separate log rows
+EPHEMERAL = {"text_delta", "usage_live", "plan_live"}  # streamed to the UI only; never saved as separate log rows
 ABILITIES = ("search", "helpers", "skills", "tools", "memory", "native")  # what you can switch on for a run: web search, helper agents, skills, connected tools, past conversations and native extras
 FROM_HARNESS = {"prompt", "approval_answered", "ended"}
 

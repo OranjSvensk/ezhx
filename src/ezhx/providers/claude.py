@@ -11,6 +11,7 @@ from contextlib import nullcontext
 
 from ..choices import choice
 from ..core.model import Event, HarnessError, RunSpec
+from ..privacy import claude_env
 from ..process import Process, child_env, find
 from .common import ANSWER_SECONDS, KEPT, LiveText, check_model, messages
 from .paths import handed, inside, within
@@ -104,7 +105,7 @@ class Claude:
         return ClaudeSession(self._start(command, spec.workspace), spec, set(tools))
 
     def _start(self, command, folder=None):
-        return Process(command, folder or tempfile.gettempdir(), {**child_env(), **QUIET})
+        return Process(command, folder or tempfile.gettempdir(), {**child_env(), **QUIET, **claude_env()})
 
     def ready(self):
         """Whatever has to be running first. Nothing, outside a box."""
@@ -165,8 +166,17 @@ class ClaudeSession:
                     raise HarnessError("Ultracode isn't available here, so this was stopped. It needs dynamic workflows, which your plan or this version of Claude Code may not have.")
                 if found.get("session_id"):
                     yield Event("conversation", {"id": str(found["session_id"])})
-            elif kind == "rate_limit_event" and (found.get("rate_limit_info") or {}).get("isUsingOverage"):
-                raise HarnessError("Your plan's limit ran out and paid extra usage began, so the run was stopped.")
+            elif kind == "rate_limit_event":
+                info = found.get("rate_limit_info") or {}
+                if info.get("isUsingOverage"):
+                    raise HarnessError("Your plan's limit ran out and paid extra usage began, so the run was stopped.")
+                # Never infer a five-hour quota from tokens or an unspecified window.
+                used, reset = info.get("utilization"), info.get("resetsAt")
+                if info.get("rateLimitType") == "five_hour" and type(used) in (int, float) and 0 <= used <= 1:
+                    data = {"label": "5 hours", "used": used * 100}
+                    if type(reset) in (int, float) and 0 < reset < 10**11:
+                        data["resets"] = reset * 1000
+                    yield Event("plan_live", data)
             elif kind == "control_request":
                 yield from self._request(found)
             elif kind == "stream_event":
