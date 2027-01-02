@@ -325,7 +325,7 @@ Verification checks a running box in place. An unrecognized state or incomplete 
 
 Conversation cleanup previews generated Markdown exports for the selected agent. It keeps run logs and unrelated files. The app can regenerate exports on startup. To remove the underlying conversations, use Archive.
 
-Run **Windows release candidate** manually to run CI and rehearse packaging without creating a release. On Windows, `python scripts/release.py --tag v0.3.2` builds into a new `dist` directory, checks version consistency, tests the wheel in a temporary environment and produces the desktop executable and SHA-256 checksums. A matching tag push creates a draft after CI passes.
+Run **Windows release candidate** manually to run CI and rehearse packaging without creating a release. Pushes to `main` automatically refresh the rolling `preview` prerelease after **Tests** passes, without changing the **Latest** stable release. On Windows, `python scripts/release.py --tag v0.3.2` builds into a new `dist` directory, checks version consistency, tests the wheel in a temporary environment and produces the desktop executable and SHA-256 checksums. Pushing a `vX.Y.Z` tag stages a draft milestone release after CI passes.
 
 Before publication, test the packaged app with the released ezbx build. Verify login, a read-only run, update, repair, selective cleanup and recovery with disposable projects and each supported provider. Check that desktop apps, sign-ins outside the chosen scope and workspace files survive. Confirm that the coffee pot matches each subscription agent's own usage screen. Run the hostile-agent test below with Docker.
 
