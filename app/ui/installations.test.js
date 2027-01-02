@@ -50,3 +50,55 @@ test('cleanup categories keep history opt-in and privacy controls cover supporte
   assert.ok(privKeys.includes('codex_disable_analytics'));
   assert.ok(privKeys.includes('agy_disable_auto_update'));
 });
+
+test('renders and confirms actions via bind() without global S, call, draw, or refresh', async () => {
+  const fields = { 'box-label-claude': 'custom' };
+  const calls = [];
+  let draws = 0;
+  let refreshes = 0;
+
+  assert.equal(globalThis.S, undefined);
+  assert.equal(globalThis.call, undefined);
+  assert.equal(globalThis.draw, undefined);
+  assert.equal(globalThis.refresh, undefined);
+
+  Installs.bind({
+    fields,
+    draw: () => { draws += 1; },
+    refresh: async () => { refreshes += 1; },
+    call: async (method, params) => {
+      calls.push([method, params]);
+      if (method === 'installations') {
+        return {
+          ezbx: { found: true, version: '2.2.0' },
+          agents: {
+            claude: {
+              id: 'claude',
+              name: 'harness-claude',
+              label: '',
+              configured: true,
+              pinned: '2.1.330',
+              windows: { status: 'missing', desktop: { detected: false } },
+              docker: { configured: true, state: 'stopped' },
+            },
+          },
+          privacy: { settings: {} },
+        };
+      }
+      return { message: 'Installed.' };
+    },
+  });
+
+  await Installs.startup();
+  assert.match(Installs.heading(), /Agent installations/);
+  assert.match(Installs.panel('claude'), /value="custom"/);
+
+  await Installs.act('claude', 'install');
+  assert.match(Installs.panel('claude'), /id="confirm-claude"/);
+  fields['confirm-claude'] = 'claude';
+  await Installs.act('claude', 'apply');
+
+  assert.equal(calls.some(([method, params]) => method === 'maintain' && params.action === 'install' && params.confirmation === 'claude'), true);
+  assert.equal(refreshes, 1);
+  assert.ok(draws > 0);
+});

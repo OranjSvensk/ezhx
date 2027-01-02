@@ -1587,6 +1587,7 @@ document.addEventListener('keydown', event => {
     S.ready = true;
     await refresh();
     await findTools();
+    Installs.bind({ call, draw, refresh, fields: S.fields, esc });
     Installs.startup();
     findServers();
     setInterval(() => { if (document.hasFocus() && S.data.boxes.local) findServers(); }, 30000);

@@ -35,7 +35,19 @@ const Installs = (() => {
     { key: 'agy_disable_auto_update', label: 'Antigravity: disable CLI auto-update' },
   ];
 
-  const safeEsc = s => (typeof esc === 'function' ? esc(s) : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+  let host = {
+    call: (...args) => globalThis.call(...args),
+    draw: () => (typeof globalThis.draw === 'function' ? globalThis.draw() : undefined),
+    refresh: () => (typeof globalThis.refresh === 'function' ? globalThis.refresh() : Promise.resolve()),
+    fields: {},
+    esc: null,
+  };
+
+  function bind(next = {}) {
+    host = { ...host, ...next };
+  }
+
+  const safeEsc = s => (typeof host.esc === 'function' ? host.esc(s) : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   const fmtBytes = n => {
     const num = Number(n);
     if (!Number.isFinite(num) || num < 0) return 'unknown';
@@ -69,8 +81,8 @@ const Installs = (() => {
   }
 
   async function scan(online = false, daily = null, probeVersions = false) {
-    data = await call('installations', { online, daily, probe_versions: probeVersions });
-    if (typeof draw === 'function') draw();
+    data = await host.call('installations', { online, daily, probe_versions: probeVersions });
+    host.draw();
   }
 
   async function startup() {
@@ -79,7 +91,7 @@ const Installs = (() => {
       if (data?.automatic && Date.now() / 1000 - (data.checked || 0) >= 86400) await scan(true);
     } catch (error) {
       problem = error.message;
-      if (typeof draw === 'function') draw();
+      host.draw();
     }
   }
 
@@ -193,7 +205,7 @@ const Installs = (() => {
         ${dk.imageCurrent === false ? `<span class="tag open">Box image outdated</span>` : ''}
       </div>
       <div class="row wrap">
-        <input aria-label="Box name" id="box-label-${safeEsc(key)}" maxlength="16" placeholder="Box name" value="${safeEsc(S.fields['box-label-' + key] ?? r.label)}">
+        <input aria-label="Box name" id="box-label-${safeEsc(key)}" maxlength="16" placeholder="Box name" value="${safeEsc(host.fields['box-label-' + key] ?? r.label)}">
         ${button(key, 'name', 'Save name')}
         <small class="mono">${safeEsc(r.name)}</small>
       </div>
@@ -220,7 +232,7 @@ const Installs = (() => {
         <p class="note"><b>Will remove / change:</b></p>
         <pre class="built">${safeEsc((p.items || []).join('\n'))}</pre>
         ${(p.kept || []).length ? `<p class="note"><b>Protected / kept:</b> ${safeEsc(p.kept.join(' · '))}</p>` : ''}
-        <label>Type <b>${safeEsc(p.target)}</b> to confirm <input autocomplete="off" id="confirm-${safeEsc(key)}" value="${safeEsc(S.fields['confirm-' + key] || '')}"></label>
+        <label>Type <b>${safeEsc(p.target)}</b> to confirm <input autocomplete="off" id="confirm-${safeEsc(key)}" value="${safeEsc(host.fields['confirm-' + key] || '')}"></label>
         <div class="row wrap">${button(key, 'cancel', 'Cancel')}${button(key, 'apply', 'Confirm', 'bad')}</div></div>` : ''}
       ${report ? `<div class="inst-panel"><b>Cleanup report</b><p>${safeEsc(report.message)} Reclaimed ${fmtBytes(report.reclaimedBytes)}.</p>
         ${(report.removed || []).length ? `<pre class="built">${safeEsc(report.removed.join('\n'))}</pre>` : ''}
@@ -232,7 +244,7 @@ const Installs = (() => {
 
   function setTarget(key, value) {
     if (['docker', 'windows', 'both'].includes(value)) targets[key] = value;
-    if (typeof draw === 'function') draw();
+    host.draw();
   }
 
   function toggleCategory(key, catId, checked) {
@@ -248,16 +260,16 @@ const Installs = (() => {
     busyKey = '';
     busy = 'Saving privacy preferences…';
     notice = problem = '';
-    if (typeof draw === 'function') draw();
+    host.draw();
     try {
-      const res = await call('maintain', { kind: 'claude', action: 'privacy', privacy: { [settingKey]: !!value } });
+      const res = await host.call('maintain', { kind: 'claude', action: 'privacy', privacy: { [settingKey]: !!value } });
       notice = res.message;
       await scan();
     } catch (error) {
       problem = error.message;
     } finally {
       busy = '';
-      if (typeof draw === 'function') draw();
+      host.draw();
     }
   }
 
@@ -266,26 +278,26 @@ const Installs = (() => {
     if (op === 'cleanup_toggle') {
       cleanupOpen = cleanupOpen === key ? '' : key;
       if (cleanupOpen && !cleanupCats[key]) cleanupCats[key] = defaultCats(key, data?.agents?.[key]);
-      if (typeof draw === 'function') draw();
+      host.draw();
       return;
     }
     if (op === 'cleanup_close') {
       cleanupOpen = '';
-      if (typeof draw === 'function') draw();
+      host.draw();
       return;
     }
     if (op === 'cancel') {
       pending = null;
       notice = 'Cancelled. Nothing was changed.';
       problem = '';
-      if (typeof draw === 'function') draw();
+      host.draw();
       return;
     }
 
     busyKey = key;
     busy = op === 'scan' ? 'Checking releases…' : op === 'probe' ? 'Probing running box versions…' : 'Working…';
     notice = problem = '';
-    if (typeof draw === 'function') draw();
+    host.draw();
     try {
       if (op === 'scan' || op === 'daily' || op === 'probe') {
         await scan(op === 'scan', op === 'daily' ? !data?.automatic : null, op === 'probe');
@@ -295,42 +307,42 @@ const Installs = (() => {
       const tgt = targetOf(key);
 
       if (op === 'name') {
-        notice = (await call('maintain', { kind: key, action: 'name', label: S.fields['box-label-' + key] ?? r.label })).message;
-        await refresh();
+        notice = (await host.call('maintain', { kind: key, action: 'name', label: host.fields['box-label-' + key] ?? r.label })).message;
+        await host.refresh();
         await scan();
         return;
       }
       if (op === 'inspect') {
-        inspected[key] = await call('maintain', { kind: key, action: 'inspect' });
+        inspected[key] = await host.call('maintain', { kind: key, action: 'inspect' });
         notice = 'Inspection updated.';
         return;
       }
       if (op === 'verify') {
-        verified[key] = await call('maintain', { kind: key, action: 'verify', target: tgt });
+        verified[key] = await host.call('maintain', { kind: key, action: 'verify', target: tgt });
         notice = verified[key].message;
         return;
       }
       if (op === 'stop' || op === 'rebuild' || op === 'update' || op === 'repair') {
-        notice = (await call('maintain', { kind: key, action: op, target: tgt })).message;
-        await refresh();
+        notice = (await host.call('maintain', { kind: key, action: op, target: tgt })).message;
+        await host.refresh();
         await scan();
         return;
       }
       if (op === 'cleanup_preview') {
         const cats = cleanupCats[key] ?? defaultCats(key, r);
-        const res = await call('maintain', { kind: key, action: 'cleanup_preview', categories: cats });
+        const res = await host.call('maintain', { kind: key, action: 'cleanup_preview', categories: cats });
         if (res.busy?.length) throw Error('End the active session before cleanup.');
         if (!res.items?.length) {
           notice = 'Nothing to remove for the selected categories.';
           return;
         }
-        delete S.fields['confirm-' + key];
+        delete host.fields['confirm-' + key];
         pending = { ...res, key, op: 'cleanup_apply', title: 'Confirm selective cleanup', note: 'Review the exact removal set below. Typing the name confirms removal of only these items.' };
         cleanupOpen = '';
         return;
       }
       if (op === 'install' || op === 'reinstall') {
-        delete S.fields['confirm-' + key];
+        delete host.fields['confirm-' + key];
         const isBoxTarget = tgt === 'docker' || tgt === 'both';
         const confirmTarget = op === 'reinstall' && isBoxTarget ? r.name : key;
         const items = [];
@@ -349,12 +361,12 @@ const Installs = (() => {
       }
       if (op === 'apply') {
         if (pending?.key !== key) return;
-        const typed = S.fields['confirm-' + key] || '';
+        const typed = host.fields['confirm-' + key] || '';
         if (typed !== pending.target) throw Error(`Type ${pending.target} exactly to confirm.`);
         const activePending = pending;
         pending = null;
         if (activePending.op === 'cleanup_apply') {
-          const res = await call('maintain', {
+          const res = await host.call('maintain', {
             kind: key, action: 'cleanup_apply',
             categories: activePending.categories,
             plan_id: activePending.planId,
@@ -363,15 +375,15 @@ const Installs = (() => {
           reports[key] = res;
           notice = res.message;
         } else {
-          const res = await call('maintain', {
+          const res = await host.call('maintain', {
             kind: key, action: activePending.op,
             target: activePending.targetScope,
             confirmation: typed,
           });
           notice = res.message;
         }
-        delete S.fields['confirm-' + key];
-        await refresh();
+        delete host.fields['confirm-' + key];
+        await host.refresh();
         await scan();
         return;
       }
@@ -379,13 +391,13 @@ const Installs = (() => {
       problem = error.message;
     } finally {
       busy = '';
-      if (typeof draw === 'function') draw();
+      host.draw();
     }
   }
 
   return {
     CATEGORY_META, PRIVACY_META, fmtBytes, statusSummary, hasAnyUpdate,
-    heading, panel, act, startup, scan, badge, setTarget, toggleCategory, setPrivacy,
+    bind, heading, panel, act, startup, scan, badge, setTarget, toggleCategory, setPrivacy,
   };
 })();
 
