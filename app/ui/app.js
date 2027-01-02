@@ -11,7 +11,7 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local Model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, here: false, light: false, project: null, closing: false, choice: {}, chats: {}, menu: null, notify: true, billing: {}, link: null, archive: { days: null, older: 0 }, sure: null,
-  data: { paused: false, projects: [], manualProjects: [], workareas: [], targets: [], runs: [], boxes: {} }, boxPlan: {}, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, net: {}, netWatch: null, work: {}, servers: null, skills: null, lounge: { list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '', here: false }, pulls: {}, tools: { servers: [], projects: {} }, wf: { data: null, project: null, busy: false, error: '', preview: null }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
+  data: { paused: false, projects: [], manualProjects: [], workareas: [], targets: [], runs: [], boxes: {} }, boxPlan: {}, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, net: {}, netWatch: null, work: {}, servers: null, skills: null, lounge: { local: true, list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '', here: false }, pulls: {}, tools: { servers: [], projects: {} }, wf: { data: null, project: null, busy: false, error: '', preview: null }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
 try { for (const [key, on] of Object.entries(JSON.parse(localStorage.getItem('use')) ?? {})) if (key in S.use) S.use[key] = on === true; } catch { /* the usual choices */ }
 try { for (const [key, kept] of Object.entries(JSON.parse(localStorage.getItem('choice')) ?? {})) if (key in AGENTS) S.choice[key] = { model: String(kept.model ?? ''), effort: String(kept.effort ?? '') }; } catch { /* each program's own */ }
 try { S.notify = localStorage.getItem('notify') !== 'off'; } catch { /* on */ }
@@ -515,7 +515,7 @@ const EFFORTS = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium'
 const choices = agent => (S.checks[agent]?.choices ?? []).map(each => each.id === 'default' ? { ...each, id: '', name: 'Default', about: each.about } : each);
 function options(agent) {
   const found = choices(agent);
-  return !found.length || found.some(each => !each.id) ? found : [{ id: '', name: 'Default', about: `What ${AGENTS[agent].name} picks itself`, efforts: agent === 'codex' ? found[0].efforts : [], usual: null }, ...found];
+  return !found.length || found.some(each => !each.id) ? found : [{ id: '', name: 'Default', about: `What ${AGENTS[agent].name} picks itself`, efforts: agent === 'codex' ? found[0].efforts.filter(level => found.every(item => item.efforts.includes(level))) : [], usual: null }, ...found];
 }
 function chosen(agent, group) {
   if (group && S.chats[group.key]) return S.chats[group.key];
@@ -527,12 +527,28 @@ function label(agent, { model = '', effort = '' }) {
   const name = !model && found?.about.includes(' · ') ? found.about.split(' · ')[0] : found?.name ?? (model || 'Default');
   return `${name}${effort ? ` · ${EFFORTS[effort] ?? effort}` : ''}`;
 }
-const pickModel = (agent, group) => options(agent).length ? `<button type="button" class="plain model" data-model-of="${agent}" aria-haspopup="dialog" aria-expanded="${S.menu?.agent === agent}" title="Model and effort for ${esc(called(agent))}">${!group && S.pick.length > 1 ? mark(agent) : ''}<span>${esc(label(agent, chosen(agent, group)))}</span>${icon('down')}</button>` : '';
-function choose_(change) {
-  const { agent, key } = S.menu, group = key ? groups().find(each => each.key === key) : null, now = { ...chosen(agent, group), ...change }, found = options(agent).find(each => each.id === now.model);
+function pickModel(agent, group) {
+  const all = options(agent);
+  if (!all.length) return '';
+  const now = chosen(agent, group), here = all.find(item => item.id === now.model);
+  const name = esc(called(agent)), levels = here?.efforts ?? [];
+  const model = `<button type="button" class="plain model" id="model-${agent}" data-model-of="${agent}" aria-haspopup="dialog" aria-expanded="${S.menu?.agent === agent}" title="Model and effort for ${name}">${!group && S.pick.length > 1 ? mark(agent) : ''}<span>${esc(label(agent, levels.length ? {model: now.model} : now))}</span>${icon('down')}</button>`;
+  if (!levels.length) return model;
+  const values = agent === 'agy' ? levels : ['', ...levels];
+  const select = `<select id="effort-${agent}" data-effort-for="${agent}" aria-label="Effort for ${name}">${!values.includes(now.effort) ? '<option disabled selected>Choose effort</option>' : ''}${values.map(id => `<option value="${esc(id)}" ${now.effort === id ? 'selected' : ''}>${EFFORTS[id] || 'Auto'}</option>`).join('')}</select>`;
+  const top = Effort.peak(agent, here);
+  const hint = agent === 'claude' ? 'Ultracode enables helpers and uses limits much faster' : 'Highest listed effort • may use limits faster';
+  const boost = top ? `<button type="button" id="boost-${agent}" class="plain boost" data-boost="${agent}" aria-pressed="${now.effort === top}" title="${name} · ${hint}" aria-label="${name} · ${EFFORTS[top]} · ${hint}"><b aria-hidden="true">${{claude:'✹',codex:'↟',agy:'✦'}[agent]}</b> ${EFFORTS[top]}${now.effort === top ? ' ✓' : ''}</button>` : '';
+  return `<span class="tuning">${model}${select}${boost}</span>`;
+}
+function choose_(change, {agent, key} = S.menu) {
+  const group = key ? groups().find(each => each.key === key) : null;
+  if (key && !group) return;
+  const previous = chosen(agent, group), now = { ...previous, ...change }, found = options(agent).find(each => each.id === now.model);
+  if (previous.model !== now.model || ('effort' in change && !('restore' in change))) delete now.restore;
   if (now.effort && !found?.efforts.includes(now.effort)) now.effort = '';
   if (agent === 'agy' && now.model && found?.efforts.length && !now.effort) now.effort = found.usual ?? found.efforts[0];  // its levels are part of the model
-  if (key) S.chats[key] = now;
+  if (key) { S.chats[key] = now; draw(); return; }
   S.choice[agent] = now;
   try { localStorage.setItem('choice', JSON.stringify(S.choice)); } catch { /* it lasts until the app closes */ }
   draw();
@@ -608,7 +624,7 @@ function looks() {
   <p class="note">If animation effects are off in Windows, the crew sits still and there’s no weather.</p></div></section>`;
 }
 
-// The lounge: agents talk in the project's GitHub Discussions, and you say yes to what is posted -----
+// The lounge: agents talk locally or in GitHub Discussions, and you say yes to what is posted -----
 const talks = () => S.lounge.list, asks = each => each.asking || each.state === 'open', talking = () => talks().some(each => each.state === 'talking');
 const busy = () => Object.keys(S.live).length + (talking() ? 1 : 0);
 const joins = agent => S.lounge.here ? agent !== 'local' : !!S.data.boxes[agent];
@@ -621,22 +637,22 @@ async function findLounge() {
   draw();
 }
 async function findPlace() {
-  const now = S.lounge, project = loungeProject();
+  const now = S.lounge, project = now.local ? null : loungeProject();
   Object.assign(now, { seen: null, error: '', busy: !!project });
   draw();
   if (!project) return;
   let seen = null, error = '';
   try { seen = await call('lounge_look', { project }); } catch (problem) { error = problem.message; }
-  if (loungeProject() === project) Object.assign(now, { seen, error, busy: false });
+  if (!now.local && loungeProject() === project) Object.assign(now, { seen, error, busy: false });
   draw();
 }
 async function meet() {
   const now = S.lounge, agents = Object.keys(AGENTS).filter(each => now.pick.includes(each) && joins(each));
-  if (now.busy) return;
+  if (now.busy || (!now.local && !now.seen?.category)) return;
   now.busy = true; now.error = '';
   draw();
   try {
-    await call('lounge_start', { project: loungeProject(), topic: S.fields['l-topic'] ?? '', words: S.fields['l-words'] ?? '', agents, seen: now.seen, no_box: now.here,
+    await call('lounge_start', { local: now.local, project: loungeProject(), topic: S.fields['l-topic'] ?? '', words: S.fields['l-words'] ?? '', agents, seen: now.seen, no_box: now.here,
       names: Object.fromEntries(agents.map(each => [each, called(each)])) });
     delete S.fields['l-topic'];
     delete S.fields['l-words'];
@@ -652,28 +668,32 @@ async function talk(what, meeting, request) {
     try { await call('lounge_answer', { meeting, request, allow: what !== 'no', rest: what === 'rest' }); }
     catch (error) { if (found) found.asking = before; draw(); throw error; }
   }
-  else await call(`lounge_${what}`, { meeting });
+  else if (what === 'again') {
+    const key = 'decision-' + meeting;
+    await call('lounge_again', {meeting, reply: S.fields[key] ?? ''});
+    delete S.fields[key];
+  } else await call(`lounge_${what}`, { meeting });
   await findLounge();
 }
 function lounge() {
-  const now = S.lounge, { seen } = now, set = seen?.on && seen.category, off = now.busy || S.data.paused || talking(), who = Object.keys(AGENTS).filter(each => now.pick.includes(each) && joins(each));
+  const now = S.lounge, { seen } = now, set = now.local || (seen?.on && seen.category), off = now.busy || S.data.paused || talking(), who = Object.keys(AGENTS).filter(each => now.pick.includes(each) && joins(each));
   const post = (each, meeting) => `<div class="post">${each.agent ? mark(each.agent, 'idle') : ''}<div><b>${esc(each.agent ? called(each.agent) : meeting.account)}</b>${each.skipped ? `<p class="step">${esc(`Not posted. ${each.skipped}`)}</p>` : words(each.text)}</div></div>`;
   const button = (what, text, meeting, kind = 'plain', request = '') => `<button class="${kind}" data-talk="${what}" data-meeting="${esc(meeting.id)}" data-request="${esc(request)}" ${what === 'again' && off ? 'disabled' : ''}>${text}</button>`;
   const card = each => `<details class="plan meeting" data-folder="talk ${esc(each.id)}" ${S.shut.has(`talk ${each.id}`) ? '' : 'open'}><summary><b>${esc(each.topic)}</b>${each.here ? ' <span class="tag open" title="These agents ran on this PC, outside any box">On this PC</span>' : ''}<small class="${asks(each) ? 'need' : ''}">${TALKS[each.state]} · ${esc(each.repository)} · ${when(each.started)}</small></summary>
   ${each.posts.map(one => post(one, each)).join('')}
   ${each.turn ? `<p class="step">${mark(each.turn, 'lounge')}${esc(called(each.turn))} is ${each.last ? 'writing the summary' : 'writing'}…</p>` : ''}
-  ${each.asking ? `<section class="ask" aria-label="Approval needed"><header>${icon('talk')}Post this for ${esc(called(each.asking.agent))}?</header><div class="body"><p class="step">It goes to ${esc(each.repository)}, which is ${each.asking.rest ? 'private' : 'public'}, from ${esc(each.accounts?.[each.asking.agent] ?? each.account)}.</p>${words(each.asking.text)}${each.asking.worries.map(one => `<p class="warn">${esc(one)}</p>`).join('')}</div><footer>${button('yes', 'Post it', each, 'go', each.asking.id)}${each.asking.rest ? button('rest', 'Post it and the rest', each, 'plain', each.asking.id) : ''}${button('no', 'Don’t post', each, 'plain', each.asking.id)}</footer></section>` : ''}
+  ${each.asking ? `<section class="ask" aria-label="Approval needed"><header>${icon('talk')}Post this for ${esc(called(each.asking.agent))}?</header><div class="body"><p class="step">${each.local ? 'Saved on this PC and shared with the next participants.' : `It goes to ${esc(each.repository)}, which is ${each.asking.rest ? 'private' : 'public'}, from ${esc(each.accounts?.[each.asking.agent] ?? each.account)}.`}</p>${words(each.asking.text)}${each.asking.worries.map(one => `<p class="warn">${esc(one)}</p>`).join('')}</div><footer>${button('yes', 'Post it', each, 'go', each.asking.id)}${each.asking.rest ? button('rest', 'Post it and the rest', each, 'plain', each.asking.id) : ''}${button('no', 'Don’t post', each, 'plain', each.asking.id)}</footer></section>` : ''}
   ${each.note ? `<p class="step">${icon('info')}<span>${esc(each.note)}</span></p>` : ''}
-  <div class="row wrap"><button class="plain" data-pull="${esc(each.url)}">Open on GitHub</button>${each.state === 'talking' ? button('stop', 'Stop', each, 'bad') : ''}${['open', 'stopped'].includes(each.state) ? button('again', 'Carry on', each) + button('close', 'Close the thread', each) : ''}</div></details>`;
-  const place = now.busy && !seen ? '<p class="step">Looking on GitHub…</p>' : !seen ? '' : set ? `<p class="step">Goes to ${esc(seen.repository)} <span class="tag ${seen.private ? '' : 'open'}">${seen.private ? 'Private' : 'Public'}</span> from ${esc(seen.account)}. ${seen.private ? '' : 'Anyone can read it.'}</p>${Object.keys(seen.accounts).length ? `<p class="step">${esc(who.map(each => `${called(each)} posts as ${seen.accounts[each] ?? seen.account}`).join(', '))}.</p>` : ''}`
+  <div class="row wrap">${each.local ? (['open','stopped'].includes(each.state) ? `<label>Your reply (optional)<textarea id="decision-${esc(each.id)}" rows="2">${field('decision-' + each.id)}</textarea></label>` : '') : `<button class="plain" data-pull="${esc(each.url)}">Open on GitHub</button>`}${each.state === 'talking' ? button('stop', 'Stop', each, 'bad') : ''}${['open', 'stopped'].includes(each.state) ? button('again', 'Carry on', each) + button('close', 'Close the thread', each) : ''}</div></details>`;
+  const place = now.local ? '<p class="step">Saved on this PC without GitHub. Participating providers still receive the conversation.</p>' : now.busy && !seen ? '<p class="step">Looking on GitHub…</p>' : !seen ? '' : set ? `<p class="step">Goes to ${esc(seen.repository)} <span class="tag ${seen.private ? '' : 'open'}">${seen.private ? 'Private' : 'Public'}</span> from ${esc(seen.account)}. ${seen.private ? '' : 'Anyone can read it.'}</p>${Object.keys(seen.accounts).length ? `<p class="step">${esc(who.map(each => `${called(each)} posts as ${seen.accounts[each] ?? seen.account}`).join(', '))}.</p>` : ''}`
     : `<p class="step">${icon('info')}<span><b>${esc(seen.repository)} isn’t ready yet.</b> On GitHub, turn on Discussions in the repository’s settings. Then, on its Discussions page, add a category called <b>Agent Lounge</b>.</span></p><div class="row"><button type="button" class="plain" id="l-look">Check again</button></div>`;
-  return `<section class="page" id="talks"><div><h1>Agent Lounge</h1><p>Agents talk something over in the project’s GitHub Discussions. Each reads the thread and the project, but can’t change anything. You see every post before it goes out.</p>
-  ${talking() ? '' : S.data.projects.length ? `<form class="plan talk" id="meet"><h2>Start a meeting</h2><label>Project<select id="l-project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === loungeProject() ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select></label><label>Where they run<select id="l-where" aria-label="Where they run"><option value="box">In their boxes</option><option value="here" ${now.here ? 'selected' : ''}>On this PC</option></select></label>${now.here ? `<p class="open-air">${icon('info')}<span><b>No box around these.</b> They work on copies of the project with changes turned off, but commands they consider harmless can read files on this PC. The local model still needs a box.</span></p>` : ''}${place}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}
+  return `<section class="page" id="talks"><div><h1>Agent Lounge</h1><p>Meet locally or in GitHub Discussions. Each reads the thread and the project, but can’t change anything. You see every post before it goes out.</p>
+  ${talking() ? '' : S.data.projects.length ? `<form class="plan talk" id="meet"><h2>Start a meeting</h2><label>Thread location<select id="l-location" ${now.busy ? 'disabled' : ''}><option value="local">Local · saved on this PC</option><option value="github" ${now.local ? '' : 'selected'}>GitHub Discussions</option></select></label><label>Project<select id="l-project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === loungeProject() ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select></label><label>Where they run<select id="l-where" aria-label="Where they run"><option value="box">In their boxes</option><option value="here" ${now.here ? 'selected' : ''}>On this PC</option></select></label>${now.here ? `<p class="open-air">${icon('info')}<span><b>No box around these.</b> They work on copies of the project with changes turned off, but commands they consider harmless can read files on this PC. The local model still needs a box.</span></p>` : ''}${place}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}
   <label>Topic<input id="l-topic" value="${field('l-topic')}" maxlength="200" autocomplete="off"></label><label>Your first post<textarea id="l-words" rows="4" placeholder="What’s going on, what you think so far, and what you want to know">${field('l-words')}</textarea></label>
   <div class="row wrap" role="group" aria-label="Who joins">${Object.keys(AGENTS).map(each => `<button type="button" class="plain join" data-join="${each}" aria-pressed="${who.includes(each)}" ${joins(each) ? '' : `disabled title="${now.here ? 'Only runs in its box' : 'Set up its box first'}"`}>${mark(each, who.includes(each) ? 'idle' : 'sleep')}${esc(called(each))}</button>`).join('')}</div>
-  <p class="note">Two rounds, or one if they all sign off, then ${who.length ? esc(called(who[0])) : 'the first agent'} writes a summary. That is up to ${who.length * 2 + 1} prompts on your plans.</p><div class="row"><button class="go" ${off || !set || who.length < 2 ? 'disabled' : ''}>Post it and start</button></div></form>` : '<div class="plan"><p>Add a project first, under Boxes and projects.</p></div>'}
+  <p class="note">Two rounds, or one if they all sign off, then ${who.length ? esc(called(who[0])) : 'the first agent'} writes a summary. That is up to ${who.length * 2 + 1} prompts on your plans.</p><div class="row"><button class="go" ${off || !set || who.length < 2 ? 'disabled' : ''}>${now.local ? 'Start locally' : 'Post it and start'}</button></div></form>` : '<div class="plan"><p>Add a project first, under Boxes and projects.</p></div>'}
   ${talks().map(card).join('')}
-  ${talking() ? '' : `<form class="plan talk" id="l-own"><h2>The agents’ own accounts<small>If they have some on GitHub</small></h2><p class="note">A helper program of yours can post as each agent’s own GitHub account. It keeps the keys, and only gets the words you said yes to. It runs on your PC, outside any box. Leave this empty to post from your account.</p><label>Helper command<input id="l-helper" value="${esc(S.fields['l-helper'] ?? now.helper)}" autocomplete="off" spellcheck="false"></label><div class="row"><button class="plain">Save</button></div></form>`}</div></section>`;
+  ${now.local || talking() ? '' : `<form class="plan talk" id="l-own"><h2>The agents’ own accounts<small>If they have some on GitHub</small></h2><p class="note">A helper program of yours can post as each agent’s own GitHub account. It keeps the keys, and only gets the words you said yes to. It runs on your PC, outside any box. Leave this empty to post from your account.</p><label>Helper command<input id="l-helper" value="${esc(S.fields['l-helper'] ?? now.helper)}" autocomplete="off" spellcheck="false"></label><div class="row"><button class="plain">Save</button></div></form>`}</div></section>`;
 }
 
 // Old chats, put away or gone ---------------------------------------------------------------------
@@ -1325,12 +1345,12 @@ function measure() {
   if (Date.now() - measured < 60000) return;
   measured = Date.now();
   for (const agent of Object.keys(AGENTS)) if (agent !== 'local') {
+    if (!S.checks[agent]) call('check', { agent }).then(found => { S.checks[agent] = found; draw(); }, () => {});
     if (agent === 'claude' && !S.here && S.data.boxes.claude) continue;
     call('usage', { agent }).then(found => {
       S.usage[agent] = found;
       Coffee.update('pc', found?.limits, Date.now(), agent);
     }, () => { S.usage[agent] = null; }).then(draw);
-    if (!S.checks[agent]) call('check', { agent }).then(found => { S.checks[agent] = found; draw(); }, () => {});
   }
 }
 async function begin(prompt, agents, project, write, into, images = [], here = false, { group = null, stay = false, queuedTools = null } = {}) {
@@ -1458,6 +1478,20 @@ document.addEventListener('click', event => {
   if (S.menu && !event.target.closest('#picker, [data-model-of]')) { S.menu = null; draw(); }
   if (!at) return;
   const { run, tab, pick, step, kind, forget } = at.dataset;
+  if (at.dataset.boost) {
+    const agent = at.dataset.boost, group = S.view === 'run' ? current() : null;
+    const now = chosen(agent, group), here = options(agent).find(item => item.id === now.model);
+    const change = Effort.toggle(agent, here, now);
+    if (!change) return;
+    choose_(change, {agent, key: group?.key});
+    if (document.documentElement.dataset.fx === 'on') {
+      const frames = {claude: ['rotate(-150deg) scale(.4)', 'rotate(25deg) scale(1.5)'], codex: ['translateY(7px)', 'translateY(-6px)'], agy: ['rotateY(180deg)', 'rotateY(30deg) scale(1.6)']};
+      const motion = [...frames[agent], 'none'];
+      setTimeout(() => $(`boost-${agent}`)?.querySelector('b')?.animate(
+        {transform: motion, opacity: [.2, 1, 1]}, {duration: 420, direction: 'restore' in change ? 'normal' : 'reverse'}), 35);
+    }
+    return;
+  }
   if (at.dataset.maint) { attempt(Installs.act(kind, at.dataset.maint)); return; }
   const panel = at.closest('.presets');
   if (panel) {
@@ -1543,6 +1577,11 @@ document.addEventListener('input', ({ target }) => {
   else if (target.id && target.type !== 'checkbox' && target.tagName !== 'SELECT') S.fields[target.id] = target.value;
 });
 document.addEventListener('change', ({ target }) => {
+  if (target.dataset.effortFor) {
+    const agent = target.dataset.effortFor;
+    choose_({effort: target.value}, {agent, key: S.view === 'run' ? current()?.key : null});
+    return;
+  }
   if (target.dataset.personal) { setPersonal(target.dataset.personal, target.checked); return; }
   if (target.dataset.workforce) { setWorkforce(target.dataset.workforce, target.checked); return; }
   if (target.dataset.boxNet) S.fields[target.id] = target.value;
@@ -1579,6 +1618,7 @@ document.addEventListener('change', ({ target }) => {
     }
   }
   if (target.id === 'where') { S.here = target.value === 'here'; S.pick = S.pick.filter(ready); if (!S.pick.length) S.pick = ['claude']; draw(); }
+  if (target.id === 'l-location') { S.lounge.local = target.value === 'local'; findPlace(); }
   if (target.id === 'l-where') { S.lounge.here = target.value === 'here'; draw(); }
   if (target.id === 'l-project') { S.project = target.value; findPlace(); }
   if (target.id === 'wf-project') { S.wf.project = target.value; attempt(loadWorkforce(target.value)); }

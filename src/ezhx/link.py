@@ -435,12 +435,12 @@ class Link:
         with self._looking:
             self._close_consoles(agent)
 
-    def do_lounge_start(self, project, topic, words, agents, names=None, seen=None, no_box=False):
+    def do_lounge_start(self, project, topic, words, agents, names=None, seen=None, no_box=False, local=False):
         if project not in self._all_projects():
             raise HarnessError("Add that project first.")
         if not isinstance(agents, list) or not all(isinstance(each, str) for each in agents) or not isinstance(names or {}, dict) or not isinstance(seen or {}, dict):
             raise HarnessError("That request wasn't understood.")
-        return self._meet(lambda meeting: meeting.open(project, topic, words, agents, names, seen, no_box is True), lounge.ROUNDS)
+        return self._meet(lambda meeting: meeting.open(project, topic, words, agents, names, seen, no_box is True, local is True), lounge.ROUNDS)
 
     def _kept(self, meeting, *states):
         found = next((each for each in lounge.listed(self.store) if each["id"] == meeting), None)
@@ -448,10 +448,10 @@ class Link:
             raise HarnessError("That meeting isn't open.")
         return found
 
-    def do_lounge_again(self, meeting):
+    def do_lounge_again(self, meeting, reply=""):
         """One more round, after you answered on GitHub or it was cut off."""
         kept = self._kept(meeting, "open", "stopped")
-        return self._meet(lambda new: new.again(kept), 1)
+        return self._meet(lambda new: new.again(kept, reply), 1)
 
     def do_lounge_answer(self, meeting, request, allow, rest=False):
         now = self._talking()

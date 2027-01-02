@@ -5,9 +5,9 @@ import os
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,7 +16,7 @@ from ezhx.core.model import HarnessError
 from ezhx.core.store import Store
 from ezhx.runtime import ezbx
 
-from .test_claude import gone
+from .test_claude import gone, pause_after_child
 
 FAKE = Path(__file__).with_name("fake_ezbx.py")
 
@@ -244,14 +244,10 @@ class BoxSafetyTests(BoxedTest):
         self.assertEqual(self.noted()["state"], "stopped")
         self.harness("resume")
 
-        def pause():
-            while "child" not in self.noted("claude"):
-                time.sleep(0.1)
-            Store(self.home).pause()
-        helper = threading.Thread(target=pause)
-        helper.start()
-        _, out = self.go(mode="hang")
-        helper.join()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            helper = pool.submit(pause_after_child, self.top / "claude.json", Store(self.home))
+            _, out = self.go(mode="hang")
+            helper.result()
         self.assertIn("Run stopped. Paused.", out)
         self.assertEqual(self.noted()["state"], "stopped")
         self.assertTrue(gone(self.noted("claude")["child"], self.top / "claude.json"))

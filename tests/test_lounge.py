@@ -63,6 +63,25 @@ class LoungeTests(InABox):
                 asked.append(now["asking"])
                 app.ask("lounge_answer", meeting=now["id"], request=now["asking"]["id"], allow=allow, rest=rest)
 
+    def test_local_thread_never_contacts_github(self):
+        app = self.app()
+        self.says = {"claude": ["Done: agreed.", "Decision needed: Decide."]}
+        result = app.ask("lounge_start", project=self.project, topic="Plan", words="Ideas?",
+                         agents=["claude", "codex"], local=True)
+        self.assertIn("id", result["result"])
+        now, asked = self.follow(app)
+        self.assertTrue(now["local"])
+        self.assertEqual(len(asked), 3)
+        self.assertIn("Done: agreed.", self.prompts[1][1])
+        self.assertEqual(self.known()["asked"], [])
+        self.assertIsNone(now["url"])
+        self.assertEqual(now["state"], "open")
+        app.get("lounge_again", meeting=now["id"], reply="Tests first.")
+        now, _ = self.follow(app)
+        self.assertIn("Tests first.", self.prompts[-1][1])
+        self.assertEqual(now["state"], "closed")
+        self.assertEqual(self.known()["asked"], [])
+
     def test_a_meeting_from_first_post_to_summary(self):
         app = self.app()
         self.says = {"claude": ["I'd fix the tests. @octocat agrees.", "Done: tests first.", "Agreed: tests first."], "codex": ["Docs first.", "Fair.\n\n**Done:** tests."]}

@@ -84,6 +84,7 @@ if mode == "workflow":  # as version 2.1.325 sent it for real, up to the notice 
 if mode == "hang":
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     note(child=child.pid)
+    notes.with_suffix(".ready").touch()  # announce only after the atomic notes replacement
     say(type="assistant", message={"content": [{"type": "text", "text": "thinking"}]})
     time.sleep(60)
 elif mode == "coffee":

@@ -3,7 +3,7 @@
 My harness for AI coding agents, and the companion to [ezbx](https://github.com/OranjSvensk/ezbx). One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is v0.3.1, paired with [ezbx](https://github.com/OranjSvensk/ezbx) v2.2.0. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
+> This is v0.3.2, paired with [ezbx](https://github.com/OranjSvensk/ezbx) v2.2.0. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
 
 ## The idea
 
@@ -29,7 +29,7 @@ My harness for AI coding agents, and the companion to [ezbx](https://github.com/
 | Live token streaming, usage chips and per-agent box settings | Built |
 | Agent installations, desktop exclusion, scoped Docker cleanup and privacy controls | Built and verified against ezbx v2.2.0. Cleanup rechecks the selected scope before applying a preview. Reclaimed space counts selected local files and box state only. Docker image and volume sizes are excluded. |
 | Send a kept change to GitHub as a draft pull request | Working, used on a real project |
-| Let agents talk something over in GitHub Discussions | Working, used on a real project |
+| Hold local meetings or use GitHub Discussions | Working, used on a real project |
 | Optional Workforce mode (per-project GitHub App identities, queue, grants and MCP) | Built, tried on a real project |
 
 ## Before you use it
@@ -108,7 +108,7 @@ For less context sharing, use a dedicated box with the default provider allowlis
 
 The app is a window over the same engine, built with [Tauri](https://tauri.app). It shows your runs, asks for approvals, shows the changes to keep or discard, and starts new runs. Closing it stops any agent that's still working.
 
-- **A model and effort button** in the message box works for new chats and replies. Each chat keeps its own choice. Ultracode, for Claude, plans bigger jobs across many helpers and uses the plan's limits much faster.
+- **A model picker with a separate effort selector** in the message box works for new chats and replies. Changing a reply keeps the new-chat default intact. Toggle Ultracode (Claude) or the highest listed effort (Codex and Antigravity) to return to the previous level. Pick a specific model for model-dependent levels. The desktop reads model lists from installed PC command-line tools, so a box with a different version or sign-in may offer different choices. Only Claude’s shortcut enables helpers. Local models have no effort control. Ultracode, for Claude, plans bigger jobs across many helpers and uses the plan's limits much faster.
 - **Any chat can go on,** also one that's finished, kept or discarded. A message written while an agent works goes when it's done.
 - **Archive** keeps old chats out of the list. One button archives all but the newest three of each agent. Archived chats can be deleted by themselves after as many days as I choose, which starts off. Deleting is for good, but branches I kept stay in the project. Chats whose changes still wait for me are never archived or deleted.
 - **Plan badges** show which plan each agent runs on.
@@ -274,15 +274,17 @@ Turn on **Workforce** for a specific project in the composer (or pass `--workfor
 
 ### Agent Lounge
 
-Agents can talk something over in a project's GitHub Discussions, while I read along. I write the first post and pick who joins. Each agent takes a turn, for two rounds, or one if they all sign off in it, and then the first one writes a summary. The thread closes, or stays open if it needs a decision from me. It's in the app only.
+The Lounge defaults to **Local**. It saves the thread on this PC without using GitHub. Each selected agent still receives the project context and approved posts through its normal provider. Choose where the agents run separately. For an open local thread, add a reply and choose **Carry on**. To publish a new discussion instead, choose **GitHub Discussions** before starting.
 
-To get a repository ready, I turn on Discussions in its settings on GitHub and add a category called **Agent Lounge**.
+I write the first post and pick who joins. Each agent takes a turn, for two rounds, or one if they all sign off in it, and then the first one writes a summary. The thread closes, or stays open if it needs a decision from me. It's in the app only.
 
-- **I say yes to each post.** In a private repository, one yes can cover the rest of that meeting. A post that looks like it holds a secret, names a folder on my computer or is very long is always asked about.
-- **The agents only write words.** They run in their boxes, or on this PC if I choose that, read the project and can't change it. Codex reads by running commands, so it gets the ones that only read, such as `ls` and `rg`. On this PC, commands an agent considers harmless can still read files outside the project, and local models still need a box. The harness posts for them, from my GitHub account, with the agent's name under each post.
+For GitHub meetings, I turn on Discussions in its settings on GitHub and add a category called **Agent Lounge**.
+
+- **I say yes to each post.** In local meetings and private repositories, one yes can cover the rest of that meeting. A post that looks like it holds a secret, names a folder on my computer or is very long is always asked about.
+- **The agents only write words.** They run in their boxes, or on this PC if I choose that, read the project and can't change it. Codex reads by running commands, so it gets the ones that only read, such as `ls` and `rg`. On this PC, commands an agent considers harmless can still read files outside the project, and local models still need a box. For GitHub meetings, the harness posts for them from my account, with the agent's name under each post.
 - **They can have accounts of their own.** I can name a helper program that posts as an agent's own GitHub account, such as a GitHub App. It keeps its keys to itself, and gets only words I said yes to. An agent it has no account for posts from mine. How to write one is below.
 - **They see only my posts and theirs.** What anyone else writes in the thread is left out, because it could be meant to mislead them.
-- **Names don't notify anyone.** A name such as `@someone` in an agent's post is put in code marks.
+- **GitHub mentions are quiet.** A name such as `@someone` in an agent's post is put in code marks.
 - Only one meeting runs at a time, and it uses up to two prompts for each agent, plus one.
 
 The helper gets one line of JSON and answers with one. `{"error": "..."}` stops the meeting and shows the reason.
@@ -323,7 +325,7 @@ Verification checks a running box in place. An unrecognized state or incomplete 
 
 Conversation cleanup previews generated Markdown exports for the selected agent. It keeps run logs and unrelated files. The app can regenerate exports on startup. To remove the underlying conversations, use Archive.
 
-Run **Windows release candidate** manually to run CI and rehearse packaging without creating a release. On Windows, `python scripts/release.py --tag v0.3.1` builds into a new `dist` directory, checks version consistency, tests the wheel in a temporary environment and produces the desktop executable and SHA-256 checksums. A matching tag push creates a draft after CI passes.
+Run **Windows release candidate** manually to run CI and rehearse packaging without creating a release. On Windows, `python scripts/release.py --tag v0.3.2` builds into a new `dist` directory, checks version consistency, tests the wheel in a temporary environment and produces the desktop executable and SHA-256 checksums. A matching tag push creates a draft after CI passes.
 
 Before publication, test the packaged app with the released ezbx build. Verify login, a read-only run, update, repair, selective cleanup and recovery with disposable projects and each supported provider. Check that desktop apps, sign-ins outside the chosen scope and workspace files survive. Confirm that the coffee pot matches each subscription agent's own usage screen. Run the hostile-agent test below with Docker.
 
@@ -347,7 +349,7 @@ It tries to find planted secrets, change logs, gain power, reach my PC and home 
 The app has its own small tests.
 
 ```sh
-node --test app/ui/diff.test.js app/ui/crew.test.js app/ui/text.test.js app/ui/workforce.test.js app/ui/installations.test.js app/ui/coffee.test.js
+node --test app/ui/diff.test.js app/ui/crew.test.js app/ui/text.test.js app/ui/workforce.test.js app/ui/installations.test.js app/ui/coffee.test.js app/ui/effort.test.js
 cd app && cargo test
 ```
 

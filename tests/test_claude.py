@@ -6,9 +6,9 @@ import os
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -51,6 +51,18 @@ def gone(pid, notes):
     while alive(pid, noted) and time.monotonic() < end:
         time.sleep(0.1)
     return not alive(pid, noted)
+
+
+def pause_after_child(notes, store):
+    """Avoid opening the notes during replacement on Windows. Never wait forever on startup failure."""
+    ready = notes.with_suffix(".ready")
+    deadline = time.monotonic() + 25
+    while not ready.exists():
+        if time.monotonic() >= deadline:
+            store.pause()
+            raise AssertionError("Fake Claude did not announce its child within 25 seconds")
+        time.sleep(0.05)
+    store.pause()
 
 
 class ClaudeTest(unittest.TestCase):
@@ -149,14 +161,10 @@ class SessionTests(ClaudeTest):
                 self.assertIn(detail, run["detail"])
 
     def test_pause_ends_the_agent_and_what_it_started(self):
-        def pause():
-            while "child" not in (self.noted() if self.notes.exists() else {}):
-                time.sleep(0.1)
-            self.store.pause()
-        helper = threading.Thread(target=pause)
-        helper.start()
-        run, _, _ = self.go("hang")
-        helper.join()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            helper = pool.submit(pause_after_child, self.notes, self.store)
+            run, _, _ = self.go("hang")
+            helper.result()
         self.assertEqual((run["status"], run["detail"]), ("stopped", "Paused."))
         self.assertTrue(gone(self.noted()["child"], self.notes))
 

@@ -297,3 +297,11 @@ background:linear-gradient(var(--a) 0 4px,var(--b) 4px calc(100% - 4px),var(--c)
 @media(max-width:1050px){.head .coffee{width:auto}.head .coffee :is(b,small){display:none}.head .coffee svg{width:33px}}
 @media(max-width:550px){.head{padding:6px;gap:4px}.head .coffee{padding:3px 5px}.head .coffee svg{display:none}.head .coffee time{font-size:10px}}
 @media(prefers-reduced-motion:reduce){.coffee .brew,.coffee .grounds i{transition:none}}
+.tuning{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%}
+.tuning .model{max-width:min(190px,100%)}
+.tuning select[data-effort-for]{width:auto;max-width:135px}
+.boost[data-boost=claude]{--pulse:#ee885b}
+.boost[data-boost=codex]{--pulse:#28c6ab}
+.boost[data-boost=agy]{--pulse:#a18aff}
+.boost b{display:inline-block;color:color-mix(in srgb,var(--pulse) 70%,var(--ink));font-size:17px}
+.boost[aria-pressed=true]{border-color:var(--pulse);background:color-mix(in srgb,var(--pulse) 16%,var(--raise));box-shadow:0 0 12px color-mix(in srgb,var(--pulse) 25%,transparent)}
