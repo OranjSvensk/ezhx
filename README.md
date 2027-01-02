@@ -3,7 +3,7 @@
 My harness for AI coding agents, and the companion to [ezbx](https://github.com/OranjSvensk/ezbx). One local place to run the AI coding agents I already pay for, plus models on my own PC, instead of swapping between desktop apps.
 
 > [!NOTE]
-> This is v0.3.0. I've used it on real projects, but only for small jobs so far. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
+> This is v0.3.1, paired with [ezbx](https://github.com/OranjSvensk/ezbx) v2.2.0. It's a desktop app for Windows, and the same things work from the terminal. Claude Code, Codex and Antigravity run in a box, or straight on my PC if I choose that. Local models always run in a box.
 
 ## The idea
 
@@ -17,16 +17,17 @@ My harness for AI coding agents, and the companion to [ezbx](https://github.com/
 | Part | State |
 |---|---|
 | Core: runs, saved logs, approvals, pause | Built |
-| Workspace: a separate copy per run, diff, accept and reject | Built |
+| Workspace: Git worktree isolation for projects, hub work area discovery, and safe copy/diff/apply for non-Git work areas | Built |
+| Five-hour coffee pot allowance display (Claude, Codex, and Antigravity Gemini/other-model pools; PC and box kept separate) | Built |
 | Claude adapter and terminal commands | Built, tried on small edits |
 | Boxed runs with ezbx, for Claude and a local model | Built, tried on small edits |
 | Codex and Antigravity, in a box | Built, used on a real project |
 | Claude Code, Codex and Antigravity straight on my PC | Built, tried on small edits |
 | Web search, helper agents and skills | Built, web search tried with real prompts on Claude, Codex and Antigravity |
 | Connected tools for each project | Built, tried with a real tool once |
-| Desktop app in Rust | Built with a terminal, files, live network view and attachments, Windows only so far |
+| Desktop app in Rust | Built with a terminal, files, live network view, work areas and projects, scroll-preserving box setup output, and attachments; Windows only so far |
 | Live token streaming, usage chips and per-agent box settings | Built |
-| Agent installations, desktop exclusion, scoped Docker cleanup and privacy controls | Built. Cleanup rechecks the selected scope before applying a preview. Reclaimed space counts selected local files and box state only. Docker image and volume sizes are excluded. |
+| Agent installations, desktop exclusion, scoped Docker cleanup and privacy controls | Built and verified against ezbx v2.2.0. Cleanup rechecks the selected scope before applying a preview. Reclaimed space counts selected local files and box state only. Docker image and volume sizes are excluded. |
 | Send a kept change to GitHub as a draft pull request | Working, used on a real project |
 | Let agents talk something over in GitHub Discussions | Working, used on a real project |
 | Optional Workforce mode (per-project GitHub App identities, queue, grants and MCP) | Built, tried on a real project |
@@ -60,7 +61,7 @@ The last command makes a copy of the project you're in, asks before each edit an
 | Leave skills, connected tools or past conversations out | add `--no-skills`, `--no-tools` or `--no-memory` |
 | Send it back with a note | `ezhx run claude "..." --write --in ID` |
 | See past runs, or the changes again | `ezhx runs`, `ezhx diff` |
-| Keep or discard the changes | `ezhx accept -m "..."`, `ezhx reject` |
+| Keep or discard the changes | `ezhx accept [-m "..."]` (`-m` for Git projects), `ezhx reject` |
 | Send a kept change to GitHub, as a draft pull request | `ezhx pull ID` |
 | See how much of the plan is used | `ezhx usage` |
 | Stop everything, or allow it again | `ezhx pause`, `ezhx resume` |
@@ -88,13 +89,18 @@ You also need Docker and [ezbx](https://github.com/OranjSvensk/ezbx/releases) 2.
 
 Once Claude's box is set up, `ezhx run claude` always uses it. If the box can't start, the run doesn't happen. By default the local box has no internet access, and the others reach only the sites they need. `ezhx box-config` (or `Folders, network and tools` in the app) can change a box's network mode, extra allowed hosts, read-only folders and files, and tools while keeping its sign-in. Changing tools takes effect after running `ezhx box <agent>` again.
 
+### Work areas and projects
+
+- **Projects** are Git repositories. Each run uses a separate Git worktree, shows a diff, saves accepted changes to a new branch, and supports GitHub pull requests and Workforce mode.
+- **Work areas** are parent hub folders or ordinary non-Git folders. Adding a hub folder automatically discovers the Git projects inside it (up to two levels deep, skipping links and private/build folders). Running directly on a non-Git work area uses a throwaway copy (leaving out private folders, nested Git repos, symlinks and secret files), shows a diff via a shadow Git record, and lets you apply approved changes back after checking that nothing changed on disk outside `ezhx`.
+
 Runs and logs are kept in `.ezhx` in your home folder. Set `EZHX_HOME` to move them.
 
-### Claude's five-hour coffee pot
+### Five-hour coffee pot
 
-![Claude's remaining allowance drains and refills after a confirmed reset](docs/coffee.gif)
+![Five-hour subscription allowance drains and refills after a confirmed reset](docs/coffee.gif)
 
-Click the machine on New run, in a Claude chat or on Plan usage to switch between local reset time and a countdown. The coffee level shows the last reported five-hour allowance. Only a fresh reading in a new window triggers a refill. The app keeps PC and box readings separate. A box reports its allowance during the pre-run plan check and whenever Claude supplies a five-hour update. There is no extra polling for this display.
+Click a machine on New run, in a chat header or on Plan usage to switch between local reset time and a countdown. The coffee level shows the last reported five-hour allowance for each subscription agent (Claude, Codex, and Antigravity's Gemini and other-model pools). Only a fresh reading in a new window triggers a refill. The app keeps PC and box readings separate. A box reports its allowance during the pre-run plan check and whenever Claude or Codex supplies a five-hour update. There is no extra polling for this display.
 
 For less context sharing, use a dedicated box with the default provider allowlist, no extra mounts and a small project. Leave personal access off. After setting up the box, try `ezhx run claude "Summarize this project" --no-memory --no-skills --no-tools`. Claude still receives your request and any context it reads. Check [Claude's account privacy settings](https://claude.ai/settings/data-privacy-controls) separately. The Windows privacy switches control standalone CLIs. The Claude configuration in ezbx v2.2.0 requests reduced optional traffic for both account and local launches.
 
@@ -113,7 +119,7 @@ The app is a window over the same engine, built with [Tauri](https://tauri.app).
 - **Files** shows what's in the agent's copy, or in the project once the run is over.
 - **Network** shows live model, tool and blocked requests for a box, lets me switch its network mode (`airgap`, `off`, `allow`, `on`) while it runs, and lets me allow or remove extra hosts.
 - **Terminal** opens inside the agent's box, not on my PC. Looking at the changes closes it, so nothing can change them after I've read them.
-- **Boxes and projects** opens **Settings → Agent installations** (separate standalone Windows, protected desktop app and Docker box status; verified ezbx vs unreviewed upstream release badges; install, update, repair, clean reinstall, inspect, verify, stop, rebuild, guided sign-in and selective category cleanup with typed confirmation and before/after reports; optional daily startup checks with no background service; and officially supported provider privacy toggles with an honest telemetry notice), sets a box up, finds the model servers running on my PC, checks that a box works, and configures per-agent read-only folders and files, network mode, extra allowed hosts, tools and recently blocked hosts.
+- **Boxes and projects** opens **Settings → Agent installations** (separate standalone Windows, protected desktop app and Docker box status; verified ezbx vs unreviewed upstream release badges; install, update, repair, clean reinstall, inspect, verify, stop, rebuild, guided sign-in and selective category cleanup with typed confirmation and before/after reports; optional daily startup checks with no background service; and officially supported provider privacy toggles with an honest telemetry notice), sets a box up (with live setup output that keeps your scroll position), finds the model servers running on my PC, checks that a box works, configures per-agent read-only folders and files, network mode, extra allowed hosts, tools and recently blocked hosts, and manages **Work areas** (hub folders with automatic Git project discovery plus non-Git folders) and **Projects**.
 - **Tools** remembers a preset for each project. Choose **Customize** to change just the next send or save a reusable preset.
 - **Attach** images or text files with the paperclip, by pasting or by dropping them in.
 - **Type `@`** in a message to pick a file from the project.
@@ -317,9 +323,9 @@ Verification checks a running box in place. An unrecognized state or incomplete 
 
 Conversation cleanup previews generated Markdown exports for the selected agent. It keeps run logs and unrelated files. The app can regenerate exports on startup. To remove the underlying conversations, use Archive.
 
-Run **Windows release candidate** manually to run CI and rehearse packaging without creating a release. On Windows, `python scripts/release.py --tag v0.3.0` builds into a new `dist` directory, checks version consistency, tests the wheel in a temporary environment and produces the desktop executable and SHA-256 checksums. A matching tag push creates a draft after CI passes.
+Run **Windows release candidate** manually to run CI and rehearse packaging without creating a release. On Windows, `python scripts/release.py --tag v0.3.1` builds into a new `dist` directory, checks version consistency, tests the wheel in a temporary environment and produces the desktop executable and SHA-256 checksums. A matching tag push creates a draft after CI passes.
 
-Before publication, test the packaged app with the released ezbx build. Verify login, a read-only run, update, repair, selective cleanup and recovery with disposable projects and each supported provider. Check that desktop apps, sign-ins outside the chosen scope and workspace files survive. Confirm that the coffee pot matches Claude's own usage screen. Run the hostile-agent test below with Docker.
+Before publication, test the packaged app with the released ezbx build. Verify login, a read-only run, update, repair, selective cleanup and recovery with disposable projects and each supported provider. Check that desktop apps, sign-ins outside the chosen scope and workspace files survive. Confirm that the coffee pot matches each subscription agent's own usage screen. Run the hostile-agent test below with Docker.
 
 ## Tests
 

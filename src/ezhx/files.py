@@ -3,10 +3,11 @@
 import base64
 import os
 import stat
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from .core.model import HarnessError, Image
-from .workspace import git, place
+from .core.safety import WORKAREA_SKIP_DIRS, workarea_private_path
+from .workspace import _is_link, git, is_git_repo, place
 
 LARGEST = 1_000_000  # bytes of one file to show
 MOST = 20_000  # files to list
@@ -14,8 +15,75 @@ IMAGE_BYTES, IMAGES = 5_000_000, 5
 KINDS = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF87a": "image/gif", b"GIF89a": "image/gif"}
 
 
+def listed_workarea(folder):
+    """The non-private files inside a non-Git work area folder."""
+    base = Path(folder)
+    if not base.is_dir():
+        return []
+    found = []
+    for root_dir, folders, files in os.walk(base, followlinks=False):
+        root = Path(root_dir)
+        keep = []
+        for name in sorted(folders, key=str.casefold):
+            full = root / name
+            if name.casefold() in WORKAREA_SKIP_DIRS or os.path.lexists(full / ".git"):
+                continue
+            try:
+                if _is_link(os.lstat(full)):
+                    continue
+            except OSError:
+                continue
+            keep.append(name)
+        folders[:] = keep
+        for name in sorted(files, key=str.casefold):
+            full = root / name
+            rel = full.relative_to(base).as_posix()
+            if workarea_private_path(rel):
+                continue
+            try:
+                info = os.lstat(full)
+            except OSError:
+                continue
+            if _is_link(info) or not stat.S_ISREG(info.st_mode):
+                continue
+            found.append(rel)
+            if len(found) >= MOST:
+                return found
+    return found
+
+
+def read_workarea(folder, name):
+    """One non-private file from a non-Git work area folder. Links are never followed."""
+    path = clean(name)
+    if workarea_private_path(path.as_posix()):
+        raise HarnessError("That file is private and can't be shown.")
+    at = Path(folder)
+    found = None
+    for part in path.parts:
+        if part.casefold() in WORKAREA_SKIP_DIRS:
+            raise HarnessError("That file can't be shown.")
+        at = at / part
+        try:
+            found = os.lstat(at)
+        except (OSError, ValueError):
+            raise HarnessError("That file isn't there any more.") from None
+        if _is_link(found):
+            return {"note": "This is a link, so it isn't opened."}
+    if not found or not stat.S_ISREG(found.st_mode):
+        raise HarnessError("That isn't a file.")
+    if found.st_size > LARGEST:
+        return {"note": f"Too large to show here ({found.st_size // 1000} KB)."}
+    try:
+        with at.open("rb") as file:
+            return shown(file.read(LARGEST + 1))
+    except OSError:
+        raise HarnessError("That file isn't there any more.") from None
+
+
 def listed(repo, commit="HEAD"):
-    """The files in one commit."""
+    """The files in one commit, or in a non-Git work area."""
+    if commit is None or not is_git_repo(repo):
+        return listed_workarea(repo)
     names = git("-C", repo, "ls-tree", "-r", "-z", "--name-only", commit, text=False).decode("utf-8", "replace").split("\0")
     return [name for name in names if name][:MOST]
 
@@ -44,6 +112,8 @@ def shown(data):
 
 
 def read_commit(repo, commit, name):
+    if commit is None or not is_git_repo(repo):
+        return read_workarea(repo, name)
     path = clean(name)
     size = int(git("-C", repo, "cat-file", "-s", f"{commit}:{path}"))
     if size > LARGEST:

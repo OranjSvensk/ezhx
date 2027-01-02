@@ -269,7 +269,9 @@ background:linear-gradient(var(--a) 0 4px,var(--b) 4px calc(100% - 4px),var(--c)
 .inst-target select{background:var(--raise);color:inherit;border:1px solid var(--line);border-radius:7px;padding:4px 8px;font:inherit}
 .form label.switch{display:flex;align-items:center;gap:8px;color:var(--ink)}.form label.switch input{flex:none}
 
-/* Claude's five-hour allowance */
+/* Five-hour subscription allowance */
+.coffee-row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;width:100%}
+.plan .coffee-row{justify-content:flex-start;margin:6px 0 10px}
 .coffee{--level:0;display:flex;align-items:center;gap:12px;padding:9px 16px 9px 10px;border-radius:15px;border:1px solid var(--line);background:var(--side);text-align:left;color:var(--ink);font-variant-numeric:tabular-nums;width:100%;max-width:420px;justify-self:center}
 .coffee:hover,.coffee:focus-visible{background:var(--go-wash);border-color:var(--go)}
 .coffee svg{width:74px;height:auto;flex:none}

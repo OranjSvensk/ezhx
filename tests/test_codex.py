@@ -3,10 +3,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ezhx.core.model import HarnessError, RunSpec
+from ezhx.core.model import Event, HarnessError, RunSpec
+from ezhx.core.runner import run
 from ezhx.providers.codex import Codex, limits_of
 
 from .test_boxed import BoxedTest
+from .test_claude import FakeApprover
 
 
 class CodexTests(BoxedTest):
@@ -86,6 +88,28 @@ class CodexFreeCallTests(unittest.TestCase):
         self.assertEqual([(each["label"], each["used"]) for each in found["limits"]], [("5 hours", 12), ("Week", 13)])
         self.assertFalse(found["extra"])
         self.assertEqual(limits_of({}), {"limits": [], "extra": False})
+
+    def test_live_rate_limit_emits_plan_live_before_paid_error(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            from ezhx.core.store import Store
+            from ezhx.providers.codex import CodexSession
+            from ezhx.process import Process
+
+            store = Store(Path(folder) / "home")
+            work = Path(folder) / "work"
+            work.mkdir()
+            spec = RunSpec("codex", "hi", work, "write", seen_as=work.as_posix())
+            seen = []
+            proc = Process([sys.executable, str(Path(__file__).with_name("fake_codex.py")), "paid", str(Path(folder) / "n.json")], work)
+            session = CodexSession(proc, spec)
+            run_id = run(store, spec, lambda _spec: session, FakeApprover(), show=seen.append)
+            live = [e.data for e in seen if e.kind == "plan_live"]
+            self.assertEqual(len(live), 1)
+            self.assertEqual(live[0]["label"], "5 hours")
+            self.assertEqual(live[0]["used"], 100)
+            self.assertFalse(any(e["kind"] == "plan_live" for e in store.events(run_id)))
+            self.assertEqual(store.run(run_id)["status"], "failed")
+            self.assertIn("paid credits began", store.run(run_id)["detail"])
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ SECRETS = {
 }
 PATTERNS = {name: re.compile(pattern) for name, pattern in SECRETS.items()}
 PRIVATE_FOLDERS = {"agents", "thoughts", "handoffs", "credentials", ".claude", ".codex", ".gemini"}
+WORKAREA_PRIVATE_FOLDERS = {"credentials", ".claude", ".codex", ".gemini", "thoughts", "handoffs"}
+WORKAREA_SKIP_DIRS = WORKAREA_PRIVATE_FOLDERS | {".git", "node_modules", ".venv", "venv", "target", "__pycache__"}
 
 
 def secrets_in(text):
@@ -42,3 +44,14 @@ def private_path(path):
     return (bool(PRIVATE_FOLDERS.intersection(folders)) or name in {"agents.md", "claude.md", "gemini.md"}
             or name == ".env" or (name.startswith(".env.") and name != ".env.example")
             or name.startswith("handoff") or name.endswith((".pem", ".pfx", ".p12")))
+
+
+def workarea_private_path(path):
+    """Whether a file should stay out of non-Git work area runs and apply-back."""
+    parts = PurePosixPath(path.casefold()).parts
+    if not parts:
+        return False
+    *folders, name = parts
+    return (bool(WORKAREA_PRIVATE_FOLDERS.intersection(folders))
+            or name == ".env" or (name.startswith(".env.") and name != ".env.example")
+            or name.endswith((".pem", ".pfx", ".p12")))

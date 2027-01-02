@@ -180,7 +180,7 @@ class LinkTests(ClaudeTest):
 
     def test_projects(self):
         self.assertIn("error", self.app.ask("add_project", path=str(self.top)))
-        self.assertIn("Add that project first", self.app.ask("start", agent="claude", prompt="x", project=str(self.top))["error"])
+        self.assertIn("Add that project or work area first.", self.app.ask("start", agent="claude", prompt="x", project=str(self.top))["error"])
         self.assertEqual(self.app.get("add_project", path=str(self.repo)), [self.project])
         self.assertEqual(self.app.get("remove_project", path=self.project), [])
         self.assertTrue(self.repo.exists())

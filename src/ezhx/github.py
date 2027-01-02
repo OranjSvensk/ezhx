@@ -105,6 +105,8 @@ def _transport(repo, *args):
 def preview(work, workspace_id):
     """Everything that would be sent, checked. Nothing leaves this computer."""
     record = work.get(workspace_id)
+    if record.get("kind") == "workarea":
+        raise HarnessError("GitHub pull requests need a Git project, not a non-Git work area.")
     if record["state"] != "accepted":
         raise HarnessError("Keep the changes first.")
     repo, branch = record["repo"], record["branch"]
@@ -161,6 +163,8 @@ def send(work, workspace_id, seen, title, body=""):
     """Push the branch and open a draft pull request. "seen" is the preview you said yes to, and nothing else is sent."""
     if work.store.paused:
         raise HarnessError("ezhx is paused. Resume it first.")
+    if work.get(workspace_id).get("kind") == "workarea":
+        raise HarnessError("GitHub pull requests need a Git project, not a non-Git work area.")
     title, body = str(title).strip(), str(body).strip()
     if not title or "\n" in title or len(title) > 250:
         raise HarnessError("Give the pull request a title of one line.")

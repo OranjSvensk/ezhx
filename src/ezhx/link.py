@@ -12,6 +12,8 @@ import sys
 import threading
 import time
 
+from pathlib import Path
+
 from . import __version__, archive, billing, files, github, history, lounge, skills, tools, workforce_bridge
 from .console import Console
 from .core.model import Decision, HarnessError
@@ -22,7 +24,7 @@ from .providers import PROVIDERS
 from .providers.here import workforce_available
 from .runtime.ezbx import BOXES, Box, GatewayWatch, servers
 from .terminal import Remembered, covered
-from .workspace import git
+from .workspace import discover_git_repos, git, is_git_repo, validate_workarea
 
 CLOSING_SECONDS = 30
 LOCAL = re.compile(r"http://(127\.0\.0\.1|localhost):\d{2,5}")
@@ -77,7 +79,7 @@ class Link:
         self._writing, self._lock, self._live, self._count, self._asked = threading.Lock(), threading.Lock(), {}, 0, []
         self._methods = {name: getattr(self, f"do_{name}") for name in
                          ("hello", "state", "events", "start", "answer", "stop", "review", "accept", "reject", "usage", "check", "pause", "resume",
-                          "add_project", "remove_project", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
+                          "add_project", "remove_project", "add_workarea", "remove_workarea", "files", "read", "terminal_open", "terminal_type", "terminal_resize", "terminal_close",
                           "installations", "maintain", "box_set_up", "box_configure", "box_check", "net_status", "net_mode", "net_allow", "net_remove", "net_watch", "net_unwatch", "servers", "skills", "add_skill", "remove_skill",
                           "tools", "personal_tools", "add_tools", "remove_tools", "choose_tools", "save_preset", "remove_preset", "github_look", "github_send", "open_history",
                           "lounge", "lounge_look", "lounge_start", "lounge_answer", "lounge_again", "lounge_stop", "lounge_close", "lounge_helper", "billing", "set_billing",
@@ -176,8 +178,12 @@ class Link:
             record = records.get(each["workspace"]) or {}
             runs.append({name: each[name] for name in ("id", "provider", "mode", "prompt", "status", "detail", "started", "ended")}
                         | {"ticket": tickets.get(each["id"]), "project": record.get("repo"), "workspace": record.get("id"), "changes": record.get("state"), "box": record.get("box"), "here": bool(record.get("here")),
+                           "workspaceKind": record.get("kind") or "project", "applied": record.get("applied"),
                            "branch": record.get("branch"), "pull": record.get("pull"), "workforce": record.get("workforce"), "archived": away.get(record.get("id") or each["id"])})
-        return {"paused": self.store.paused, "projects": self._projects(), "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES},
+        workareas = self._workarea_details()
+        return {"paused": self.store.paused, "projects": self._all_projects(workareas), "manualProjects": self._projects(),
+                "workareas": workareas, "targets": self._all_targets(workareas),
+                "runs": runs, "boxes": {kind: Box(self.store, kind).is_set_up for kind in BOXES},
                 "boxSettings": {kind: Box(self.store, kind).settings() for kind in BOXES},
                 "workforceAvailable": workforce_available()}
 
@@ -234,13 +240,17 @@ class Link:
         return self.engine.work.get(workspace)
 
     def _place(self, project, workspace):
-        """What to look at: an agent's copy that is still there, or one commit of the project."""
+        """What to look at: an agent's copy that is still there, one commit of a Git project, or a non-Git work area."""
         if workspace:
             record = self._record(workspace)
-            return (record, None, None) if record["state"] == "open" else (None, record["repo"], record.get("commit") or record["base"])
-        if project not in self._projects():
-            raise HarnessError("Add that project first.")
-        return None, project, "HEAD"
+            if record["state"] == "open":
+                return (record, None, None)
+            if record.get("kind") == "workarea":
+                return (None, record["repo"], None)
+            return (None, record["repo"], record.get("commit") or record["base"])
+        if not self._valid_target(project):
+            raise HarnessError("Add that project or work area first.")
+        return (None, project, "HEAD" if is_git_repo(project) else None)
 
     def do_files(self, project=None, workspace=None):
         record, repo, commit = self._place(project, workspace)
@@ -289,6 +299,66 @@ class Link:
         """Take it off the list. The project itself isn't touched."""
         with self._lock:
             return self._save_projects([each for each in self._projects() if each != path])
+
+    # Work areas ----------------------------------------------------------------------
+    def _workareas(self):
+        try:
+            found = json.loads(read(self.store.home / "workareas.json"))
+            return [str(path) for path in found]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def _save_workareas(self, paths):
+        put(self.store.home / "workareas.json", json.dumps(paths))
+        return paths
+
+    def _workarea_details(self):
+        details = []
+        for wa in self._workareas():
+            is_git = Path(wa).is_dir() and is_git_repo(wa)
+            found = [wa] if is_git else (discover_git_repos(wa) if Path(wa).is_dir() else [])
+            details.append({"path": wa, "projects": found, "isGit": is_git})
+        return details
+
+    def _all_projects(self, workareas=None):
+        details = self._workarea_details() if workareas is None else workareas
+        found = list(self._projects())
+        for each in details:
+            found.extend(each["projects"])
+        return list(dict.fromkeys(found))
+
+    def _all_targets(self, workareas=None):
+        details = self._workarea_details() if workareas is None else workareas
+        parent_of = {}
+        targets = []
+        seen = set()
+        for each in details:
+            for proj in each["projects"]:
+                parent_of.setdefault(proj, each["path"])
+            if not each["isGit"] and each["path"] not in seen:
+                targets.append({"path": each["path"], "kind": "workarea", "workarea": None})
+                seen.add(each["path"])
+        for proj in self._all_projects(details):
+            if proj not in seen:
+                targets.append({"path": proj, "kind": "project", "workarea": parent_of.get(proj)})
+                seen.add(proj)
+        return targets
+
+    def _valid_target(self, target):
+        if not target:
+            return False
+        workareas = self._workarea_details()
+        return target in self._all_projects(workareas) or target in {each["path"] for each in workareas}
+
+    def do_add_workarea(self, path):
+        chosen = str(validate_workarea(path))
+        with self._lock:
+            return self._save_workareas([*dict.fromkeys([*self._workareas(), chosen])])
+
+    def do_remove_workarea(self, path):
+        """Take it off the list. The folder itself isn't touched."""
+        with self._lock:
+            return self._save_workareas([each for each in self._workareas() if each != path])
 
     # Skills ----------------------------------------------------------------------------
     def do_skills(self):
@@ -341,7 +411,7 @@ class Link:
         return [now.shown() if now and now.now["id"] == each["id"] else each for each in lounge.listed(self.store)]
 
     def do_lounge_look(self, project):
-        if project not in self._projects():
+        if project not in self._all_projects():
             raise HarnessError("Add that project first.")
         return lounge.look(self.store, project)
 
@@ -366,7 +436,7 @@ class Link:
             self._close_consoles(agent)
 
     def do_lounge_start(self, project, topic, words, agents, names=None, seen=None, no_box=False):
-        if project not in self._projects():
+        if project not in self._all_projects():
             raise HarnessError("Add that project first.")
         if not isinstance(agents, list) or not all(isinstance(each, str) for each in agents) or not isinstance(names or {}, dict) or not isinstance(seen or {}, dict):
             raise HarnessError("That request wasn't understood.")
@@ -421,16 +491,16 @@ class Link:
             return tools.remove_preset(self.store, name)
 
     def do_choose_tools(self, project, name, on):
-        if project not in self._projects():
-            raise HarnessError("Add that project first.")
+        if not self._valid_target(project):
+            raise HarnessError("Add that project or work area first.")
         with self._lock:
             return tools.choose(self.store, project, name, on)
 
     # Running ---------------------------------------------------------------------------
     def do_start(self, agent, prompt, project=None, write=False, model=None, into=None, images=(), abilities=(), no_box=False, light=False, effort=None, servers=None, trust_agent=None, workforce=False):
         """Begin a run and return a ticket for it at once, because starting a box takes a few seconds."""
-        if not into and project not in self._projects():
-            raise HarnessError("Add that project first.")
+        if not into and not self._valid_target(project):
+            raise HarnessError("Add that project or work area first.")
         pictures = files.images_from(list(images))
         if not isinstance(abilities, (list, tuple)) or not all(isinstance(each, str) for each in abilities):
             raise HarnessError("Unknown ability.")
@@ -497,10 +567,15 @@ class Link:
     def do_stop(self, ticket):
         self._end(self._find(ticket))
 
-    def do_accept(self, workspace, snapshot, message, branch=None, workforce=False):
+    def do_accept(self, workspace, snapshot, message="", branch=None, workforce=False):
         with self._looking:
             record = self._record(workspace)
             self._close_consoles(record.get("box"))
+            if record.get("kind") == "workarea":
+                if workforce is True:
+                    raise HarnessError("Workforce agent identities need a Git project, not a non-Git work area.")
+                done = self.engine.work.accept(workspace, snapshot, message, branch)
+                return {"kind": "workarea", "applied": done.get("applied", 0), "repo": done["repo"]}
             if workforce is True:
                 runs = [r for r in self.store.runs() if r.get("workspace") == record.get("tree")]
                 provider = runs[0]["provider"] if runs else None

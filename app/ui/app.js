@@ -11,7 +11,7 @@ const esc = text => String(text ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\
 const AGENTS = { claude: { name: 'Claude', letter: 'C' }, codex: { name: 'Codex', letter: 'X' }, agy: { name: 'Antigravity', letter: 'A' }, local: { name: 'Local Model', letter: 'L' } };
 const LABELS = { ask: ['Needs your answer', 1], work: ['Working', 0], review: ['Ready to review', 1], blocked: ['Blocked: check the changes', 1], read: ['Answered', 0], kept: ['Kept', 0], gone: ['Discarded', 0], same: ['No changes', 0], failed: ['Didn’t finish', 0], stopped: ['Stopped', 0] };
 const S = { ready: false, trouble: '', view: 'start', at: null, tab: 'chat', open: false, pick: ['claude'], write: true, here: false, light: false, project: null, closing: false, choice: {}, chats: {}, menu: null, notify: true, billing: {}, link: null, archive: { days: null, older: 0 }, sure: null,
-  data: { paused: false, projects: [], runs: [], boxes: {} }, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, net: {}, netWatch: null, work: {}, servers: null, skills: null, lounge: { list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '', here: false }, pulls: {}, tools: { servers: [], projects: {} }, wf: { data: null, project: null, busy: false, error: '', preview: null }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
+  data: { paused: false, projects: [], manualProjects: [], workareas: [], targets: [], runs: [], boxes: {} }, boxPlan: {}, live: {}, logs: {}, reviews: {}, usage: {}, checks: {}, fields: {}, shut: new Set(), pane: 'changes', files: {}, look: null, attached: [], term: null, net: {}, netWatch: null, work: {}, servers: null, skills: null, lounge: { list: [], pick: ['claude', 'codex', 'agy'], seen: null, busy: false, error: '', helper: '', here: false }, pulls: {}, tools: { servers: [], projects: {} }, wf: { data: null, project: null, busy: false, error: '', preview: null }, use: { search: false, helpers: false, skills: true, memory: true, tools: true } };
 try { for (const [key, on] of Object.entries(JSON.parse(localStorage.getItem('use')) ?? {})) if (key in S.use) S.use[key] = on === true; } catch { /* the usual choices */ }
 try { for (const [key, kept] of Object.entries(JSON.parse(localStorage.getItem('choice')) ?? {})) if (key in AGENTS) S.choice[key] = { model: String(kept.model ?? ''), effort: String(kept.effort ?? '') }; } catch { /* each program's own */ }
 try { S.notify = localStorage.getItem('notify') !== 'off'; } catch { /* on */ }
@@ -55,14 +55,14 @@ function hear(line) {
   const live = S.live[found.ticket];
   if (found.event === 'finished') ended.add(found.ticket);
   if (!live) return;
-  if (live.agent === 'claude' && found.event === 'plan') {
+  if (live.agent !== 'local' && found.event === 'plan') {
     live.coffeeSource = found.boxed ? 'box' : 'pc';
-    if (found.boxed) S.boxPlan = { limits: found.limits, extra: found.extra };
-    Coffee.update(live.coffeeSource, found.limits);
+    if (found.boxed) S.boxPlan[live.agent] = { limits: found.limits, extra: found.extra };
+    Coffee.update(live.coffeeSource, found.limits, Date.now(), live.agent);
     return;
   }
   if (found.event === 'run' && found.kind === 'plan_live') {
-    if (live.agent === 'claude') Coffee.update(live.coffeeSource || (live.here || !S.data.boxes.claude ? 'pc' : 'box'), [found.data]);
+    if (live.agent !== 'local') Coffee.update(live.coffeeSource || (live.here || !S.data.boxes[live.agent] ? 'pc' : 'box'), [found.data], Date.now(), live.agent);
     return;
   }
   if (found.event === 'notice') live.notices.push(found.text);
@@ -128,6 +128,12 @@ function paintStream(live) {
     if (chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120) chat.scrollTop = chat.scrollHeight;
   });
 }
+const allTargets = () => S.data.targets?.length ? S.data.targets : (S.data.projects ?? []).map(path => ({ path, kind: 'project', workarea: null }));
+const targetInfo = path => allTargets().find(each => each.path === path);
+const targetKind = path => targetInfo(path)?.kind ?? (S.data.projects?.includes(path) ? 'project' : 'workarea');
+const loungeProject = () => S.data.projects.includes(S.project) ? S.project : S.data.projects[0] ?? null;
+const coffeeFor = (agent, boxed, model = '') => agent === 'local' ? '' : agent === 'agy' ? Coffee.slot(boxed, 'agy', Coffee.poolFor(model)) : Coffee.slot(boxed, agent);
+const planFor = key => (key !== 'local' && !S.here && S.data.boxes[key] ? (S.boxPlan[key] ?? (key === 'claude' ? null : S.usage[key])) : S.usage[key]);
 async function refresh() {
   const [data, archived] = await Promise.all([call('state'), call('archive')]);
   Object.assign(S, { data, archive: archived });
@@ -139,7 +145,8 @@ async function refresh() {
     const last = S.logs[run.id].findLast(event => event.kind.startsWith('approval_'));
     if (last?.kind === 'approval_needed') live.question = last.data;
   }
-  if (!S.data.projects.includes(S.project)) S.project = S.data.projects[0] ?? null;
+  const paths = allTargets().map(each => each.path);
+  if (!paths.includes(S.project)) S.project = paths[0] ?? null;
   load();
   draw();
 }
@@ -170,12 +177,12 @@ function groups() {
   const found = new Map();
   for (const run of S.data.runs) {
     const key = run.workspace ?? run.id;
-    if (!found.has(key)) found.set(key, { key, runs: [], workspace: run.workspace, changes: run.changes, branch: run.branch, pull: run.pull, workforce: run.workforce, agent: run.provider, project: run.project, box: run.box, here: run.here, archived: run.archived, started: run.started, live: null });
+    if (!found.has(key)) found.set(key, { key, runs: [], workspace: run.workspace, changes: run.changes, branch: run.branch, pull: run.pull, workforce: run.workforce, workspaceKind: run.workspaceKind ?? 'project', applied: run.applied, agent: run.provider, project: run.project, box: run.box, here: run.here, archived: run.archived, started: run.started, live: null });
     found.get(key).runs.unshift(run);
   }
   for (const live of Object.values(S.live)) {
     const key = keyOf(live);
-    if (!found.has(key)) found.set(key, { key, runs: [], workspace: null, changes: null, agent: live.agent, project: live.project, started: new Date().toISOString(), box: live.here ? null : live.agent, here: live.here });
+    if (!found.has(key)) found.set(key, { key, runs: [], workspace: null, changes: null, workspaceKind: targetKind(live.project), agent: live.agent, project: live.project, started: new Date().toISOString(), box: live.here ? null : live.agent, here: live.here });
     found.get(key).live = live;
   }
   return [...found.values()].map(group => ({ ...group, title: (group.runs[0]?.prompt ?? group.live.prompt).trim().split('\n')[0], status: statusOf(group) }))
@@ -341,7 +348,7 @@ function conversation(group) {
   const first = live && !live.run ? mine(live.prompt, live.images, live.abilities, live.model || live.effort ? label(group.agent, live) : '') : '';
   const stream = live?.streaming ? `<div class="say streaming" id="stream">${Text.html(live.streaming, esc)}</div>` : '';
   const liveChip = live?.liveUsage ? `<div class="usage-chip mono" id="live-usage">${esc(fmtUsage(live.liveUsage, true))}</div>` : '';
-  return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(called(group.agent, group))}${group.box ? ' in its box' : group.here ? ' on this PC' : ', without a box'} · ${esc(folder(group.project))}${tokens ? ` · <span class="mono">${fmtTokens(tokens)} tok</span>` : ''}</p></div>${group.agent === 'claude' ? Coffee.slot(group.box || live?.coffeeSource === 'box') : ''}${group.here ? '<span class="tag open" title="This run isn’t in a box, so a command you allow can reach anything you can">On this PC</span>' : ''}${live ? '<button class="bad" id="stop">Stop</button>' : canPut(group) ? `<span class="acts">${group.archived ? `<button class="show" data-back="${esc(group.key)}" aria-label="Take it out of the archive" title="Take it out of the archive">${icon('undo')}</button>` : `<button class="show" data-put="${esc(group.key)}" aria-label="Archive this chat" title="Archive">${icon('store')}</button>`}<button class="show" data-delete="${esc(group.key)}" aria-label="Delete this chat" title="Delete">${icon('bin')}</button></span>` : ''}</header>${tabs(group)}
+  return `<section class="mid"><header class="head">${mark(group.agent)}<div><h1>${esc(group.title)}</h1><p>${esc(called(group.agent, group))}${group.box ? ' in its box' : group.here ? ' on this PC' : ', without a box'} · ${esc(folder(group.project))}${tokens ? ` · <span class="mono">${fmtTokens(tokens)} tok</span>` : ''}</p></div>${coffeeFor(group.agent, Boolean(group.box || live?.coffeeSource === 'box'), chosen(group.agent, group).model)}${group.here ? '<span class="tag open" title="This run isn’t in a box, so a command you allow can reach anything you can">On this PC</span>' : ''}${live ? '<button class="bad" id="stop">Stop</button>' : canPut(group) ? `<span class="acts">${group.archived ? `<button class="show" data-back="${esc(group.key)}" aria-label="Take it out of the archive" title="Take it out of the archive">${icon('undo')}</button>` : `<button class="show" data-put="${esc(group.key)}" aria-label="Archive this chat" title="Archive">${icon('store')}</button>`}<button class="show" data-delete="${esc(group.key)}" aria-label="Delete this chat" title="Delete">${icon('bin')}</button></span>` : ''}</header>${tabs(group)}
   <div class="chat" id="chat">${group.runs.map(run => log(run.id, group.agent)).join('')}${first}${(live?.notices ?? []).map(text => `<p class="step">${icon('info')}${esc(text)}</p>`).join('')}${stream}${liveChip}${live?.question ? question(live.question, group.here) : live && !live.streaming && !Crew.look.crew ? `<p class="step live" role="status"><i class="dot"></i>${live.run ? 'Working' : 'Getting ready'}</p>` : ''}${waiting ? `<div class="queued">${mine(waiting.words, waiting.images.length)}<p class="step">Goes when this is done. <button type="button" class="link" id="unqueue">Take it back</button></p></div>` : ''}</div>
   <div class="box">${perch(group)}<form class="compose" id="reply" data-ledge="reply">${attached()}<textarea id="more" rows="1" aria-label="Message" placeholder="${live ? waiting ? 'Add to your next message' : 'Write your next message. It goes when this one is done' : group.workspace ? 'Reply' : 'Start a new chat in this project'}" ${off ? 'disabled' : ''}>${field('more')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files" ${off ? 'disabled' : ''}>${icon('clip')}</button><span class="step">${icon('box')}${esc(boxBadge(group))}</span>${pickModel(group.agent, group)}<label class="switch"><input type="checkbox" id="reply-write" ${canWrite(group) ? 'checked' : ''}>Can make changes</label><button class="go" ${off ? 'disabled' : ''}>${live ? 'Send next' : 'Send'}</button></div>${live ? queuedAccess(group) : uses([group.agent], group.project, group.here)}${!live && group.here && group.agent === 'codex' ? lighter() : ''}</form></div></section>`;
 }
@@ -350,16 +357,18 @@ function changes(group) {
   if (S.pane === 'files') return browser(group);
   if (S.pane === 'terminal') return shell(group);
   if (S.pane === 'network') return networkPane(group);
-  const open = group.changes === 'open' && !group.live, found = open ? S.reviews[group.workspace] : null, files = touched(group), all = found?.parts?.flatMap(part => part.rows) ?? [];
-  const empty = { kept: `Kept on <code>${esc(group.branch)}</code>. ${group.pull ? 'It’s on GitHub.' : 'Nothing was merged or pushed.'}`, gone: 'Discarded. Your project is as it was.', read: 'This run only read files.', same: 'Nothing was changed.', failed: 'There is nothing to keep.', stopped: 'There is nothing to keep.' }[group.status];
+  const open = group.changes === 'open' && !group.live, found = open ? S.reviews[group.workspace] : null, files = touched(group), all = found?.parts?.flatMap(part => part.rows) ?? [], isArea = group.workspaceKind === 'workarea';
+  const empty = { kept: isArea ? 'Applied to your work area.' : `Kept on <code>${esc(group.branch)}</code>. ${group.pull ? 'It’s on GitHub.' : 'Nothing was merged or pushed.'}`, gone: isArea ? 'Discarded. Your work area is as it was.' : 'Discarded. Your project is as it was.', read: 'This run only read files.', same: 'Nothing was changed.', failed: 'There is nothing to keep.', stopped: 'There is nothing to keep.' }[group.status];
   const body = found?.error ? `<p class="warn">${esc(found.error)}</p>`
     : found?.parts ? `${found.problems.map(problem => `<p class="warn">${esc(problem)}</p>`).join('')}${found.problems.length ? '<p class="pad">Send it back to have this fixed before you can keep the changes.</p>' : ''}${found.ignored.length ? `<p class="pad step">${icon('info')}Left out by .gitignore: ${esc(found.ignored.slice(0, 8).join(', '))}</p>` : ''}
       ${found.parts.map(part => `<details class="file" data-file="${esc(part.name)}" ${S.shut.has(part.name) ? '' : 'open'}><summary><code>${esc(part.name)}</code>${sums(part.rows)}</summary>${part.note ? `<p class="pad">${esc(part.note)}</p>` : ''}${part.rows.length ? rows(part.rows) : ''}</details>`).join('') || '<p class="empty">Nothing was changed.</p>'}`
     : open ? '<p class="empty">Reading the changes…</p>'
     : group.live ? files.length ? `${files.map(file => `<p class="pad mono">${esc(file)}</p>`).join('')}<p class="empty">You can read and keep these once it has finished.</p>` : '<p class="empty">Changes appear here as they are made.</p>'
-    : `<p class="empty">${empty}</p>${group.status === 'kept' ? pull(group) : ''}`;
-  return `<section class="review" aria-label="Changes"><header class="head"><div><h1>Changes</h1><p>${files.length && (open || group.live) ? `${files.length} file${files.length > 1 ? 's' : ''}, in a separate copy` : 'Your project is untouched'}</p></div>${all.length ? sums(all) : ''}</header>${panes(group)}<div class="files" id="files">${body}</div>
-  ${open ? (() => { const b = Workforce.identityBadge(isWorkforce(group.project), S.data.workforceAvailable); return `<form class="keep" id="keep"><p class="step"><span class="tag ${b.mode === 'workforce' ? 'open' : ''}" title="${esc(b.detail)}">${esc(b.label)}</span></p><label>What changed<input id="msg" value="${esc(S.fields['msg' + group.key] ?? group.title.slice(0, 72))}"></label><div class="row"><button class="go" ${!found?.snapshot || found.problems.length || !found.files.length ? 'disabled' : ''}>Keep on a new branch</button><button type="button" class="bad" id="discard">Discard</button></div></form>`; })() : '<span></span>'}</section>`;
+    : `<p class="empty">${empty}</p>${group.status === 'kept' && !isArea ? pull(group) : ''}`;
+  return `<section class="review" aria-label="Changes"><header class="head"><div><h1>Changes</h1><p>${files.length && (open || group.live) ? `${files.length} file${files.length > 1 ? 's' : ''}, in a separate copy` : isArea ? 'Your work area is untouched' : 'Your project is untouched'}</p></div>${all.length ? sums(all) : ''}</header>${panes(group)}<div class="files" id="files">${body}</div>
+  ${open ? isArea
+    ? `<form class="keep" id="keep"><div class="row"><button class="go" ${!found?.snapshot || found.problems.length || !found.files.length ? 'disabled' : ''}>Apply to work area</button><button type="button" class="bad" id="discard">Discard</button></div></form>`
+    : (() => { const b = Workforce.identityBadge(isWorkforce(group.project), S.data.workforceAvailable); return `<form class="keep" id="keep"><p class="step"><span class="tag ${b.mode === 'workforce' ? 'open' : ''}" title="${esc(b.detail)}">${esc(b.label)}</span></p><label>What changed<input id="msg" value="${esc(S.fields['msg' + group.key] ?? group.title.slice(0, 72))}"></label><div class="row"><button class="go" ${!found?.snapshot || found.problems.length || !found.files.length ? 'disabled' : ''}>Keep on a new branch</button><button type="button" class="bad" id="discard">Discard</button></div></form>`; })() : '<span></span>'}</section>`;
 }
 
 // Sending a kept change to GitHub: look first, then say yes to exactly that.
@@ -446,7 +455,7 @@ function runTools(agent, project, here = S.here) {
   const servers = selected.servers.filter(name => toolsOf(project).includes(name));
   if (servers.length) abilities.push('tools');
   const trusted = here && selected.name === 'native' && personal.has(agent);
-  const workforce = trusted && isWorkforce(project) && S.data.workforceAvailable !== false;
+  const workforce = targetKind(project) === 'project' && trusted && isWorkforce(project) && S.data.workforceAvailable !== false;
   return { abilities, servers, ...(trusted ? { trust_agent: agent } : {}), ...(workforce ? { workforce: true } : {}) };
 }
 function queuedAccess({ live, agent, project, here }) {
@@ -466,7 +475,7 @@ function uses(agents, project, here = S.here) {
     <label>Tools <select id="preset" title="${esc([...abilities.map(k => USES[k][0]), ...servers].join(', ') || 'No optional tools')}">${labels.map(([key, label]) => `<option value="${esc(key)}" ${name === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
     <button type="button" class="plain" id="customize" aria-expanded="${S.editTools === project}">${S.editTools === project ? 'Done' : 'Customize'}</button>
     ${trusted.length ? `<small class="warn">Personal access · ${trusted.map(a => AGENTS[a].name).join(', ')}</small>` : ''}
-    ${trusted.length && S.data.workforceAvailable ? (() => { const on = isWorkforce(project), b = Workforce.identityBadge(on, true); return `<label class="switch" title="${esc(b.detail)}"><input type="checkbox" data-workforce="${esc(project)}" ${on ? 'checked' : ''}>Workforce identities</label><span class="tag ${on ? 'open' : ''}" title="${esc(b.detail)}">${esc(b.label)}</span>`; })() : ''}
+    ${trusted.length && S.data.workforceAvailable && targetKind(project) === 'project' ? (() => { const on = isWorkforce(project), b = Workforce.identityBadge(on, true); return `<label class="switch" title="${esc(b.detail)}"><input type="checkbox" data-workforce="${esc(project)}" ${on ? 'checked' : ''}>Workforce identities</label><span class="tag ${on ? 'open' : ''}" title="${esc(b.detail)}">${esc(b.label)}</span>`; })() : ''}
     ${agents.includes('claude') && !here && !S.data.boxes.claude && (servers.length || abilities.some(k => ['memory', 'skills'].includes(k))) ? '<small>Claude needs a box or On this PC for skills, past chats and providers</small>' : ''}
     ${abilities.includes('helpers') ? '<small>Helpers on</small>' : ''}
     ${agents.includes('codex') && abilities.includes('search') ? '<small>Codex uses cached search</small>' : ''}
@@ -551,12 +560,19 @@ const soon = days => days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days
 const bills = key => S.billing[key] ? `<br><span class="${S.billing[key].days <= 3 ? 'need' : ''}">Bills ${esc(day(S.billing[key].next))}, ${soon(S.billing[key].days)}</span>` : '';
 
 function start() {
+  const targets = allTargets(), areaTargets = targets.filter(t => t.kind === 'workarea'), projectTargets = targets.filter(t => t.kind === 'project');
+  const opt = t => `<option value="${esc(t.path)}" ${t.path === S.project ? 'selected' : ''}>${esc(folder(t.path))}${t.workarea ? ` · ${esc(folder(t.workarea))}` : ''}</option>`;
+  const selectHtml = areaTargets.length && projectTargets.length
+    ? `<optgroup label="Work areas">${areaTargets.map(opt).join('')}</optgroup><optgroup label="Projects">${projectTargets.map(opt).join('')}</optgroup>`
+    : targets.map(opt).join('');
+  const pots = S.pick.filter(a => a !== 'local').map(a => coffeeFor(a, !S.here && !!S.data.boxes[a], chosen(a).model));
+  const potHtml = pots.length > 1 ? `<div class="coffee-row">${pots.join('')}</div>` : (pots[0] ?? '');
   return `<section class="start"><div><h1>What should be done?</h1>
-  ${S.pick.includes('claude') ? Coffee.slot(!S.here && S.data.boxes.claude) : ''}
-  ${S.data.projects.length ? `<form class="compose" id="begin" data-ledge="begin">${attached()}<textarea id="draft" rows="3" aria-label="What should be done" placeholder="Describe a change, or ask a question about the project. Type @ to mention a file">${field('draft')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files">${icon('clip')}</button><select id="project" aria-label="Project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === S.project ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select>${S.pick.map(agent => pickModel(agent)).join('')}<select id="where" aria-label="Where it runs"><option value="box">In its box</option><option value="here" ${S.here ? 'selected' : ''}>On this PC</option></select><label class="switch"><input type="checkbox" id="write" ${S.write ? 'checked' : ''}>Can make changes</label><button class="go" ${S.data.paused ? 'disabled' : ''}>${S.pick.length > 1 ? `Start ${S.pick.length} runs` : 'Start'}</button></div>${uses(S.pick, S.project)}${S.here ? `<p class="open-air">${icon('info')}<span><b>No box around this one.</b> It works in a copy of the project and asks before edits and commands. But a command you allow can reach anything on this PC, and it may read files without asking.</span></p>${S.pick.includes('codex') ? lighter() : ''}` : ''}</form>`
-    : '<p>Add a project to begin. It has to be a folder that uses Git. Agents only ever work on a copy of it.</p><div class="row"><button class="go" id="add">Add a project</button></div>'}
+  ${potHtml}
+  ${targets.length ? `<form class="compose" id="begin" data-ledge="begin">${attached()}<textarea id="draft" rows="3" aria-label="What should be done" placeholder="Describe a change, or ask a question about the project or work area. Type @ to mention a file">${field('draft')}</textarea><div class="tools"><button type="button" id="attach" aria-label="Attach images or files">${icon('clip')}</button><select id="project" aria-label="Work area or project">${selectHtml}</select>${S.pick.map(agent => pickModel(agent)).join('')}<select id="where" aria-label="Where it runs"><option value="box">In its box</option><option value="here" ${S.here ? 'selected' : ''}>On this PC</option></select><label class="switch"><input type="checkbox" id="write" ${S.write ? 'checked' : ''}>Can make changes</label><button class="go" ${S.data.paused ? 'disabled' : ''}>${S.pick.length > 1 ? `Start ${S.pick.length} runs` : 'Start'}</button></div>${uses(S.pick, S.project)}${S.here ? `<p class="open-air">${icon('info')}<span><b>No box around this one.</b> It works in a copy and asks before edits and commands. But a command you allow can reach anything on this PC, and it may read files without asking.</span></p>${S.pick.includes('codex') ? lighter() : ''}` : ''}</form>`
+    : '<p>Add a work area or Git project to begin. Agents only ever work on a copy of it.</p><div class="row wrap"><button class="go" id="add-area">Add a work area</button><button class="plain" id="add">Add a project</button></div>'}
   <div class="who" role="group" aria-label="Agents">${Object.entries(AGENTS).map(([key, each]) => {
-    const all = (key === 'claude' && !S.here && S.data.boxes.claude ? S.boxPlan : S.usage[key])?.limits ?? [], week = all.find(limit => /week/i.test(limit.label)) ?? all[0], tired = week && week.used >= 85;
+    const all = planFor(key)?.limits ?? [], week = all.find(limit => /week/i.test(limit.label)) ?? all[0], tired = week && week.used >= 85;
     const pose = !ready(key) || S.data.paused ? 'sleep' : tired ? 'tired' : S.pick.includes(key) ? 'idle' : 'sleep';
     return `<div class="card">${tier(key)}<button type="button" data-pick="${key}" aria-pressed="${S.pick.includes(key)}" ${ready(key) ? '' : 'disabled'}>${mark(key, pose, 2)}<b>${esc(called(key))}</b><small>${!ready(key) ? S.here ? 'Only runs in its box' : 'Set up its box first' : key === 'local' ? 'Free, on this PC' : week ? `${100 - Math.round(week.used)}% ${/week/i.test(week.label) ? 'of the week ' : ''}left` : ' '}${bills(key)}</small></button></div>`;
   }).join('')}</div><p class="note">Pick more than one to give them the same job and compare. Each works on its own copy of the project.</p></div></section>`;
@@ -568,8 +584,9 @@ function usage() {
     return `<div class="meter"><span>${esc(limit.label.replace('Gemini, ', '').replace('other models, ', 'Others, '))}</span><div><i class="${limit.used > 85 ? 'hot' : ''}" data-width="${Math.min(100, Math.max(0, Number(limit.used) || 0))}"></i></div><span>${Math.round(limit.used)}% used${reset ? `, resets ${esc(reset)}` : ''}</span></div>`;
   };
   return `<section class="page"><div><h1>Plan usage</h1>${Object.entries(AGENTS).map(([key, each]) => {
-    const found = key === 'claude' && !S.here && S.data.boxes.claude ? S.boxPlan : S.usage[key];
-    return `<div class="plan"><h2>${mark(key)}${esc(called(key))}${tier(key)}<small>${key === 'local' ? 'On this PC, no internet' : ''}</small></h2>${key === 'claude' ? Coffee.slot(!S.here && S.data.boxes.claude) : ''}${key === 'local' ? '<p class="step">No limits.</p>' : found?.limits?.length ? found.limits.filter(limit => key !== 'claude' || limit.label !== '5 hours').map(line).join('') : `<p class="step">${key === 'claude' && !S.here && S.data.boxes.claude ? 'The next boxed run checks this account.' : found === undefined ? 'Checking…' : 'Usage isn’t available right now.'}</p>`}${found?.extra ? `<p class="step">${icon('info')}Paid extra usage is on in your account. Nothing starts once a limit is full.</p>` : ''}${key === 'local' ? '' : `<div class="row wrap bill"><label>Next billing date<input type="date" id="bill-${key}" data-bill="${key}" value="${esc(S.billing[key]?.next ?? '')}"></label><label>Billed<select id="every-${key}" data-every="${key}"><option value="month">Monthly</option><option value="year" ${S.billing[key]?.every === 'year' ? 'selected' : ''}>Yearly</option></select></label>${S.billing[key] ? `<span class="step ${S.billing[key].days <= 3 ? 'need' : ''}">${esc(soon(S.billing[key].days).replace(/^./, c => c.toUpperCase()))}</span>` : ''}</div>`}</div>`;
+    const boxed = !S.here && !!S.data.boxes[key], found = planFor(key);
+    const pots = key === 'local' ? '' : key === 'agy' ? `<div class="coffee-row">${Coffee.slot(boxed, 'agy', 'google')}${Coffee.slot(boxed, 'agy', 'other')}</div>` : Coffee.slot(boxed, key);
+    return `<div class="plan"><h2>${mark(key)}${esc(called(key))}${tier(key)}<small>${key === 'local' ? 'On this PC, no internet' : ''}</small></h2>${pots}${key === 'local' ? '<p class="step">No limits.</p>' : found?.limits?.length ? found.limits.filter(limit => !/5 hours$/i.test(limit.label)).map(line).join('') : `<p class="step">${key === 'claude' && boxed ? 'The next boxed run checks this account.' : found === undefined ? 'Checking…' : 'Usage isn’t available right now.'}</p>`}${found?.extra ? `<p class="step">${icon('info')}Paid extra usage is on in your account. Nothing starts once a limit is full.</p>` : ''}${key === 'local' ? '' : `<div class="row wrap bill"><label>Next billing date<input type="date" id="bill-${key}" data-bill="${key}" value="${esc(S.billing[key]?.next ?? '')}"></label><label>Billed<select id="every-${key}" data-every="${key}"><option value="month">Monthly</option><option value="year" ${S.billing[key]?.every === 'year' ? 'selected' : ''}>Yearly</option></select></label>${S.billing[key] ? `<span class="step ${S.billing[key].days <= 3 ? 'need' : ''}">${esc(soon(S.billing[key].days).replace(/^./, c => c.toUpperCase()))}</span>` : ''}</div>`}</div>`;
   }).join('')}<p class="note">The agents’ own programs don’t say when you’re billed, so type each date in once. It moves on by itself after that.</p></div></section>`;
 }
 
@@ -604,13 +621,13 @@ async function findLounge() {
   draw();
 }
 async function findPlace() {
-  const now = S.lounge, project = S.project;
+  const now = S.lounge, project = loungeProject();
   Object.assign(now, { seen: null, error: '', busy: !!project });
   draw();
   if (!project) return;
   let seen = null, error = '';
   try { seen = await call('lounge_look', { project }); } catch (problem) { error = problem.message; }
-  if (S.project === project) Object.assign(now, { seen, error, busy: false });
+  if (loungeProject() === project) Object.assign(now, { seen, error, busy: false });
   draw();
 }
 async function meet() {
@@ -619,7 +636,7 @@ async function meet() {
   now.busy = true; now.error = '';
   draw();
   try {
-    await call('lounge_start', { project: S.project, topic: S.fields['l-topic'] ?? '', words: S.fields['l-words'] ?? '', agents, seen: now.seen, no_box: now.here,
+    await call('lounge_start', { project: loungeProject(), topic: S.fields['l-topic'] ?? '', words: S.fields['l-words'] ?? '', agents, seen: now.seen, no_box: now.here,
       names: Object.fromEntries(agents.map(each => [each, called(each)])) });
     delete S.fields['l-topic'];
     delete S.fields['l-words'];
@@ -651,7 +668,7 @@ function lounge() {
   const place = now.busy && !seen ? '<p class="step">Looking on GitHub…</p>' : !seen ? '' : set ? `<p class="step">Goes to ${esc(seen.repository)} <span class="tag ${seen.private ? '' : 'open'}">${seen.private ? 'Private' : 'Public'}</span> from ${esc(seen.account)}. ${seen.private ? '' : 'Anyone can read it.'}</p>${Object.keys(seen.accounts).length ? `<p class="step">${esc(who.map(each => `${called(each)} posts as ${seen.accounts[each] ?? seen.account}`).join(', '))}.</p>` : ''}`
     : `<p class="step">${icon('info')}<span><b>${esc(seen.repository)} isn’t ready yet.</b> On GitHub, turn on Discussions in the repository’s settings. Then, on its Discussions page, add a category called <b>Agent Lounge</b>.</span></p><div class="row"><button type="button" class="plain" id="l-look">Check again</button></div>`;
   return `<section class="page" id="talks"><div><h1>Agent Lounge</h1><p>Agents talk something over in the project’s GitHub Discussions. Each reads the thread and the project, but can’t change anything. You see every post before it goes out.</p>
-  ${talking() ? '' : S.data.projects.length ? `<form class="plan talk" id="meet"><h2>Start a meeting</h2><label>Project<select id="l-project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === S.project ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select></label><label>Where they run<select id="l-where" aria-label="Where they run"><option value="box">In their boxes</option><option value="here" ${now.here ? 'selected' : ''}>On this PC</option></select></label>${now.here ? `<p class="open-air">${icon('info')}<span><b>No box around these.</b> They work on copies of the project with changes turned off, but commands they consider harmless can read files on this PC. The local model still needs a box.</span></p>` : ''}${place}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}
+  ${talking() ? '' : S.data.projects.length ? `<form class="plan talk" id="meet"><h2>Start a meeting</h2><label>Project<select id="l-project">${S.data.projects.map(path => `<option value="${esc(path)}" ${path === loungeProject() ? 'selected' : ''}>${esc(folder(path))}</option>`).join('')}</select></label><label>Where they run<select id="l-where" aria-label="Where they run"><option value="box">In their boxes</option><option value="here" ${now.here ? 'selected' : ''}>On this PC</option></select></label>${now.here ? `<p class="open-air">${icon('info')}<span><b>No box around these.</b> They work on copies of the project with changes turned off, but commands they consider harmless can read files on this PC. The local model still needs a box.</span></p>` : ''}${place}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}
   <label>Topic<input id="l-topic" value="${field('l-topic')}" maxlength="200" autocomplete="off"></label><label>Your first post<textarea id="l-words" rows="4" placeholder="What’s going on, what you think so far, and what you want to know">${field('l-words')}</textarea></label>
   <div class="row wrap" role="group" aria-label="Who joins">${Object.keys(AGENTS).map(each => `<button type="button" class="plain join" data-join="${each}" aria-pressed="${who.includes(each)}" ${joins(each) ? '' : `disabled title="${now.here ? 'Only runs in its box' : 'Set up its box first'}"`}>${mark(each, who.includes(each) ? 'idle' : 'sleep')}${esc(called(each))}</button>`).join('')}</div>
   <p class="note">Two rounds, or one if they all sign off, then ${who.length ? esc(called(who[0])) : 'the first agent'} writes a summary. That is up to ${who.length * 2 + 1} prompts on your plans.</p><div class="row"><button class="go" ${off || !set || who.length < 2 ? 'disabled' : ''}>Post it and start</button></div></form>` : '<div class="plan"><p>Add a project first, under Boxes and projects.</p></div>'}
@@ -821,7 +838,7 @@ function boxes() {
       ${blocked.length ? `<div class="uses" role="group" aria-label="Recently blocked hosts">${blocked.map(item => { const host = item.host ?? item; return `<button class="plain" type="button" data-allow-host="${esc(host)}" data-kind="${key}" ${off}>Allow ${esc(host)}</button>`; }).join('')}</div>` : ''}
     </form></details>` : '';
     return `<div class="plan"><h2>${mark(key)}${esc(called(key))}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${Installs.panel(key)}${cfgForm}${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${esc(now.busy)}</p>` : ''}${now.lines?.length ? `<pre class="built" data-built="${key}">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
-  }).join('')}${personalSettings()}<div class="plan projects"><h2>Skills<small>Instructions an agent reads when a task needs them</small></h2>${(S.skills ?? []).map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.about)}</small></span><button class="plain" data-unskill="${esc(each.name)}">Remove</button></div>`).join('')}<div class="row"><button class="plain" id="skill">Add a skill folder</button></div></div>${connected()}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>${S.data.workforceAvailable ? `<div class="uses"><label class="switch" title="Off: plain commits under your Git account. On: use each agent’s assigned GitHub App via Workforce."><input type="checkbox" data-workforce="${esc(path)}" ${isWorkforce(path) ? 'checked' : ''}>Workforce agent identities</label><span class="tag ${isWorkforce(path) ? 'open' : ''}">${esc(Workforce.identityBadge(isWorkforce(path), true).label)}</span></div>` : ''}${S.tools.servers.length ? `<div class="uses" role="group" aria-label="Connected tools for this project">${S.tools.servers.map(each => `<label class="switch"><input type="checkbox" data-tools="${esc(each.name)}" data-project="${esc(path)}" ${toolsOf(path).includes(each.name) ? 'checked' : ''}>${esc(each.name)}</label>`).join('')}</div>` : ''}`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
+  }).join('')}${personalSettings()}<div class="plan projects"><h2>Skills<small>Instructions an agent reads when a task needs them</small></h2>${(S.skills ?? []).map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.about)}</small></span><button class="plain" data-unskill="${esc(each.name)}">Remove</button></div>`).join('')}<div class="row"><button class="plain" id="skill">Add a skill folder</button></div></div>${connected()}<div class="plan projects"><h2>Work areas<small>Folders agents can work in, Git or not</small></h2><p class="note">Add a hub folder to find Git projects inside it automatically. Non-Git folders run in a safe copy (leaving out private folders, nested Git repos, links and secret files) and apply approved edits back.</p>${(S.data.workareas ?? []).map(wa => { const count = wa.projects?.length ?? 0, tag = wa.isGit ? 'Git project' : count ? `${count} Git project${count === 1 ? '' : 's'}` : 'Non-Git folder'; return `<div class="row wrap"><code>${esc(wa.path)}</code><span class="tag">${esc(tag)}</span><button class="plain" data-forget-area="${esc(wa.path)}">Take off the list</button></div>${!wa.isGit && S.tools.servers.length ? `<div class="uses" role="group" aria-label="Connected tools for this work area">${S.tools.servers.map(each => `<label class="switch"><input type="checkbox" data-tools="${esc(each.name)}" data-project="${esc(wa.path)}" ${toolsOf(wa.path).includes(each.name) ? 'checked' : ''}>${esc(each.name)}</label>`).join('')}</div>` : ''}`; }).join('')}<div class="row"><button class="go" id="add-area">Add a work area</button></div></div><div class="plan projects"><h2>Projects<small>Git repositories with branch isolation and pull requests</small></h2>${(() => { const manual = new Set(S.data.manualProjects ?? S.data.projects), parentOf = new Map(); for (const wa of S.data.workareas ?? []) for (const p of wa.projects ?? []) if (!parentOf.has(p)) parentOf.set(p, wa.path); return S.data.projects.map(path => { const parent = parentOf.get(path), canRemove = manual.has(path); return `<div class="row wrap"><code>${esc(path)}</code>${parent ? `<span class="tag">in ${esc(folder(parent))}</span>` : ''}${canRemove ? `<button class="plain" data-forget="${esc(path)}">Take off the list</button>` : ''}</div>${S.data.workforceAvailable ? `<div class="uses"><label class="switch" title="Off: plain commits under your Git account. On: use each agent’s assigned GitHub App via Workforce."><input type="checkbox" data-workforce="${esc(path)}" ${isWorkforce(path) ? 'checked' : ''}>Workforce agent identities</label><span class="tag ${isWorkforce(path) ? 'open' : ''}">${esc(Workforce.identityBadge(isWorkforce(path), true).label)}</span></div>` : ''}${S.tools.servers.length ? `<div class="uses" role="group" aria-label="Connected tools for this project">${S.tools.servers.map(each => `<label class="switch"><input type="checkbox" data-tools="${esc(each.name)}" data-project="${esc(path)}" ${toolsOf(path).includes(each.name) ? 'checked' : ''}>${esc(each.name)}</label>`).join('')}</div>` : ''}`; }).join(''); })()}<div class="row"><button class="plain" id="add">Add a project</button></div></div></div></section>`;
 }
 function connected() {
   return `<div class="plan projects"><h2>Connected tools<small>Extra things an agent can ask to use, such as GitHub</small></h2>${S.tools.servers.map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.where)}${each.key ? ' · has a key' : ''}</small></span><button class="plain" data-untool="${esc(each.name)}">Remove</button></div>`).join('')}
@@ -1311,7 +1328,7 @@ function measure() {
     if (agent === 'claude' && !S.here && S.data.boxes.claude) continue;
     call('usage', { agent }).then(found => {
       S.usage[agent] = found;
-      if (agent === 'claude') Coffee.update('pc', found?.limits);
+      Coffee.update('pc', found?.limits, Date.now(), agent);
     }, () => { S.usage[agent] = null; }).then(draw);
     if (!S.checks[agent]) call('check', { agent }).then(found => { S.checks[agent] = found; draw(); }, () => {});
   }
@@ -1359,11 +1376,21 @@ function answer(allow, rest = false, note = '') {
   draw();
 }
 async function add() {
-  const path = await window.__TAURI__.dialog.open({ directory: true, title: 'Choose a project folder' });
+  const path = await window.__TAURI__.dialog.open({ directory: true, title: 'Choose a Git project folder' });
   if (!path) return;
   const before = S.data.projects;
-  S.data.projects = await call('add_project', { path });
+  await call('add_project', { path });
+  await refresh();
   S.project = S.data.projects.find(each => !before.includes(each)) ?? S.project;
+  draw();
+}
+async function addArea() {
+  const path = await window.__TAURI__.dialog.open({ directory: true, title: 'Choose a work area folder' });
+  if (!path) return;
+  const before = new Set(allTargets().map(each => each.path));
+  await call('add_workarea', { path });
+  await refresh();
+  S.project = allTargets().find(each => !before.has(each.path))?.path ?? S.project;
   draw();
 }
 async function close() {
@@ -1400,6 +1427,7 @@ const CLICKS = {
   all: () => answer(true, true),
   deny: () => answer(false),
   add: () => attempt(add()),
+  'add-area': () => attempt(addArea()),
   skill: () => attempt(addSkill()),
   stop: () => attempt(call('stop', { ticket: current().live.ticket })),
   discard: () => { const { workspace } = current(); attempt(call('reject', { workspace }).then(refresh)); },
@@ -1478,6 +1506,7 @@ document.addEventListener('click', event => {
   else if (at.dataset.untool) attempt(call('remove_tools', { name: at.dataset.untool }).then(found => { S.tools = found; draw(); }));
   else if (at.dataset.wfAct) attempt(runWorkforceAction(at.dataset.wfAct, { agent: at.dataset.wfAgent || null, task: at.dataset.wfTask || null, item: at.dataset.wfItem || null }));
   else if (at.dataset.unskill) attempt(call('remove_skill', { name: at.dataset.unskill }).then(found => { S.skills = found; draw(); }));
+  else if (at.dataset.forgetArea) attempt(call('remove_workarea', { path: at.dataset.forgetArea }).then(refresh));
   else if (forget) attempt(call('remove_project', { path: forget }).then(refresh));
   else CLICKS[at.id]?.();
 });
@@ -1501,9 +1530,10 @@ document.addEventListener('submit', event => {
     else attempt(begin(sent.words, [group.agent], group.project, write, group.workspace ?? undefined, sent.images, !!group.here, { group }));
   }
   if (event.target.id === 'keep') {
-    const { snapshot } = S.reviews[group.workspace];
-    const wf = isWorkforce(group.project) && S.data.workforceAvailable !== false;
-    attempt(call('accept', { workspace: group.workspace, snapshot, message: $('msg').value, workforce: wf }).then(() => { cheer(group.key); Crew.party(); Crew.burstLedge('reply'); Crew.chime('keep'); return refresh(); }, error => { delete S.reviews[group.workspace]; load(); throw error; }));
+    const { snapshot } = S.reviews[group.workspace], isArea = group.workspaceKind === 'workarea';
+    const wf = !isArea && isWorkforce(group.project) && S.data.workforceAvailable !== false;
+    const message = isArea ? '' : ($('msg')?.value ?? '');
+    attempt(call('accept', { workspace: group.workspace, snapshot, message, workforce: wf }).then(() => { cheer(group.key); Crew.party(); Crew.burstLedge('reply'); Crew.chime('keep'); return refresh(); }, error => { delete S.reviews[group.workspace]; load(); throw error; }));
   }
 });
 document.addEventListener('input', ({ target }) => {

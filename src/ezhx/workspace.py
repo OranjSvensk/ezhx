@@ -13,15 +13,23 @@ import stat
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .core.model import HarnessError
-from .core.safety import private_path, secrets_in
+from .core.safety import WORKAREA_SKIP_DIRS, private_path, secrets_in, workarea_private_path
 from .core.store import Store, put, read
 from .process import NO_WINDOW, find
 from .runtime.ezbx import Box
 
 WORKSPACE_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
+MAX_WORKAREA_FILES = 10_000
+MAX_WORKAREA_BYTES = 200 * 1024 * 1024
+SHADOW_AUTHOR = {
+    "GIT_AUTHOR_NAME": "ezhx",
+    "GIT_AUTHOR_EMAIL": "ezhx@local",
+    "GIT_COMMITTER_NAME": "ezhx",
+    "GIT_COMMITTER_EMAIL": "ezhx@local",
+}
 # Names that Windows reserves, or can't hold. Files made in a box with : or \\ arrive with stand-ins from U+F001 to U+F0FF.
 BAD_NAME = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?|.*[. ]|.*[\uf001-\uf0ff].*", re.S)
 LINK_FROM_LINUX = 0xA000001D  # how a link made in a box looks to Windows, which can't follow it
@@ -82,11 +90,11 @@ def name_statuses(inside, *ends):
     return all_names, kept
 
 
-def problems(inside, *ends, file_names=None, kept_names=None):
+def problems(inside, *ends, file_names=None, kept_names=None, path_checker=private_path):
     """Private files, and added lines that look like secrets, between two commits. Says where, never what."""
     if file_names is None or kept_names is None:
         file_names, kept_names = name_statuses(inside, *ends)
-    found = [f"{name} is a private file" for name in kept_names if private_path(name)]
+    found = [f"{name} is a private file" for name in kept_names if path_checker(name)]
     found += [f"the name of a file holds {kind}" for name in kept_names for kind in secrets_in(name)]
     listed = iter(file_names)  # the patch lists files in the same order
     header, name, line, old, new = None, "", 0, 0, 0
@@ -103,6 +111,142 @@ def problems(inside, *ends, file_names=None, kept_names=None):
         elif block := HUNK.match(text):
             old, line, new = int(block[1] or 1), int(block[2]), int(block[3] or 1)
     return found
+
+
+def _is_link(info):
+    return bool(stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0))
+
+
+def is_git_repo(path):
+    """Whether path is inside a Git repository."""
+    try:
+        git("-C", str(path), "rev-parse", "--show-toplevel")
+        return True
+    except HarnessError:
+        return False
+
+
+def validate_workarea(path):
+    """Check that a folder can safely be used as a work area."""
+    if not path or not str(path).strip():
+        raise HarnessError("Pick a folder for the work area.")
+    target = Path(path).resolve()
+    if not target.exists() or not target.is_dir():
+        raise HarnessError("That work area folder doesn't exist.")
+    if target == target.parent:
+        raise HarnessError("Choose a folder inside the drive, not the drive root.")
+    if target == Path.home().resolve():
+        raise HarnessError("Choose a project or hub folder, not your whole user folder.")
+    return target
+
+
+def discover_git_repos(root, max_depth=2):
+    """Find Git projects inside a work area folder without descending into skipped folders or links."""
+    base = Path(root).resolve()
+    if not base.is_dir() or os.path.lexists(base / ".git"):
+        return []
+    found = []
+
+    def walk(folder, depth):
+        if depth >= max_depth:
+            return
+        try:
+            entries = sorted(os.scandir(folder), key=lambda entry: entry.name.casefold())
+        except OSError:
+            return
+        for entry in entries:
+            if entry.name.casefold() in WORKAREA_SKIP_DIRS:
+                continue
+            try:
+                info = os.lstat(entry.path)
+            except OSError:
+                continue
+            if _is_link(info) or not stat.S_ISDIR(info.st_mode):
+                continue
+            sub = Path(entry.path)
+            if os.path.lexists(sub / ".git"):
+                found.append(str(sub.resolve()))
+                continue
+            walk(sub, depth + 1)
+
+    walk(base, 0)
+    return list(dict.fromkeys(found))
+
+
+def _workarea_skip_file(name):
+    low = name.casefold()
+    return (low == ".env" or (low.startswith(".env.") and low != ".env.example")
+            or low.endswith((".pem", ".pfx", ".p12")) or low == "workforce.json")
+
+
+def _copy_workarea(source, dest):
+    """Copy a non-Git work area into dest, leaving out private folders, nested repos, links and secrets."""
+    dest.mkdir(parents=True, exist_ok=True)
+    skipped_dirs, nested_repos, skipped_files = [], [], []
+    file_count = byte_count = 0
+    for folder, folders, files in os.walk(source, followlinks=False):
+        root = Path(folder)
+        keep = []
+        for name in sorted(folders, key=str.casefold):
+            full = root / name
+            rel = full.relative_to(source).as_posix()
+            try:
+                info = os.lstat(full)
+            except OSError:
+                skipped_dirs.append(rel)
+                continue
+            if _is_link(info) or name.casefold() in WORKAREA_SKIP_DIRS:
+                skipped_dirs.append(rel)
+                continue
+            if os.path.lexists(full / ".git"):
+                nested_repos.append(rel)
+                continue
+            keep.append(name)
+        folders[:] = keep
+        rel_dir = root.relative_to(source)
+        target_dir = dest if rel_dir == Path(".") else dest / rel_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for name in sorted(files, key=str.casefold):
+            full = root / name
+            rel = full.relative_to(source).as_posix()
+            try:
+                info = os.lstat(full)
+            except OSError:
+                skipped_files.append(rel)
+                continue
+            if _is_link(info) or _workarea_skip_file(name):
+                skipped_files.append(rel)
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            file_count += 1
+            byte_count += info.st_size
+            if file_count > MAX_WORKAREA_FILES or byte_count > MAX_WORKAREA_BYTES:
+                raise HarnessError(
+                    f"This work area is too large to copy safely (limit: {MAX_WORKAREA_FILES:,} files or {MAX_WORKAREA_BYTES // (1024 * 1024)} MB). Choose a smaller folder."
+                )
+            out = target_dir / name
+            shutil.copyfile(raw(full), raw(out))
+            if os.name != "nt" and (info.st_mode & 0o100):
+                out.chmod(0o755)
+    return {"skipped_dirs": skipped_dirs, "nested_repos": nested_repos, "skipped_files": skipped_files}
+
+
+def _init_shadow_repo(git_dir, tree):
+    """Create a bare shadow Git repository outside the agent's copy and record its baseline commit."""
+    git("init", "--quiet", "--bare", "--template=", str(git_dir))
+    git(f"--git-dir={git_dir}", "config", "core.autocrlf", "false")
+    inside = lambda *args, **extra: git(f"--git-dir={git_dir}", f"--work-tree={tree}", *args, **extra)  # noqa: E731
+    inside("add", "-A")
+    tree_sha = inside("write-tree")
+    commit = inside("commit-tree", tree_sha, "-m", "Baseline", extra_env=SHADOW_AUTHOR)
+    inside("update-ref", "HEAD", commit)
+    return commit
+
+
+def _unlock(remove, path, _):
+    os.chmod(path, stat.S_IWRITE)  # Windows won't delete a read-only file
+    remove(path)
 
 
 def place(record):
@@ -163,16 +307,30 @@ class Workspaces:
         return (Box(self.store, box).folder / self._path(workspace_id).name if box else self._path(workspace_id)).resolve()
 
     def create(self, repo, base="HEAD", box=None, here=False):
-        """Copy one commit into a new folder. Changes that aren't committed stay behind; "left_out" counts them."""
+        """Copy one commit of a Git project, or a safe copy of a non-Git work area, into a new folder."""
         check_git()
         self.make_room(box)
-        repo = git("-C", repo, "rev-parse", "--show-toplevel")
-        commit = git("-C", repo, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
         workspace_id = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
         tree = self._tree(workspace_id, box)
+        if not is_git_repo(repo):
+            source = validate_workarea(repo)
+            git_dir = self._path(workspace_id, ".git")
+            try:
+                excluded = _copy_workarea(source, tree)
+                commit = _init_shadow_repo(git_dir, tree)
+            except BaseException:
+                for each in (tree, git_dir):
+                    if each.exists():
+                        shutil.rmtree(raw(each), onexc=_unlock)
+                raise
+            return self._save({"id": workspace_id, "repo": str(source), "kind": "workarea", "tree": str(tree),
+                               "base": commit, "snapshot": commit, "state": "open", "box": box, "here": here,
+                               "git_dir": str(git_dir), "left_out": 0, "excluded": excluded})
+        repo = git("-C", repo, "rev-parse", "--show-toplevel")
+        commit = git("-C", repo, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
         tree.parent.mkdir(parents=True, exist_ok=True)
         git("-C", repo, "worktree", "add", "--quiet", "--detach", "--lock", tree, commit)
-        return self._save({"id": workspace_id, "repo": repo, "tree": str(tree), "base": commit, "snapshot": commit, "state": "open", "box": box, "here": here,
+        return self._save({"id": workspace_id, "repo": repo, "kind": "project", "tree": str(tree), "base": commit, "snapshot": commit, "state": "open", "box": box, "here": here,
                            "git_dir": git("-C", tree, "rev-parse", "--absolute-git-dir"),
                            "left_out": len(git("-C", repo, "status", "--porcelain").splitlines())})
 
@@ -180,8 +338,11 @@ class Workspaces:
         """Move a whole copy, with everything in it. Git keeps track of where it is."""
         to.parent.mkdir(parents=True, exist_ok=True)
         try:
-            git("-C", record["repo"], "worktree", "move", "--force", "--force", place(record), to)
-        except HarnessError as error:
+            if record.get("kind") == "workarea":
+                shutil.move(raw(place(record)), raw(to))
+            else:
+                git("-C", record["repo"], "worktree", "move", "--force", "--force", place(record), to)
+        except (HarnessError, OSError) as error:
             raise HarnessError(f"The changes from another chat couldn't be moved. Close anything that has them open, then try again. {error}") from None
 
     def make_room(self, box, but=None):
@@ -207,9 +368,22 @@ class Workspaces:
             return record
         if not record.get("cleaned") and not self._clean(record)["cleaned"]:
             raise HarnessError("Files from that chat are still in use. Close them, then try again.")
+        tree = Path(record["tree"])
+        if record.get("kind") == "workarea":
+            source = validate_workarea(record["repo"])
+            git_dir = self._path(workspace_id, ".git")
+            try:
+                excluded = _copy_workarea(source, tree)
+                start = _init_shadow_repo(git_dir, tree)
+            except BaseException:
+                for each in (tree, git_dir):
+                    if each.exists():
+                        shutil.rmtree(raw(each), onexc=_unlock)
+                raise
+            return self._save(record, state="open", base=start, snapshot=start, seen=None, cleaned=False,
+                              git_dir=str(git_dir), excluded=excluded, left_out=0)
         # What was kept is where it goes on from. Otherwise it is the project as it is now.
         start = record["commit"] if record["state"] == "accepted" else git("-C", record["repo"], "rev-parse", "--verify", "HEAD^{commit}")
-        tree = Path(record["tree"])
         tree.parent.mkdir(parents=True, exist_ok=True)
         git("-C", record["repo"], "worktree", "add", "--quiet", "--detach", "--lock", tree, start)
         return self._save(record, state="open", base=start, snapshot=start, seen=None, cleaned=False, git_dir=git("-C", tree, "rev-parse", "--absolute-git-dir"),
@@ -232,7 +406,8 @@ class Workspaces:
         self.inside(record, "add", "-A")
         tree = self.inside(record, "write-tree")
         if tree != self.inside(record, "rev-parse", f"{record['snapshot']}^{{tree}}"):
-            commit = self.inside(record, "commit-tree", tree, "-p", record["base"], "-m", "Unfinished work")
+            extra_env = SHADOW_AUTHOR if record.get("kind") == "workarea" else None
+            commit = self.inside(record, "commit-tree", tree, "-p", record["base"], "-m", "Unfinished work", extra_env=extra_env)
             self.inside(record, "update-ref", f"refs/ezhx/{workspace_id}", commit)
             self._save(record, snapshot=commit)
         # Attributes come from the starting commit, so the agent can't mark its changes as binary to hide them.
@@ -240,9 +415,10 @@ class Workspaces:
         ends = [record["base"], record["snapshot"]]
         all_names, kept_names = name_statuses(lambda *args, **extra: self.inside(record, *args, **extra), *ends)
         ignored = self.inside(record, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+        checker = workarea_private_path if record.get("kind") == "workarea" else private_path
         return Review(record["snapshot"], all_names,
                       self.inside(record, *between, "-p", "-M", *ends),
-                      problems(lambda *args, **extra: self.inside(record, *args, **extra), *ends, file_names=all_names, kept_names=kept_names),
+                      problems(lambda *args, **extra: self.inside(record, *args, **extra), *ends, file_names=all_names, kept_names=kept_names, path_checker=checker),
                       [name for name in ignored.split("\0") if name])
 
     def remember(self, workspace_id, agent, conversation):
@@ -259,7 +435,7 @@ class Workspaces:
         self._save(self.get(workspace_id), seen=snapshot)
 
     def accept(self, workspace_id, snapshot, message, branch=None, *, author=None, branch_prefix=None, workforce_meta=None):
-        """Put the reviewed changes on a new branch as one commit. Nothing else in the project moves."""
+        """Put the reviewed changes on a new branch as one commit, or apply them back to a non-Git work area."""
         found, record = self.review(workspace_id), self.get(workspace_id)
         if found.snapshot != snapshot:
             raise HarnessError("The files changed since that review. Look at the changes again.")
@@ -267,6 +443,10 @@ class Workspaces:
             raise HarnessError("There are no changes to accept.")
         if found.problems:
             raise HarnessError("These need fixing first: " + "; ".join(found.problems))
+        if record.get("kind") == "workarea":
+            if author is not None or workforce_meta is not None or branch is not None:
+                raise HarnessError("Branches and Workforce identities need a Git project, not a non-Git work area.")
+            return self._apply_workarea(record, snapshot)
         if not message.strip() or secrets_in(message):
             raise HarnessError("Write a commit message with no secrets in it.")
         prefix = branch_prefix or "ezhx/"
@@ -284,6 +464,53 @@ class Workspaces:
         commit = self.inside(record, "commit-tree", f"{snapshot}^{{tree}}", "-p", record["base"], "-m", message.strip(), extra_env=extra_env)
         self.inside(record, "update-ref", f"refs/heads/{branch}", commit, "0" * len(commit))  # only if it doesn't exist yet
         self._save(record, state="accepted", branch=branch, commit=commit, pull=None, workforce=workforce_meta)
+        return self._clean(record)
+
+    def _apply_workarea(self, record, snapshot):
+        """Pre-flight check every changed file against the baseline, then apply back to the work area folder."""
+        tokens = self.inside(record, *DIFF, "--no-renames", "--name-status", "-z", record["base"], snapshot).split("\0")
+        changes = [(status, rel) for status, rel in zip(tokens[0::2], tokens[1::2]) if rel]
+        dest_root = validate_workarea(record["repo"])
+        plan = []
+        for status, rel in changes:
+            if status not in ("A", "M", "D"):
+                raise HarnessError(f"Unsupported change type for {rel}.")
+            rel_path = PurePosixPath(rel)
+            if (not rel_path.parts or rel_path.is_absolute() or "\\" in rel or ":" in rel
+                    or any(part in ("..", ".") or part.casefold() == ".git" for part in rel_path.parts)
+                    or workarea_private_path(rel)):
+                raise HarnessError(f"{rel} can't be applied to your work area.")
+            current = dest_root
+            for part in rel_path.parts:
+                current = current / part
+                if os.path.lexists(current) and _is_link(os.lstat(current)):
+                    raise HarnessError(f"{rel} passes through a link in your work area and won't be changed.")
+            target = dest_root.joinpath(*rel_path.parts)
+            if not target.resolve(strict=False).is_relative_to(dest_root):
+                raise HarnessError(f"{rel} is outside your work area and won't be changed.")
+            if status == "A":
+                if os.path.lexists(target):
+                    raise HarnessError(f"{rel} already exists in your work area and was changed outside ezhx.")
+                data = self.inside(record, "cat-file", "blob", f"{snapshot}:{rel}", text=False)
+                plan.append((status, target, data))
+            else:
+                if not os.path.lexists(target):
+                    raise HarnessError(f"{rel} was removed from your work area outside ezhx.")
+                info = os.lstat(target)
+                if not stat.S_ISREG(info.st_mode):
+                    raise HarnessError(f"{rel} isn't a regular file in your work area.")
+                base_bytes = self.inside(record, "cat-file", "blob", f"{record['base']}:{rel}", text=False)
+                if target.read_bytes() != base_bytes:
+                    raise HarnessError(f"{rel} changed in your work area outside ezhx. Discard or carry on from a fresh copy.")
+                data = self.inside(record, "cat-file", "blob", f"{snapshot}:{rel}", text=False) if status == "M" else None
+                plan.append((status, target, data))
+        for status, target, data in plan:
+            if status == "D":
+                target.unlink()
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+        self._save(record, state="accepted", branch=None, commit=None, pull=None, applied=len(plan))
         return self._clean(record)
 
     def reject(self, workspace_id, state="rejected"):
@@ -304,10 +531,11 @@ class Workspaces:
                     return False
             else:
                 tree = Path(record["aside"]) if record.get("aside") else self._tree(record["id"], record.get("box"))
+                targets = (tree, tree.with_name(f"{tree.name}.extra"), *([Path(record["git_dir"])] if record.get("kind") == "workarea" and record.get("git_dir") else []))
                 try:
-                    for each in (tree, tree.with_name(f"{tree.name}.extra")):
+                    for each in targets:
                         if each.exists():
-                            shutil.rmtree(raw(each), onexc=lambda remove, path, _: (os.chmod(path, stat.S_IWRITE), remove(path)))
+                            shutil.rmtree(raw(each), onexc=_unlock)
                 except OSError:
                     return False
         self._path(workspace_id, ".json").unlink(missing_ok=True)
@@ -346,18 +574,19 @@ class Workspaces:
 
     def _clean(self, record):
         """Remove the folder and its saved snapshot. If a file is still in use, tidy() can finish later."""
-        def unlock(remove, path, _):
-            os.chmod(path, stat.S_IWRITE)  # Windows won't delete a read-only file
-            remove(path)
-
         tree = Path(record["aside"]) if record.get("aside") else self._tree(record["id"], record.get("box"))
         try:
             for each in (tree, tree.with_name(f"{tree.name}.extra")):  # the second is what a run on this computer was given
                 if each.exists():
-                    shutil.rmtree(raw(each), onexc=unlock)
-            if Path(record["git_dir"]).exists():
-                git("-C", record["repo"], "worktree", "remove", "--force", "--force", place(record))
-            git("-C", record["repo"], "update-ref", "-d", f"refs/ezhx/{record['id']}")
+                    shutil.rmtree(raw(each), onexc=_unlock)
+            if record.get("kind") == "workarea":
+                git_dir = Path(record["git_dir"]) if record.get("git_dir") else None
+                if git_dir and git_dir.exists():
+                    shutil.rmtree(raw(git_dir), onexc=_unlock)
+            else:
+                if Path(record["git_dir"]).exists():
+                    git("-C", record["repo"], "worktree", "remove", "--force", "--force", place(record))
+                git("-C", record["repo"], "update-ref", "-d", f"refs/ezhx/{record['id']}")
         except (OSError, HarnessError):
             return self._save(record, cleaned=False)
         return self._save(record, cleaned=True, aside=None)

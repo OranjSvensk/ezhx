@@ -217,7 +217,10 @@ def accept(args, store, work):
     if not record.get("seen"):
         raise HarnessError(f"Look at the changes first: ezhx diff {record['id'][-8:]}")
     done = work.accept(record["id"], record["seen"], args.message, args.branch)
-    print(f"Added {done['commit'][:12]} on the new branch {done['branch']}. Nothing was merged or pushed.")
+    if record.get("kind") == "workarea":
+        print(f"Applied changes to {done['repo']}.")
+    else:
+        print(f"Added {done['commit'][:12]} on the new branch {done['branch']}. Nothing was merged or pushed.")
 
 
 def pull(args, store, work):
@@ -315,7 +318,7 @@ def parser():
         p = add(action, text)
         p.add_argument("id", nargs="?", help="from ezhx runs. Not needed when only one is waiting")
         if action is accept:
-            p.add_argument("-m", "--message", required=True)
+            p.add_argument("-m", "--message", default="")
             p.add_argument("--branch")
     p = add(pull, "Send a change you kept to GitHub, as a draft pull request. It shows you everything first")
     p.add_argument("id", help="from ezhx runs")

@@ -151,6 +151,9 @@ class CodexSession:
                                            "cache_read_input_tokens": tokens.get("cachedInputTokens", 0)})
             elif method == "account/rateLimits/updated":
                 now = limits_of(given.get("rateLimits") or {})
+                for each in now["limits"]:
+                    if each["label"] == "5 hours":
+                        yield Event("plan_live", each)
                 if now["extra"] and any(each["used"] >= 100 for each in now["limits"]):
                     raise HarnessError(PAID)
             elif method == "turn/completed" and given.get("threadId", self._thread) == self._thread:

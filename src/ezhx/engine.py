@@ -12,7 +12,7 @@ from .providers.boxed import boxed as in_box
 from .providers.here import HereAgy, given
 from .providers.here import here as on_this_computer
 from .runtime.ezbx import Box, set_up_boxes
-from .workspace import Workspaces, git
+from .workspace import Workspaces, git, is_git_repo, validate_workarea
 
 AGENTS = [*PROVIDERS, "local"]
 
@@ -65,7 +65,7 @@ class Engine:
     def _gather_context(self, agent, record, abilities, full, here, notice):
         packed = {}
         if "skills" in abilities and full:
-            packed = skills.gather(self.store, record["repo"], record["base"], finds_own=agent in ("codex", "agy"))
+            packed = skills.gather(self.store, record["repo"], record["base"], finds_own=agent in ("codex", "agy"), is_workarea=(record.get("kind") == "workarea"))
         elif "skills" in abilities:
             notice("Skills need a box, so none are used in this run.")
             abilities -= {"skills"}
@@ -105,6 +105,8 @@ class Engine:
         record = self.work.get(into) if into else None
         if record and (record.get("box") != boxed or bool(record.get("here")) != here):
             raise HarnessError("That copy belongs to a different place to run. Use the same agent as before.")
+        if workforce and ((record and record.get("kind") == "workarea") or (not record and not is_git_repo(project))):
+            raise HarnessError("Workforce agent identities need a Git project, not a non-Git work area.")
         notice(f"Running in the {boxed} box, where it can also run commands." if boxed
                else "Running on this computer, outside any box. A command you allow can reach anything you can, and it may read files without asking." if here
                else "Running without a box, so it gets file tools only.")
@@ -113,7 +115,7 @@ class Engine:
         full = boxed or here
         wanted = {}
         if "tools" in abilities:
-            repo = record["repo"] if record else git("-C", project, "rev-parse", "--show-toplevel")
+            repo = record["repo"] if record else (git("-C", project, "rev-parse", "--show-toplevel") if is_git_repo(project) else str(validate_workarea(project)))
             wanted = tools.chosen(self.store, repo, servers)
             if servers and (missing := set(servers) - wanted.keys()):
                 notice("Unavailable for this project: " + ", ".join(sorted(missing)))
@@ -132,12 +134,23 @@ class Engine:
                 tools.Gate(wanted, notice) if wanted else nullcontext() as gate,
                 provider.ready(**({"gate": gate} if full else {})),
             ):
-                self._check_plan(provider, boxed, model, notice, plan if agent == "claude" else None)
+                self._check_plan(provider, boxed, model, notice, plan)
                 if stop and stop.is_set():
                     raise HarnessError("Stopped before it began.")
                 if not into:
                     record = self.work.create(project, base, boxed, here)
-                    if record["left_out"]:
+                    if record.get("kind") == "workarea":
+                        excl = record.get("excluded") or {}
+                        parts = []
+                        if excl.get("skipped_dirs"):
+                            parts.append(f"{len(excl['skipped_dirs'])} folder(s)")
+                        if excl.get("nested_repos"):
+                            parts.append(f"{len(excl['nested_repos'])} nested Git project(s)")
+                        if excl.get("skipped_files"):
+                            parts.append(f"{len(excl['skipped_files'])} private or linked file(s)")
+                        if parts:
+                            notice(f"Copied your non-Git work area (left out: {', '.join(parts)}).")
+                    elif record["left_out"]:
                         notice(f"{record['left_out']} uncommitted file(s) aren't in this copy.")
                 abilities, extra_files, hint, folder = self._gather_context(agent, record, abilities, full, here, notice)
                 # A resumed provider thread can retain integrations from its original session.

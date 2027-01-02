@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ryan Ven. SPDX-License-Identifier: Apache-2.0
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {reading, describe, refill, snapshot, update} = require('./coffee.js');
+const {reading, describe, refill, snapshot, update, slot, poolFor} = require('./coffee.js');
 const now = Date.UTC(2027, 0, 1);
 const hour = 3600000;
 const row = (used, resets = now + hour) => ({label:'5 hours', used, resets});
@@ -39,4 +39,35 @@ test('invalid readings never appear full', () => {
   for (const used of [null, '0', NaN, -1, 101]) assert.equal(reading(row(used)), null);
   assert.equal(describe(null)[0], 'Unknown');
   assert.equal(describe(reading(row(20, 'oops')))[1], 'Reset unknown');
+});
+
+test('tracks Codex and both Antigravity five-hour pools separately from Claude', () => {
+  update('box', [row(40)], now, 'codex');
+  update('pc', [row(15)], now, 'codex');
+  update('pc', [
+    {label:'Gemini, 5 hours', used:22, resets:now + hour, google:true},
+    {label:'other models, 5 hours', used:68, resets:now + hour, google:false},
+    {label:'Gemini, Week', used:50, resets:now + 24 * hour, google:true},
+  ], now, 'agy');
+  update('box', [
+    {label:'Gemini, 5 hours', used:10, resets:now + hour, google:true},
+    {label:'other models, 5 hours', used:90, resets:now + hour, google:false},
+  ], now, 'agy');
+
+  assert.equal(snapshot(true, 'codex').left, 60);
+  assert.equal(snapshot(false, 'codex').left, 85);
+  assert.equal(snapshot(false, 'agy', 'google').left, 78);
+  assert.equal(snapshot(false, 'agy', 'other').left, 32);
+  assert.equal(snapshot(true, 'agy', 'google').left, 90);
+  assert.equal(snapshot(true, 'agy', 'other').left, 10);
+  assert.equal(snapshot(true).left, 23);
+
+  assert.equal(poolFor(''), 'google');
+  assert.equal(poolFor('gemini-2.5-pro'), 'google');
+  assert.equal(poolFor('claude-sonnet-4'), 'other');
+
+  assert.match(slot(true), /data-coffee="box"/);
+  assert.match(slot(false), /data-coffee="pc"/);
+  assert.match(slot(true, 'codex'), /data-coffee="codex:box"/);
+  assert.match(slot(false, 'agy', 'other'), /data-coffee="agy:pc:other"/);
 });

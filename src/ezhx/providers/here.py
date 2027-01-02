@@ -210,8 +210,12 @@ class HereCodex(Here, Codex):
     @staticmethod
     def _untrusted(copy):
         """Codex saves a project as trusted in your own settings when it may write there, and then follows the project's settings too. Saying no for this run stops both."""
-        project = Path(git("-C", copy, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
-        places = dict.fromkeys(text for each in (copy, project) for text in (str(each), str(each).lower()))
+        roots = [copy]
+        try:
+            roots.append(Path(git("-C", copy, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent)
+        except HarnessError:
+            pass
+        places = dict.fromkeys(text for each in roots for text in (str(each), str(each).lower()))
         return "projects={" + ", ".join(f'{json.dumps(each)}={{trust_level="untrusted"}}' for each in places) + "}"
 
     def _own_tools(self, spec, env):

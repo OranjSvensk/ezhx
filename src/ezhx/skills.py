@@ -13,7 +13,7 @@ import tarfile
 from pathlib import Path, PurePosixPath
 
 from .core.model import HarnessError
-from .workspace import git
+from .workspace import _is_link, git, is_git_repo
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 FILES, BYTES = 300, 10_000_000  # the most one skill may hold, and the most a project may give in all
@@ -119,13 +119,48 @@ def _in_project(repo, commit, top):
     return {name: file for name, file in found.items() if name.split("/")[0] in names}
 
 
-def gather(store, repo, commit, finds_own=False):
+def _in_workarea(root, top):
+    folder = Path(root) / top
+    try:
+        info = os.lstat(folder)
+    except OSError:
+        return {}
+    if _is_link(info) or not stat.S_ISDIR(info.st_mode):
+        return {}
+    found, size = {}, 0
+    for child in sorted(folder.iterdir(), key=lambda each: each.name.casefold()):
+        if not NAME.fullmatch(child.name):
+            continue
+        try:
+            child_info = os.lstat(child)
+        except OSError:
+            continue
+        if _is_link(child_info) or not stat.S_ISDIR(child_info.st_mode):
+            continue
+        skill_md = child / "SKILL.md"
+        try:
+            md_info = os.lstat(skill_md)
+        except OSError:
+            continue
+        if _is_link(md_info) or not stat.S_ISREG(md_info.st_mode):
+            continue
+        skill_files = _read(child)
+        for name, (data, runs) in skill_files.items():
+            size += len(data)
+            if size > BYTES or len(found) >= FILES:
+                raise HarnessError("This work area's skills are too large to use. Turn skills off for this run.")
+            found[f"{child.name}/{name}"] = (data, runs)
+    return found
+
+
+def gather(store, repo, commit, finds_own=False, is_workarea=False):
     """What to put in a box's home folder. Yours win over a project's with the same name.
 
     "finds_own" is for agents that look in the project's .agents folder themselves."""
     chosen = {}
+    read_direct = is_workarea or commit is None or not is_git_repo(repo)
     for top in IN_PROJECT[1:] if finds_own else IN_PROJECT:
-        chosen.update(_in_project(repo, commit, top))
+        chosen.update(_in_workarea(repo, top) if read_direct else _in_project(repo, commit, top))
     for each in listed(store):
         chosen = {name: file for name, file in chosen.items() if name.split("/")[0] != each["name"]}
         chosen.update({f"{each['name']}/{name}": file for name, file in _read(store.home / "skills" / each["name"]).items()})
