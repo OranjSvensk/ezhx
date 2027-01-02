@@ -42,7 +42,16 @@ function hear(line) {
   if (found.event === 'network') { addNetEvent(found.box, found.record); return; }
   if (found.event === 'network-closed') { const net = netOf(found.box); net.watching = false; if (found.problem) net.error = found.problem; if (S.netWatch === found.box) S.netWatch = null; draw(); return; }
   if (found.event === 'lounge') { attempt(findLounge()); return; }
-  if (found.event === 'box') { const now = S.work[found.kind]; if (now?.busy) { now.lines = [...now.lines, found.text].slice(-12); draw(); } return; }
+  if (found.event === 'box') {
+    const now = S.work[found.kind];
+    if (now?.busy) {
+      now.lines = [...now.lines, found.text].slice(-12);
+      const pre = S.view === 'boxes' && main.querySelector(`[data-built="${found.kind}"]`);
+      if (pre) pre.textContent = now.lines.map(line => String(line ?? '').replace(/\r\n/g, '\n').replace(HIDDEN, '\ufffd')).join('\n');
+      else draw();
+    }
+    return;
+  }
   const live = S.live[found.ticket];
   if (found.event === 'finished') ended.add(found.ticket);
   if (!live) return;
@@ -811,7 +820,7 @@ function boxes() {
       <p class="note">Changes to folders and hosts keep your sign-in. Changing tools takes effect after Set up again.</p>
       ${blocked.length ? `<div class="uses" role="group" aria-label="Recently blocked hosts">${blocked.map(item => { const host = item.host ?? item; return `<button class="plain" type="button" data-allow-host="${esc(host)}" data-kind="${key}" ${off}>Allow ${esc(host)}</button>`; }).join('')}</div>` : ''}
     </form></details>` : '';
-    return `<div class="plan"><h2>${mark(key)}${esc(called(key))}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${Installs.panel(key)}${cfgForm}${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${esc(now.busy)}</p>` : ''}${now.lines?.length ? `<pre class="built">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
+    return `<div class="plan"><h2>${mark(key)}${esc(called(key))}<small>${set ? 'Box is set up' : key === 'claude' ? 'No box yet, so it gets file tools only' : 'No box yet, so it can’t run'}</small></h2><div class="row wrap">${key === 'local' ? `<label class="wrap row">Model server <input id="server" list="servers" value="${esc(server())}" size="24"></label><datalist id="servers">${(S.servers ?? []).map(found => `<option value="${esc(found.url)}">${esc(found.name)}</option>`).join('')}</datalist>` : ''}<button class="plain end" data-box="set-up" data-kind="${key}" ${off}>${set ? 'Set up again' : 'Set up box'}</button>${set ? `<button class="plain" data-box="check" data-kind="${key}" ${off}>Check</button>` : ''}${key !== 'local' && set ? `<button class="plain" data-step="sign-in" data-kind="${key}" ${off}>Sign in</button>` : ''}</div>${Installs.panel(key)}${cfgForm}${now.busy ? `<p class="step live" role="status"><i class="dot"></i>${esc(now.busy)}</p>` : ''}${now.lines?.length ? `<pre class="built" data-built="${key}">${esc(now.lines.join('\n'))}</pre>` : ''}${now.error ? `<p class="warn">${esc(now.error)}</p>` : ''}${now.good ? `<p class="step">${icon('info')}${esc(now.good)}</p>` : ''}${(now.problems ?? []).map(found => `<div class="${found.status === 'fail' ? 'warn' : 'step note'}"><b>${esc(found.name)}</b> ${esc(found.detail)}${found.fix ? `<br>${esc(found.fix)}` : ''}</div>`).join('')}</div>`;
   }).join('')}${personalSettings()}<div class="plan projects"><h2>Skills<small>Instructions an agent reads when a task needs them</small></h2>${(S.skills ?? []).map(each => `<div class="row wrap"><span class="skill"><b>${esc(each.name)}</b><small>${esc(each.about)}</small></span><button class="plain" data-unskill="${esc(each.name)}">Remove</button></div>`).join('')}<div class="row"><button class="plain" id="skill">Add a skill folder</button></div></div>${connected()}<div class="plan projects"><h2>Projects</h2>${S.data.projects.map(path => `<div class="row wrap"><code>${esc(path)}</code><button class="plain" data-forget="${esc(path)}">Take off the list</button></div>${S.data.workforceAvailable ? `<div class="uses"><label class="switch" title="Off: plain commits under your Git account. On: use each agent’s assigned GitHub App via Workforce."><input type="checkbox" data-workforce="${esc(path)}" ${isWorkforce(path) ? 'checked' : ''}>Workforce agent identities</label><span class="tag ${isWorkforce(path) ? 'open' : ''}">${esc(Workforce.identityBadge(isWorkforce(path), true).label)}</span></div>` : ''}${S.tools.servers.length ? `<div class="uses" role="group" aria-label="Connected tools for this project">${S.tools.servers.map(each => `<label class="switch"><input type="checkbox" data-tools="${esc(each.name)}" data-project="${esc(path)}" ${toolsOf(path).includes(each.name) ? 'checked' : ''}>${esc(each.name)}</label>`).join('')}</div>` : ''}`).join('')}<div class="row"><button class="go" id="add">Add a project</button></div></div></div></section>`;
 }
 function connected() {
@@ -1238,7 +1247,7 @@ function paint() {
   const group = S.view === 'run' ? current() : null;
   if (S.view === 'run' && !group) S.view = 'start';
   const spot = `${S.view} ${S.at} ${S.tab}`, same = spot === shown, at = document.activeElement, focus = at?.id && main.contains(at) ? { id: at.id, from: at.selectionStart, to: at.selectionEnd } : at?.dataset?.pick ? { pick: at.dataset.pick } : null;
-  const chat = $('chat'), before = chat?.children.length ?? 0, asking = !!main.querySelector('.ask'), bottom = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60, tops = ['chat', 'files', 'talks'].map(id => [id, $(id)?.scrollTop ?? 0]), list = main.querySelector('.list')?.scrollTop ?? 0;
+  const chat = $('chat'), before = chat?.children.length ?? 0, asking = !!main.querySelector('.ask'), bottom = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60, tops = ['chat', 'files', 'talks'].map(id => [id, $(id)?.scrollTop ?? 0]), list = main.querySelector('.list')?.scrollTop ?? 0, page = main.querySelector('.page, .start')?.scrollTop ?? 0;
   main.className = `main ${group ? '' : 'solo'} ${group && S.tab !== 'chat' ? 'changes' : ''} ${S.open ? 'open' : ''}`;
   part('side', side());
   part('mid', group ? conversation(group) : `<div class="mid single">${{ start, usage, boxes, looks, lounge, archive, workforce: workforceView }[S.view]()}</div>`);
@@ -1252,6 +1261,7 @@ function paint() {
   for (const bar of main.querySelectorAll('[data-width]')) bar.style.width = `${bar.dataset.width}%`;
   main.querySelector('.list').scrollTop = list;
   if (same) for (const [id, top] of tops) if ($(id)) $(id).scrollTop = top;
+  if (same) { const el = main.querySelector('.page, .start'); if (el) el.scrollTop = page; }
   if ($('chat') && (!same || bottom)) $('chat').scrollTop = $('chat').scrollHeight;
   if (same && focus && document.activeElement === document.body) {
     const back = focus.id ? $(focus.id) : main.querySelector(`[data-pick="${focus.pick}"]`);
